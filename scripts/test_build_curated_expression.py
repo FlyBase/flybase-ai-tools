@@ -1,8 +1,11 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -202,6 +205,50 @@ class CuratedExpressionTests(unittest.TestCase):
                         populate(db, source)
             finally:
                 db.close()
+
+    def test_declared_member_is_read_with_bounded_lookahead(self):
+        data = source_record()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "FBgn.zip")
+            with ZipFile(path, "w") as archive:
+                archive.writestr(f"{GENE}.tx", data)
+            db = sqlite3.connect(":memory:")
+            try:
+                stream = io.BytesIO(data + b"long")
+                with (ZipFile(path) as archive, patch.object(stream, "read", wraps=stream.read) as read,
+                      patch.object(archive, "open", return_value=stream),
+                      patch("build_curated_expression.MAX_MEMBER_BYTES", len(data))):
+                    with self.assertRaisesRegex(ValueError, "uncompressed gene report size"):
+                        populate(db, archive)
+                    read.assert_called_once_with(len(data) + 1)
+            finally:
+                db.close()
+
+    def test_nonregular_source_and_mid_build_change_do_not_publish(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fifo, archive, manifest, output = (root / name for name in ("input-pipe", "gene.zip", "pin", "index"))
+            os.mkfifo(fifo)
+            with ZipFile(archive, "w") as source:
+                source.writestr(f"{GENE}.tx", source_record())
+            data = archive.read_bytes()
+            manifest.write_text(json.dumps(dict(release=RELEASE, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())))
+            proc = subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("build_curated_expression.py")),
+                                   "--archive", str(fifo), "--source-manifest", str(manifest), "--release", RELEASE,
+                                   "--output", str(output)], capture_output=True, timeout=5, text=True)
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("expected a regular gene report archive", proc.stderr)
+
+            def change_source_timestamp(db, source):
+                populate(db, source)
+                info = archive.stat()
+                os.utime(archive, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+
+            with patch("build_curated_expression.populate", side_effect=change_source_timestamp):
+                with self.assertRaisesRegex(ValueError, "source archive changed during build"):
+                    build(archive, manifest, RELEASE, output)
+            self.assertFalse(output.exists())
+            self.assertEqual(list(root.glob(".expression-*")), [])
 
     def test_rejects_missing_sections(self):
         with self.assertRaisesRegex(ValueError, "missing or duplicated"):

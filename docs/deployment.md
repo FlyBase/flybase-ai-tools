@@ -94,8 +94,8 @@ list empty. An incompatible or unreadable configured index fails startup.
 ## Curated gene expression
 
 Build the index with Python 3 and `lxml` from the release’s compiled gene reports.
-Supply a trusted JSON source manifest with `release`, `bytes`, and the hex `sha256`
-of the corresponding `FBgn.zip` archive. On a native website release, use the
+Supply a trusted JSON source manifest with `release`, the archive length in `bytes`
+(as reported by `wc -c < FBgn.zip`), and the lowercase hex `sha256` of that archive. On a native website release, use the
 `source_sha256` for `FBgn.zip` in `report-catalog.json`. Verify that catalog’s
 digest against `artifact_sha256` in the matching release’s `preview-scope.json`.
 
