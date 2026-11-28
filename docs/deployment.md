@@ -95,7 +95,9 @@ list empty. An incompatible or unreadable configured index fails startup.
 
 Build the index with Python 3 and `lxml` from the release’s compiled gene reports.
 Supply a trusted JSON source manifest with `release`, `bytes`, and the hex `sha256`
-of the corresponding `FBgn.zip` archive.
+of the corresponding `FBgn.zip` archive. On a native website release, use the
+`source_sha256` for `FBgn.zip` in `report-catalog.json`. Verify that catalog’s
+digest against `artifact_sha256` in the matching release’s `preview-scope.json`.
 
 ```sh
 python3 scripts/build_curated_expression.py --release "$FLYBASE_RELEASE" \

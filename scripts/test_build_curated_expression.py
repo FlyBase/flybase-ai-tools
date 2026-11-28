@@ -1,12 +1,15 @@
 import hashlib
+import io
 import json
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
+import warnings
 from zipfile import ZipFile
 
-from build_curated_expression import build, gene_rows
+from build_curated_expression import build, gene_rows, populate
 
 
 GENE = "FBgn0000001"
@@ -67,6 +70,55 @@ class CuratedExpressionTests(unittest.TestCase):
         self.assertEqual(unnamed["reporters"], [])
         self.assertEqual(unnamed["references"], first["references"])
 
+    def test_field_labels_and_citations_for_separate_observations(self):
+        def field(label, content):
+            return (f'<div class="row"><div class="row-same-height"><div class="field_label">{label}</div>'
+                    f'<div>{content}</div></div></div>')
+
+        def cells(left, right):
+            return f'<div class="row"><div>{left}</div><div>{right}</div></div>'
+
+        second_ref = link("FBrf0000002", "Jones, 1990")
+        entries = cells("one tissue", REF) + cells("other tissue", second_ref)
+        stage = f'<div class="row"><div class="col-xs-3">adult</div><div>{entries}</div></div>'
+        titles = "<div>Tissue/Position (including subcellular localization)</div><div>Reference</div>"
+        transcript = (group("Additional Descriptive Data") + field("", cells("Free text", REF))
+                      + group("Marker for") + field("", cells(link("FBbt:0000001", "brain"), REF))
+                      + group("Subcellular Localization") + field("CV Term", cells("cytoplasm", second_ref)))
+        protein = (group("western blot") + field("Stage", titles) + stage
+                   + group("Subcellular Localization")
+                   + '<div><div class="row-same-height"><div class="field_label">'
+                     '<div>CV Term</div><div>Evidence</div><div>References</div></div></div></div>'
+                   + '<div class="datarow"></div>')
+        raw = (identity(GENE) + section("transcript", transcript) + section("polypeptide", protein)
+               + section("reporter", "") + '<div class="row" id="ht_data"></div>').encode()
+        note, marker, localization, one, other = list(gene_rows(raw, GENE))
+        self.assertEqual((note["kind"], note["value"]["text"]), ("description", "Free text"))
+        self.assertEqual((marker["kind"], marker["value"]["links"][0]["id"]), ("marker", "FBbt:0000001"))
+        self.assertEqual(localization["term"]["text"], "cytoplasm")
+        self.assertEqual(localization["evidence"], {"text": "", "links": []})
+        self.assertEqual((one["assay"], one["category"], one["stage"]["text"]),
+                         ("western blot", "polypeptide", "adult"))
+        self.assertEqual(one["references"][0]["id"], "FBrf0000001")
+        self.assertEqual(other["references"][0]["id"], "FBrf0000002")
+        self.assertEqual(other["anatomy"]["text"], "other tissue")
+
+    def test_rejects_partially_recognized_attributions_and_layouts(self):
+        for old, new in [
+            (REF.encode(), b"unknown source"),
+            (REF.encode(), REF.encode() + b", another paper"),
+            (b"/reports/FBrf0000001.html", b"/other/FBrf0000001.html"),
+            (b"/reports/FBrf0000001.html", b"/reports/FBgn0000001"),
+            (b"Reporter: <a", b"Reporter: additional unlinked reporter + <a"),
+            (b"/reports/FBti0000002", b"/other/FBti0000002"),
+            (b'<div class="datarow">', b'<div class="datarow">unexpected content'),
+            (b'<div>located_in', b'<div>extra column</div><div>located_in'),
+            (b'<div class="subsection">in situ</div>', b'<div class="subsection">in situ</div><div>extra</div>'),
+            (b'id="transcript_expression"', b'id="different_start"'),
+        ]:
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                list(gene_rows(source_record().replace(old, new), GENE))
+
     def test_publication_is_pinned_complete_immutable_and_no_clobber(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -100,7 +152,12 @@ class CuratedExpressionTests(unittest.TestCase):
                                  [(GENE,), (EMPTY_GENE,)])
                 self.assertEqual(db.execute("SELECT ordinal FROM expression WHERE gene_id=? ORDER BY ordinal",
                                             (GENE,)).fetchall(), [(n,) for n in range(5)])
-                self.assertEqual(dict(db.execute("SELECT * FROM metadata"))["complete"], "true")
+                self.assertEqual(dict(db.execute("SELECT * FROM metadata")), {
+                    "release": RELEASE, "schema_version": "1", "complete": "true", "source_sha256": data["sha256"]})
+                self.assertEqual(db.execute("SELECT count(*) FROM expression WHERE gene_id=?",
+                                            (EMPTY_GENE,)).fetchone(), (0,))
+                saved = db.execute("SELECT row_json FROM expression WHERE gene_id=? ORDER BY ordinal", (GENE,))
+                self.assertEqual([json.loads(row) for row, in saved], list(gene_rows(source_record(), GENE)))
             finally:
                 db.close()
             with self.assertRaises(FileExistsError):
@@ -113,6 +170,38 @@ class CuratedExpressionTests(unittest.TestCase):
                 build(archive, manifest, RELEASE, output)
             self.assertFalse(output.exists())
             self.assertEqual(list(root.glob(".expression-*")), [])
+
+    def test_rejects_incomplete_or_oversized_archive_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder, "FBgn.zip")
+
+            def check(members, expected):
+                with ZipFile(archive, "w") as source, warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", message="Duplicate name:")
+                    for member in members:
+                        source.writestr(member, source_record())
+                db = sqlite3.connect(":memory:")
+                try:
+                    with ZipFile(archive) as source, self.assertRaisesRegex(ValueError, expected):
+                        populate(db, source)
+                finally:
+                    db.close()
+
+            member = f"{GENE}.tx"
+            check([], "empty")
+            check(["notes.txt"], "unexpected archive member")
+            check([member, member], "UNIQUE")
+            with patch("build_curated_expression.MAX_MEMBER_BYTES", 10):
+                check([member], "unexpected archive member")
+            with patch("build_curated_expression.MAX_ROW_BYTES", 10):
+                check([member], "supported response size")
+            db = sqlite3.connect(":memory:")
+            try:
+                with ZipFile(archive) as source, patch.object(source, "open", return_value=io.BytesIO(b"short")):
+                    with self.assertRaisesRegex(ValueError, "unexpected uncompressed gene report size"):
+                        populate(db, source)
+            finally:
+                db.close()
 
     def test_rejects_missing_sections(self):
         with self.assertRaisesRegex(ValueError, "missing or duplicated"):
