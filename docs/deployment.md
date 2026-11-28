@@ -23,6 +23,8 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_RNASEQ_REGION_DIR` | `/data/rnaseq-region` | Optional directory containing the release's regional RNA-seq index and two signal catalogs. See [Regional RNA-seq data](#regional-rna-seq-data). |
 | `FLYBASE_MCP_BULK_SEQUENCE_PATH` | `/data/bulk-sequence.sqlite` | Optional release index for bulk FASTA requests. See [Bulk FASTA data](#bulk-fasta-data). |
 | `FLYBASE_MCP_CURATED_EXPRESSION_PATH` | `/data/curated-expression.sqlite` | Optional release index for the gene report’s `expression` section. See [Curated gene expression](#curated-gene-expression). |
+| `FLYBASE_MCP_QUANTITATIVE_EXPRESSION_PATH` | `/data/quantitative-expression.sqlite` | Optional website expression index for the five per-gene RNA-seq profiles. |
+| `FLYBASE_MCP_EXPRESSION_WIDGETS_PATH` | `/data/expression-widgets.sqlite` | Optional website widget index for expression summary ribbons and developmental proteome. |
 | `CHADO_URL` | `postgres://flybase_mcp:<secret>@chado-mcp:5432/flybase` | Runtime role for `serve`; the owner role for `migrate`. |
 | `CHADO_POOL_SIZE` | `32` | Optional, default 32. Keep it below the role's connection limit. |
 | `BLAST_BASE_URL` | `http://blast-jobs:8800` | Optional. Base URL of the private BLAST job API (see `docs/handoff-private-side.md` for the contract, and `docs/blast-jobs.md` for the service in this repository that implements it). Must be `http://`: no TLS is compiled in, and an `https://` value is rejected at startup (logged, BLAST tools then answer as unconfigured). Unset: BLAST tools answer `backend_unavailable` and `/health` reports `blast: unconfigured`. |
@@ -90,6 +92,36 @@ symbol, synonym, and external identifier lookup.
 
 An unset index path leaves the precomputed mode unavailable and its options
 list empty. An incompatible or unreadable configured index fails startup.
+
+## Gene expression profiles, ribbons and proteome
+
+Use the full-release `expression.sqlite` and `widgets.sqlite` from the website
+build serving the same `FLYBASE_RELEASE`. Mount immutable standalone copies
+read-only at the paths configured above. Both require schema 1, the matching
+release, full-release scope and a completion marker. Check the source digests,
+available disk space and absence of SQLite sidecars before staging. Stage each
+artifact with `scripts/stage_release_file.py`, as described below. The
+testis-specificity score comes directly from the release's Chado database.
+
+Request one of the following optional gene sections with `get_report`.
+
+| Section | Returned data |
+|---|---|
+| `flyatlas2` | FlyAtlas2 anatomical samples, FPKM values and expression bins in plot order |
+| `modencode_development`, `modencode_tissues`, `modencode_cell_lines`, `modencode_treatments` | modENCODE samples and RPKM values selected for each website plot |
+| `developmental_proteome` | Life-cycle and embryogenesis time points, parent project, raw LFQ abundance and associated stages |
+| `expression_ribbon_anatomy`, `expression_ribbon_flycellatlas` | Ordered categories, annotation counts where supplied and associated descendant terms |
+| `expression_ribbon_stages` | Ordered developmental categories and their displayed expression bins |
+| `testis_specificity` | Published score, library ID and reference ID, or JSON null when the gene has no score |
+
+For the full Notch FlyAtlas2 profile in one call, use
+`{"id":"FBgn0004647","sections":["flyatlas2"],"limit_per_section":100}`.
+For longer lists, request the section alone and continue with its
+`next_offset`. A returned zero is a measured or displayed value. A gene
+with no profile measurements returns an empty list. Empty ribbons can retain
+the website's category headings. An unconfigured index produces a section error. A configured index must pass
+release validation at startup. The treatment plot follows the website's display list. The
+release's bulk RPKM file and RNA-seq search tools can include other samples.
 
 ## Curated gene expression
 

@@ -187,6 +187,9 @@ pub fn get(name: &str) -> &'static str {
             include_str!("../../sql/queries/report/gene/external_links.sql")
         }
         "report/gene/go" => include_str!("../../sql/queries/report/gene/go.sql"),
+        "report/gene/testis_specificity" => {
+            include_str!("../../sql/queries/report/gene/testis_specificity.sql")
+        }
         "report/gene/identity" => include_str!("../../sql/queries/report/gene/identity.sql"),
         "report/gene/location" => include_str!("../../sql/queries/report/gene/location.sql"),
         "report/gene/ortholog_count" => {
