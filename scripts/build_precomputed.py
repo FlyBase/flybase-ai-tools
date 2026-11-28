@@ -161,6 +161,7 @@ def add_file(db, file_id, key, relative, classes, root, identities):
 
 
 def external_entries(kind, lines):
+    require(kind in {"dgc", "accession", "publication"}, f"Unknown external lookup kind: {kind}")
     dgc = re.compile(r"(FB..\d+)\s+\S+\s+(\S+)\s*")
     accession = re.compile(r"\t(FBgn\d+)[ \t]+(.+)$")
     prefix = re.compile(r"[0-9A-Za-z_]+")
@@ -223,6 +224,9 @@ def build(args, temporary):
                     with gzip.GzipFile(fileobj=source) as stream:
                         db.executemany("INSERT OR IGNORE INTO external VALUES(?,?,?)",
                                        external_entries(kind, bounded_lines(stream)))
+                # Resolution feeds a set of IDs; the source file ordinals determine output order.
+                require(db.execute("SELECT 1 FROM external WHERE kind=? LIMIT 1", (kind,)).fetchone(),
+                        f"Empty external lookup source: {source_key}")
         db.execute("DELETE FROM metadata")
         db.executemany("INSERT INTO metadata VALUES(?,?)", [("schema", "1"), ("release", release),
                                                             ("complete", "true")])
