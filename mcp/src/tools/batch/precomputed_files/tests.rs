@@ -303,3 +303,140 @@ async fn fifty_thousand_distinct_ids_fit_one_request() {
     args["ids"] = json!(ids);
     assert_eq!(call_batch(&server, args).await["error"], "limit_exceeded");
 }
+
+#[tokio::test]
+async fn lookup_uses_the_website_identifier_precedence() {
+    let db = fixture();
+    const CURRENT: &str = "FBsf0000004";
+    const REF: &str = "FBrf0015431";
+    const LITERAL: &str = "FBsf0000006";
+    const SHORT: &str = "FBgn12";
+    let source = format!("{ADH}\tx\n{DPP}\ty\n{CURRENT}\tz\n{REF}\tr\n{LITERAL}\ts\n{SHORT}\tt\n");
+    add_file(
+        &db,
+        1,
+        "genes",
+        "genes/genes.tsv.gz",
+        &[(&source, &[ADH, DPP, CURRENT, REF, LITERAL, SHORT])],
+    );
+
+    for (key, value) in [
+        ("sec FBsf0000004", DPP),
+        ("sec FBsf0000005", DPP),
+        ("sec FBtc0000012", ADH),
+        ("syn FBtc0000012", DPP),
+        ("sec FBte0000008", "0"),
+        ("old obsolete", ADH),
+        ("syn obsolete", DPP),
+        ("syn zero-alias", "0"),
+    ] {
+        db.execute(
+            "INSERT INTO aliases VALUES(?,?)",
+            params![key.as_bytes(), value.as_bytes()],
+        )
+        .unwrap();
+    }
+    for (kind, key, value) in [
+        ("dgc", "DGC1", ADH),
+        ("accession", "DGC1", DPP),
+        ("dgc", "DGC", DPP),
+        ("accession", "DGC", ADH),
+        ("dgc", "ordinary", DPP),
+        ("accession", "ordinary", ADH),
+        ("accession", "0", DPP),
+        ("accession", "unknown", ADH),
+        ("accession", "zero-alias", ADH),
+        ("accession", "FBsf12", ADH),
+        ("accession", "fbgn0000055", ADH),
+        ("accession", "FBsf0000006-extra", ADH),
+        ("accession", "prefer-accession", DPP),
+        ("publication", "prefer-accession", REF),
+        ("publication", "123", REF),
+        ("publication", "PMC456", REF),
+    ] {
+        db.execute(
+            "INSERT INTO external VALUES(?,?,?)",
+            params![kind, key, value],
+        )
+        .unwrap();
+    }
+
+    let mut server = batch_server().await;
+    let records = RecordFixture::new();
+    server.record_xrefs = Some(Arc::new(records.load()));
+    server.precomputed_files = Some(Arc::new(
+        PrecomputedFiles::from_connection(db, RELEASE).unwrap(),
+    ));
+    for (input, expected) in [
+        (CURRENT, format!("{CURRENT}\tz\n")), // The display map precedes secondary IDs.
+        ("FBsf0000005", format!("{ADH}\tx\n")), // Display equals input, so check the exact symbol.
+        ("FBtc0000012", format!("{ADH}\tx\n{DPP}\ty\n")), // Both alias namespaces, even with a report.
+        (LITERAL, format!("{LITERAL}\ts\n")),             // The final literal fallback.
+        (SHORT, format!("{SHORT}\tt\n")),
+        ("obsolete", format!("{DPP}\ty\n")), // The old namespace is outside Batch Download.
+        ("ordinary", format!("{ADH}\tx\n")),
+        ("DGC", format!("{ADH}\tx\n")),
+        ("DGC1", format!("{ADH}\tx\n")),
+        ("0", format!("{ADH}\tx\n")),
+        ("NP_123.78foo", format!("{ADH}\tx\n")),
+        ("prefer-accession", format!("{DPP}\ty\n")),
+        ("123", format!("{REF}\tr\n")),
+        ("PMC456", format!("{REF}\tr\n")),
+    ] {
+        let page = call_batch(
+            &server,
+            json!({"mode":"precomputed_files", "files":["genes"], "ids":[input], "format":"tsv"}),
+        )
+        .await;
+        assert_eq!(page["tsv"], expected, "{input}: {page}");
+    }
+
+    for unresolved in [
+        "FBte0000008",
+        "FBsf12",
+        "fbgn0000055",
+        "FBsf0000006-extra",
+        "zero-alias",
+        "10.1234/DOI",
+    ] {
+        let page = call_batch(&server, json!({"mode":"precomputed_files", "files":["genes"], "ids":[SHORT, unresolved], "format":"tsv"})).await;
+        assert_eq!(page["tsv"], format!("{SHORT}\tt\n"), "{unresolved}: {page}");
+        assert_eq!(page["unresolved_count"], 1);
+    }
+}
+
+#[tokio::test]
+async fn alias_expansion_respects_distinct_id_limit() {
+    let db = fixture();
+    add_file(
+        &db,
+        1,
+        "genes",
+        "genes/genes.tsv.gz",
+        &[(&format!("{ADH}\tx\n"), &[ADH])],
+    );
+    let aliases = (0..MAX_DOWNLOAD_IDS)
+        .map(|number| format!("FBgn{number:07}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    db.execute(
+        "INSERT INTO aliases VALUES(?,?)",
+        params![b"syn wide".as_slice(), aliases.as_bytes()],
+    )
+    .unwrap();
+
+    let mut server = batch_server().await;
+    let records = RecordFixture::new();
+    server.record_xrefs = Some(Arc::new(records.load()));
+    server.precomputed_files = Some(Arc::new(
+        PrecomputedFiles::from_connection(db, RELEASE).unwrap(),
+    ));
+    let mut args =
+        json!({"mode":"precomputed_files","files":["genes"],"ids":["wide",ADH],"format":"tsv"});
+    assert_eq!(
+        call_batch(&server, args.clone()).await["tsv"],
+        format!("{ADH}\tx\n")
+    );
+    args["ids"][1] = json!("FBgn9999999");
+    assert_eq!(call_batch(&server, args).await["error"], "limit_exceeded");
+}

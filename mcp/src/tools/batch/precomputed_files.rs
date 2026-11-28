@@ -125,7 +125,7 @@ impl FlyBaseServer {
                 } else {
                     let maps = maps.as_deref().ok_or_else(|| ToolError::BackendUnavailable {
                         tool: TOOL,
-                        message: "symbol and external identifier lookup is unavailable. Submit FlyBase IDs.".into(),
+                        message: "this input requires identifier lookup, which is unavailable. Submit FlyBase IDs in the classes listed by list_options.".into(),
                     })?;
                     let resolved = index.resolve(maps, input).map_err(backend_error)?;
                     if resolved.is_empty() {

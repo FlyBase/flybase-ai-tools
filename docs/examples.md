@@ -190,9 +190,11 @@ align the columns when combining pages into one table.
 Call the same mode with `list_options: true` to see the release's available file
 keys, relevant record classes, and full download URLs. Use the keys in `files`
 in the order you want the files returned. Supply up to 50,000 IDs or identifiers.
-The filter accepts exact symbols, synonyms, and external identifiers when
-`identifier_lookup_available` is true. Canonical FlyBase IDs such as `FBgn0000055`
-are matched as submitted, including secondary IDs. `unresolved_count` counts
+When `identifier_lookup_available` is true, the filter accepts exact symbols,
+synonyms, and supported external identifiers such as GenBank accessions,
+PubMed IDs, and PMCIDs. Canonical FlyBase IDs from the catalog classes,
+such as `FBgn0000055`, are matched as submitted, including secondary IDs.
+The filter matches complete IDs in source rows. `unresolved_count` counts
 inputs that the resolver could not translate into FlyBase IDs.
 
 The response preserves source lines in file order, including lines that begin

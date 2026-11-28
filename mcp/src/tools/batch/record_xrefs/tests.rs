@@ -34,8 +34,8 @@ impl Fixture {
         let maps = Self::index(
             root.join("maps.sqlite"),
             json!({
-                "symbols": {"rows": 6},
-                "symbol_ids": {"rows": 4},
+                "symbols": {"rows": 8},
+                "symbol_ids": {"rows": 5},
             }),
         );
         maps.execute_batch(
@@ -46,10 +46,13 @@ impl Fixture {
                ('symbols','FBgn0004001','no relationships'),\
                ('symbols','FBgn0004002','another dense source'),\
                ('symbols','FBgn0004003','FBgn0004003'),\
-               ('symbols','utf8 FBgn0004003','different display'),\
+               ('symbols','utf8 FBgn0004003','different display'),
+               ('symbols','FBsf0000004','current feature'),
+               ('symbols','FBsf0000005','FBsf0000005'),\
                ('symbol_ids','Adh','FBgn0000055'),\
                ('symbol_ids','alpha[example]','FBgn0000055'),\
-               ('symbol_ids','Fbxl4','FBgn0000055'),\
+               ('symbol_ids','Fbxl4','FBgn0000055'),
+               ('symbol_ids','FBsf0000005','FBgn0000055'),\
                ('symbol_ids','Omega[[example]]','FBgn0000055');",
         )
         .unwrap();

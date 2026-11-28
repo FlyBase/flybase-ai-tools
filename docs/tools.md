@@ -84,7 +84,7 @@ Download report fields (default), internal FlyBase record cross-references (mode
     },
     "ids": {
       "default": [],
-      "description": "Up to 50,000 FlyBase IDs. Record cross-references and precomputed files also accept exact symbols. Resend the same list for each page.",
+      "description": "Up to 50,000 FlyBase IDs. Record cross-references also accept exact symbols. Precomputed files accept exact symbols, synonyms and supported external identifiers when identifier_lookup_available is true. Resend the same list for each page.",
       "items": {
         "type": "string"
       },

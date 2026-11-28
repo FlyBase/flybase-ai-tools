@@ -1,7 +1,7 @@
 //! Read-only release catalogs used by the website's record cross-reference export.
 use anyhow::{Context, Result, ensure};
 use regex::{Captures, Regex};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Statement};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -119,6 +119,13 @@ fn identifier(value: &str) -> &str {
     IDENTIFIER
         .captures(value)
         .map_or(value, |capture| capture.get(1).unwrap().as_str())
+}
+
+fn symbol_value(query: &mut Statement<'_>, source: &str, id: &str) -> Result<Option<String>> {
+    Ok(query
+        .query_row([source, id], |row| row.get::<_, String>(0))
+        .optional()?
+        .filter(|value| !value.is_empty() && value != "0"))
 }
 
 fn symbol_key(input: &str) -> String {
@@ -285,27 +292,51 @@ impl RecordXrefs {
             .lock()
             .map_err(|_| anyhow::anyhow!("lock symbol index"))?;
         let mut query = db.prepare_cached("select value from maps where source=?1 and id=?2")?;
-        let mut get = |source, key| -> Result<Option<String>> {
-            Ok(query
-                .query_row([source, key], |r| r.get::<_, String>(0))
-                .optional()?
-                .filter(|s| !s.is_empty() && s != "0"))
-        };
         if let Some(prefix) = id_prefix(input) {
             if REPORT_PREFIXES.contains(&prefix) {
                 return Ok(None);
             }
-            let Some(legacy) = get("symbols", input)? else {
+            let Some(legacy) = symbol_value(&mut query, "symbols", input)? else {
                 return Ok(None);
             };
-            let utf8 = get("symbols", &format!("utf8 {input}"))?;
+            let utf8 = symbol_value(&mut query, "symbols", &format!("utf8 {input}"))?;
             let display = utf8.as_deref().unwrap_or_else(|| identifier(&legacy));
             return Ok((display != input).then(|| input.to_owned()));
         }
-        Ok(get("symbol_ids", &symbol_key(input))?.and_then(|v| {
-            let id = identifier(&v);
-            id_prefix(id).is_some().then(|| id.to_owned())
-        }))
+        Ok(
+            symbol_value(&mut query, "symbol_ids", &symbol_key(input))?.and_then(|v| {
+                let id = identifier(&v);
+                id_prefix(id).is_some().then(|| id.to_owned())
+            }),
+        )
+    }
+
+    /// Batch file filtering checks the original display map before exact symbols.
+    /// Its current-ID lookup does not depend on report membership.
+    pub(crate) fn resolve_batch_current(&self, input: &str) -> Result<Option<String>> {
+        static ID_START: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\AFB[a-z]{2}\d+").unwrap());
+        static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w").unwrap());
+        let db = self
+            .maps
+            .lock()
+            .map_err(|_| anyhow::anyhow!("lock symbol index"))?;
+        let mut query = db.prepare_cached("select value from maps where source=?1 and id=?2")?;
+        if ID_START.is_match(input)
+            && let Some(legacy) = symbol_value(&mut query, "symbols", input)?
+        {
+            let display = symbol_value(&mut query, "symbols", &format!("utf8 {input}"))?
+                .unwrap_or_else(|| {
+                    let legacy: String = legacy.bytes().map(char::from).collect();
+                    symbol_key(identifier(&legacy))
+                });
+            if display != input {
+                return Ok(Some(input.to_owned()));
+            }
+        }
+        Ok(symbol_value(&mut query, "symbol_ids", &symbol_key(input))?
+            .map(|value| identifier(&value).to_owned())
+            .filter(|id| id != "0" && WORD.is_match(id)))
     }
 
     /// Return None when this page has spent its catalog scan allowance.

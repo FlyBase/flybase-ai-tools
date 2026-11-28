@@ -154,8 +154,8 @@ impl PrecomputedFiles {
     }
 
     pub fn resolve(&self, maps: &RecordXrefs, input: &str) -> Result<Vec<String>> {
-        if let Some(id) = maps.resolve(input)? {
-            return Ok(vec![id]);
+        if let Some(id) = maps.resolve_batch_current(input)? {
+            return Ok(id_prefix(&id).is_some().then_some(id).into_iter().collect());
         }
         let db = self
             .db
@@ -224,9 +224,15 @@ impl PrecomputedFiles {
 }
 
 fn resolve_alternative(db: &Connection, input: &str) -> Result<Vec<String>> {
+    static FB_LIKE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\AFB[a-z]{2}\d+").unwrap());
+    let registered_id = |id: &str| id_prefix(id).is_some() && id.len() >= 7;
+    static VERSIONED_NP: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\A(NP_\d+)\.\d+").unwrap());
     let mut query = db.prepare_cached(SELECT_ALIAS)?;
     let mut ids = Vec::new();
     let mut has_alias = false;
+    // The website checks both namespaces and tests for a nonempty result before
+    // removing entries such as "0" from the registered ID list.
     for prefix in ["sec ", "syn "] {
         let key = format!("{prefix}{input}");
         let value: Option<Vec<u8>> = query
@@ -235,7 +241,7 @@ fn resolve_alternative(db: &Connection, input: &str) -> Result<Vec<String>> {
         if let Some(value) = value {
             for id in std::str::from_utf8(&value)?.split_ascii_whitespace() {
                 has_alias = true;
-                if id_prefix(id).is_some() && id.len() >= 7 {
+                if registered_id(id) {
                     ids.push(id.to_owned());
                 }
             }
@@ -244,28 +250,36 @@ fn resolve_alternative(db: &Connection, input: &str) -> Result<Vec<String>> {
     if has_alias {
         return Ok(ids);
     }
-    if id_prefix(input).is_some() && input.len() >= 7 {
-        return Ok(vec![input.to_owned()]);
+    if FB_LIKE.is_match(input) {
+        if registered_id(input) {
+            ids.push(input.to_owned());
+        }
+        return Ok(ids);
     }
-    static ACCESSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(NP_\d+)\.\d+").unwrap());
-    let accession = ACCESSION
-        .captures(input)
+
+    // The accession map deliberately captures the NP_ prefix even when a version
+    // has trailing text. A zero lookup uses the source's default "unknown" key.
+    let accession = if input == "0" { "unknown" } else { input };
+    let accession = VERSIONED_NP
+        .captures(accession)
         .and_then(|capture| capture.get(1))
-        .map_or(input, |matched| matched.as_str());
+        .map_or(accession, |matched| matched.as_str());
+    let dgc = (input.starts_with("DGC") && input.len() > 3).then_some(("dgc", input));
     let mut query = db.prepare_cached(SELECT_EXTERNAL)?;
-    for (kind, key) in [
-        ("dgc", input),
-        ("accession", accession),
-        ("publication", input),
-    ] {
+    for (kind, key) in dgc
+        .into_iter()
+        .chain([("accession", accession), ("publication", input)])
+    {
         let mut rows = query.query([kind, key])?;
+        let mut found = false;
         while let Some(row) = rows.next()? {
+            found = true;
             let id: String = row.get(0)?;
-            if id_prefix(&id).is_some() && id.len() >= 7 {
+            if registered_id(&id) {
                 ids.push(id);
             }
         }
-        if !ids.is_empty() {
+        if found {
             break;
         }
     }

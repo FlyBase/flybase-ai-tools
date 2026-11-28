@@ -46,7 +46,7 @@ pub enum Mode {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BatchParams {
-    /// Up to 50,000 FlyBase IDs. Record cross-references and precomputed files also accept exact symbols. Resend the same list for each page.
+    /// Up to 50,000 FlyBase IDs. Record cross-references also accept exact symbols. Precomputed files accept exact symbols, synonyms and supported external identifiers when identifier_lookup_available is true. Resend the same list for each page.
     #[serde(default)]
     #[schemars(length(max = 50000))]
     pub ids: Vec<String>,
