@@ -36,7 +36,7 @@ pub struct ReportParams {
 impl FlyBaseServer {
     #[tool(
         name = "get_report",
-        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. For curated transcript, polypeptide and reporter expression with row-specific references, request the gene expression section. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
+        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Gene reports include curated expression with citations, FlyAtlas2 and modENCODE RNA-seq profiles, developmental proteome, expression summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
     )]
     pub async fn get_report(
         &self,
@@ -270,16 +270,29 @@ fn shrink_report(
             });
         }
         items.truncate(items.len() / 2);
-    } else if let Some(items) = body["sections"]
-        .get_mut("expression")
-        .and_then(|page| page.get_mut("items"))
-        .and_then(Value::as_array_mut)
-        && !items.is_empty()
+    } else if let Some(sections) = body.get_mut("sections").and_then(Value::as_object_mut)
+        && sections.iter().any(|(name, page)| {
+            offset_sections.contains(&name.as_str()) && page["items"].is_array()
+        })
     {
-        // Mixed sections may be retried individually, including at offset zero.
-        // Drop whole expression rows before the generic shrinker can split
-        // an observation from any of its source references or qualifiers.
-        items.truncate(items.len() / 2);
+        // In mixed reports, preserve nested evidence and dataset metadata.
+        // Each pageable section can be resumed separately, even from offset zero.
+        let largest = sections
+            .iter_mut()
+            .filter(|(name, _)| offset_sections.contains(&name.as_str()))
+            .filter_map(|(_, page)| page.get_mut("items")?.as_array_mut())
+            .filter(|items| !items.is_empty())
+            .max_by_key(|items| items.len());
+        if let Some(items) = largest {
+            items.truncate(items.len() / 2);
+        } else if !sections.iter_mut().any(|(name, value)| {
+            !offset_sections.contains(&name.as_str()) && halve_largest_array(value)
+        }) {
+            return Err(ToolError::LimitExceeded {
+                tool: "get_report",
+                message: "report exceeds the response size limit; request fewer sections".into(),
+            });
+        }
     } else if !halve_largest_array(body) {
         return Ok(false);
     }
@@ -378,6 +391,18 @@ mod tests {
         assert_eq!(body["sections"]["identity"]["symbol"], "N");
         assert_eq!(body["sections"]["expression"]["items"], json!(rows[..1]));
         assert_eq!(body["sections"]["expression"]["next_offset"], 1);
+    }
+
+    #[test]
+    fn mixed_report_rejects_indivisible_profile_metadata_over_budget() {
+        let result = crate::output::Envelope::new("get_report", "test")
+            .field("sections", serde_json::json!({
+                "identity": {"symbol": "N"},
+                "flyatlas2": {"items": [], "count_shown": 0, "has_more": false,
+                    "next_offset": null, "pairs": ["x".repeat(crate::limits::MAX_JSON_BYTES), "y"]}
+            }))
+            .finish_with_truncation(|body| super::shrink_report(body, None, &["flyatlas2"], 0));
+        assert_eq!(result.unwrap_err().code(), "limit_exceeded");
     }
 
     #[test]

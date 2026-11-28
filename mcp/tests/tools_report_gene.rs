@@ -446,3 +446,31 @@ async fn curated_expression_preserves_cited_rows_through_report_paging() {
     assert_eq!(mixed["sections"]["identity"]["symbol"], "N");
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn expression_sections_distinguish_unconfigured_indexes_from_an_empty_score() {
+    let c = client().await;
+    let result = call(
+        &c,
+        "get_report",
+        json!({
+            "id": "FBgn0004647",
+            "sections":["flyatlas2", "expression_ribbon_stages", "testis_specificity", "identity"]
+        }),
+    )
+    .await;
+    let sections = &result["sections"];
+    assert_eq!(sections["identity"]["symbol"], "N");
+    for name in ["flyatlas2", "expression_ribbon_stages"] {
+        assert_eq!(sections[name]["error"], "backend_unavailable");
+    }
+    let score = sections.get("testis_specificity").unwrap();
+    if support::full_db() {
+        assert_eq!(score["score"], -0.5);
+        assert_eq!(score["reference_id"], "FBrf0240104");
+        assert_eq!(score["library_id"], "FBlc0006183");
+    } else {
+        // The CI fixture contains no testis-specificity assay for Notch.
+        assert!(score.is_null());
+    }
+}

@@ -24,6 +24,10 @@ pub struct Config {
     pub bulk_sequence_path: Option<PathBuf>,
     /// Release-matched curated observations from compiled gene reports.
     pub curated_expression_path: Option<PathBuf>,
+    /// Read-only release index used by the website's RNA-seq profile plots.
+    pub quantitative_expression_path: Option<PathBuf>,
+    /// Read-only release index for expression ribbons and developmental proteome.
+    pub expression_widgets_path: Option<PathBuf>,
     pub pool_size: usize,
     pub blast_base_url: Option<Url>,
     pub blast_token: Option<String>,
@@ -70,6 +74,12 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             curated_expression_path: get("FLYBASE_MCP_CURATED_EXPRESSION_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            quantitative_expression_path: get("FLYBASE_MCP_QUANTITATIVE_EXPRESSION_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            expression_widgets_path: get("FLYBASE_MCP_EXPRESSION_WIDGETS_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             pool_size: get("CHADO_POOL_SIZE")
@@ -144,6 +154,11 @@ impl std::fmt::Debug for Config {
             .field("rnaseq_region_dir", &self.rnaseq_region_dir)
             .field("bulk_sequence_path", &self.bulk_sequence_path)
             .field("curated_expression_path", &self.curated_expression_path)
+            .field(
+                "quantitative_expression_path",
+                &self.quantitative_expression_path,
+            )
+            .field("expression_widgets_path", &self.expression_widgets_path)
             .field("pool_size", &self.pool_size)
             .field("blast_base_url", &self.blast_base_url)
             .field("blast_token", &self.blast_token.as_ref().map(|_| "***"))

@@ -6,6 +6,18 @@ use crate::error::{ToolError, ToolResult};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
+use crate::backends::{
+    curated_expression::CuratedExpression, expression_widgets::ExpressionWidgets,
+    quantitative_expression::QuantitativeExpression,
+};
+
+#[derive(Clone, Default)]
+pub(crate) struct ExpressionSources {
+    pub(crate) curated: Option<CuratedExpression>,
+    pub(crate) quantitative: Option<QuantitativeExpression>,
+    pub(crate) widgets: Option<ExpressionWidgets>,
+}
+
 pub struct Gene;
 
 pub const DEFAULT: &[&str] = &[
@@ -25,6 +37,16 @@ pub const OPTIONAL: &[&str] = &[
     "references",
     "external_links",
     "expression",
+    "flyatlas2",
+    "modencode_development",
+    "modencode_tissues",
+    "modencode_cell_lines",
+    "modencode_treatments",
+    "developmental_proteome",
+    "expression_ribbon_anatomy",
+    "expression_ribbon_flycellatlas",
+    "expression_ribbon_stages",
+    "testis_specificity",
 ];
 
 #[async_trait::async_trait]
@@ -39,7 +61,20 @@ impl ReportType for Gene {
         OPTIONAL
     }
     fn offset_sections(&self) -> &'static [&'static str] {
-        &["references", "alleles", "expression"]
+        &[
+            "references",
+            "alleles",
+            "expression",
+            "flyatlas2",
+            "modencode_development",
+            "modencode_tissues",
+            "modencode_cell_lines",
+            "modencode_treatments",
+            "developmental_proteome",
+            "expression_ribbon_anatomy",
+            "expression_ribbon_flycellatlas",
+            "expression_ribbon_stages",
+        ]
     }
 
     async fn location(&self, ctx: &SectionCtx) -> ToolResult<Option<(String, i64, i64)>> {
@@ -59,7 +94,7 @@ impl ReportType for Gene {
         let t = ctx.tool;
         Ok(match name {
             "expression" => {
-                let data = ctx.curated_expression.as_ref().ok_or_else(|| {
+                let data = ctx.expression.curated.as_ref().ok_or_else(|| {
                     ToolError::BackendUnavailable {
                         tool: t,
                         message: "curated gene expression data is unavailable for this release"
@@ -68,6 +103,33 @@ impl ReportType for Gene {
                 })?;
                 data.page(id.clone(), ctx.limit, ctx.offset).await?
             }
+            "flyatlas2"
+            | "modencode_development"
+            | "modencode_tissues"
+            | "modencode_cell_lines"
+            | "modencode_treatments" => {
+                let data = ctx.expression.quantitative.as_ref().ok_or_else(|| {
+                    ToolError::BackendUnavailable {
+                        tool: t,
+                        message:
+                            "quantitative expression profiles are unavailable for this release"
+                                .into(),
+                    }
+                })?;
+                data.page(id.clone(), name, ctx.limit, ctx.offset).await?
+            }
+            "developmental_proteome"
+            | "expression_ribbon_anatomy"
+            | "expression_ribbon_flycellatlas"
+            | "expression_ribbon_stages" => {
+                let data = ctx.expression.widgets.as_ref().ok_or_else(|| ToolError::BackendUnavailable {
+                    tool: t,
+                    message: "developmental proteome and expression ribbons are unavailable for this release".into(),
+                })?;
+                data.section(id.clone(), name, ctx.limit, ctx.offset)
+                    .await?
+            }
+            "testis_specificity" => super::testis_specificity::testis_specificity(ctx).await?,
             "identity" => {
                 let r = ctx.query("report/gene/identity", &[id]).await?;
                 let r = r.first().ok_or_else(|| ToolError::NotFound {
