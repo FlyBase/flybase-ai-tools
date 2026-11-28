@@ -1,19 +1,18 @@
 //! Read the release's indexed RNA-seq signal catalogs.
 use crate::error::{ToolError, ToolResult};
 use anyhow::{Context, ensure};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
-    fs::{self, File},
-    io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom},
+    fs::File,
+    io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::sync::Semaphore;
-use url::Url;
 
 pub(crate) const TOOL: &str = "rnaseq_by_region";
 const READ_LIMIT: usize = 16 * 1024 * 1024;
@@ -70,31 +69,7 @@ pub(crate) struct RegionSignals {
 
 impl RegionSignals {
     pub fn load(dir: &Path, release: &str) -> anyhow::Result<Self> {
-        let configured_path = dir.join("rnaseq-expression.sqlite");
-        let path = configured_path
-            .canonicalize()
-            .with_context(|| format!("locate RNA-seq region index in {}", dir.display()))?;
-        require_no_sidecars(&configured_path)?;
-        if path != configured_path {
-            require_no_sidecars(&path)?;
-        }
-        let mut header = [0; 20];
-        File::open(&path)?.read_exact(&mut header)?;
-        // The SQLite header stores write/read format versions at bytes 18 and 19.
-        // Immutable file binds require a sealed database with no WAL state.
-        ensure!(
-            &header[..16] == b"SQLite format 3\0" && header[18..20] == [1, 1],
-            "RNA-seq region index must be a sealed rollback-mode SQLite file"
-        );
-        let mut uri = Url::from_file_path(&path)
-            .map_err(|_| anyhow::anyhow!("invalid RNA-seq region index path"))?;
-        uri.set_query(Some("immutable=1"));
-        let db = Connection::open_with_flags(
-            uri.as_str(),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-        )
-        .with_context(|| format!("open RNA-seq region index in {}", dir.display()))?;
-        db.busy_timeout(Duration::ZERO)?;
+        let db = super::sealed_sqlite::open(&dir.join("rnaseq-expression.sqlite"))?;
         db.pragma_update(None, "cache_size", -2048)?;
         for (key, expected) in [
             ("schema", "1"),
@@ -253,22 +228,6 @@ impl RegionSignals {
     }
 }
 
-fn require_no_sidecars(path: &Path) -> anyhow::Result<()> {
-    for suffix in ["-journal", "-wal", "-shm"] {
-        let mut sidecar = path.as_os_str().to_os_string();
-        sidecar.push(suffix);
-        match fs::symlink_metadata(&sidecar) {
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(error).context("inspect RNA-seq SQLite sidecar"),
-            Ok(_) => anyhow::bail!(
-                "RNA-seq region index has SQLite sidecar {}",
-                Path::new(&sidecar).display()
-            ),
-        }
-    }
-    Ok(())
-}
-
 fn seek(reader: &mut BufReader<File>, pos: u64, size: u64) -> ToolResult<()> {
     if pos >= size {
         return Err(backend("signal offset outside catalog"));
@@ -390,7 +349,7 @@ mod tests {
     };
     use rmcp::handler::server::wrapper::Parameters;
     use serde_json::json;
-    use std::io::Cursor;
+    use std::{fs, io::Cursor};
     use tokio::sync::oneshot;
 
     struct TestDir(PathBuf);

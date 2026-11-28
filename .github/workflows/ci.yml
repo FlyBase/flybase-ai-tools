@@ -29,6 +29,13 @@ jobs:
       - run: python3 -B ../scripts/test_build_precomputed.py
       - run: python3 -B ../scripts/test_stage_release_file.py
       - run: python3 -B ../scripts/test_build_bulk_sequence.py
+      - name: Test the curated expression index builder
+        run: |
+          if ! /usr/bin/python3 -c 'import lxml.html'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y python3-lxml
+          fi
+          /usr/bin/python3 -B ../scripts/test_build_curated_expression.py
       - run: cargo test --lib
       - run: cargo run --bin tool-catalog > /tmp/tools.md && diff -u ../docs/tools.md /tmp/tools.md
   fixture-tests:

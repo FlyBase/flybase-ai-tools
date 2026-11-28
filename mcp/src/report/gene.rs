@@ -24,6 +24,7 @@ pub const OPTIONAL: &[&str] = &[
     "synonyms",
     "references",
     "external_links",
+    "expression",
 ];
 
 #[async_trait::async_trait]
@@ -38,7 +39,7 @@ impl ReportType for Gene {
         OPTIONAL
     }
     fn offset_sections(&self) -> &'static [&'static str] {
-        &["references", "alleles"]
+        &["references", "alleles", "expression"]
     }
 
     async fn location(&self, ctx: &SectionCtx) -> ToolResult<Option<(String, i64, i64)>> {
@@ -57,6 +58,16 @@ impl ReportType for Gene {
         let id = &ctx.id;
         let t = ctx.tool;
         Ok(match name {
+            "expression" => {
+                let data = ctx.curated_expression.as_ref().ok_or_else(|| {
+                    ToolError::BackendUnavailable {
+                        tool: t,
+                        message: "curated gene expression data is unavailable for this release"
+                            .into(),
+                    }
+                })?;
+                data.page(id.clone(), ctx.limit, ctx.offset).await?
+            }
             "identity" => {
                 let r = ctx.query("report/gene/identity", &[id]).await?;
                 let r = r.first().ok_or_else(|| ToolError::NotFound {

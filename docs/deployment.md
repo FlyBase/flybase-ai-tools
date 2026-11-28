@@ -22,6 +22,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_PRECOMPUTED_PATH` | `/data/precomputed.sqlite` | Optional. Read-only, release-matched index for Batch Download files. See [Precomputed files](#precomputed-files). |
 | `FLYBASE_MCP_RNASEQ_REGION_DIR` | `/data/rnaseq-region` | Optional directory containing the release's regional RNA-seq index and two signal catalogs. See [Regional RNA-seq data](#regional-rna-seq-data). |
 | `FLYBASE_MCP_BULK_SEQUENCE_PATH` | `/data/bulk-sequence.sqlite` | Optional release index for bulk FASTA requests. See [Bulk FASTA data](#bulk-fasta-data). |
+| `FLYBASE_MCP_CURATED_EXPRESSION_PATH` | `/data/curated-expression.sqlite` | Optional release index for the gene report’s `expression` section. See [Curated gene expression](#curated-gene-expression). |
 | `CHADO_URL` | `postgres://flybase_mcp:<secret>@chado-mcp:5432/flybase` | Runtime role for `serve`; the owner role for `migrate`. |
 | `CHADO_POOL_SIZE` | `32` | Optional, default 32. Keep it below the role's connection limit. |
 | `BLAST_BASE_URL` | `http://blast-jobs:8800` | Optional. Base URL of the private BLAST job API (see `docs/handoff-private-side.md` for the contract, and `docs/blast-jobs.md` for the service in this repository that implements it). Must be `http://`: no TLS is compiled in, and an `https://` value is rejected at startup (logged, BLAST tools then answer as unconfigured). Unset: BLAST tools answer `backend_unavailable` and `/health` reports `blast: unconfigured`. |
@@ -89,6 +90,28 @@ symbol, synonym, and external identifier lookup.
 
 An unset index path leaves the precomputed mode unavailable and its options
 list empty. An incompatible or unreadable configured index fails startup.
+
+## Curated gene expression
+
+Build the index with Python 3 and `lxml` from the release’s compiled gene reports.
+Supply a trusted JSON source manifest with `release`, `bytes`, and the hex `sha256`
+of the corresponding `FBgn.zip` archive.
+
+```sh
+python3 scripts/build_curated_expression.py --release "$FLYBASE_RELEASE" \
+  --archive "$website_release/data/xslate/FBgn.zip" --source-manifest "$manifest" \
+  --output curated-expression.sqlite
+```
+
+Stage the completed file with the capacity check
+below and mount it read-only at `FLYBASE_MCP_CURATED_EXPRESSION_PATH`. Check the host
+source for SQLite `-wal`, `-shm`, and `-journal` sidecars before mounting an individual
+file. Keep the index immutable while the server runs. Startup verifies the schema version,
+release, and completed-build marker.
+
+When the index is unconfigured or a gene has no compiled report, requesting `expression`
+returns a section-level `backend_unavailable` alongside any other requested sections.
+A covered gene with no curated expression returns an empty page.
 
 ## Bulk FASTA data
 

@@ -36,7 +36,7 @@ pub struct ReportParams {
 impl FlyBaseServer {
     #[tool(
         name = "get_report",
-        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
+        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. For curated transcript, polypeptide and reporter expression with row-specific references, request the gene expression section. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
     )]
     pub async fn get_report(
         &self,
@@ -270,6 +270,16 @@ fn shrink_report(
             });
         }
         items.truncate(items.len() / 2);
+    } else if let Some(items) = body["sections"]
+        .get_mut("expression")
+        .and_then(|page| page.get_mut("items"))
+        .and_then(Value::as_array_mut)
+        && !items.is_empty()
+    {
+        // Mixed sections may be retried individually, including at offset zero.
+        // Drop whole expression rows before the generic shrinker can split
+        // an observation from any of its source references or qualifiers.
+        items.truncate(items.len() / 2);
     } else if !halve_largest_array(body) {
         return Ok(false);
     }
@@ -349,6 +359,25 @@ mod tests {
                 .to_string()
                 .contains("one complete constructs row at offset 1")
         );
+    }
+
+    #[test]
+    fn mixed_expression_pages_keep_all_evidence_on_each_returned_row() {
+        use serde_json::json;
+        let evidence = vec!["x".repeat(8000); 12];
+        let rows = vec![json!({"references": evidence}); 3];
+        let result = crate::output::Envelope::new("get_report", "test")
+            .field(
+                "sections",
+                json!({"identity":{"symbol":"N"}, "expression":{
+                "items":rows, "count_shown":3,"has_more":false,"next_offset":null}}),
+            )
+            .finish_with_truncation(|body| super::shrink_report(body, None, &["expression"], 0))
+            .unwrap();
+        let body = result.structured_content.unwrap();
+        assert_eq!(body["sections"]["identity"]["symbol"], "N");
+        assert_eq!(body["sections"]["expression"]["items"], json!(rows[..1]));
+        assert_eq!(body["sections"]["expression"]["next_offset"], 1);
     }
 
     #[test]

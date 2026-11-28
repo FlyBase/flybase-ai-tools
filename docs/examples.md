@@ -124,6 +124,20 @@ and constructs containing the gene's regulatory region.
 Use `list_options: true` to discover `pageable_sections` for any report type.
 Experimental-tool reports support the same workflow for `constructs` and `insertions`.
 
+### "Where has Notch expression been observed, and which papers report it?"
+
+```json
+{"name": "get_report", "arguments": {"id": "FBgn0004647", "sections": ["expression"], "limit_per_section": 25}}
+```
+
+Read `sections.expression.items` in report order. Each row identifies its category
+(`transcript`, `polypeptide`, or `reporter`) and carries its own `references` with
+FlyBase publication IDs and citation labels. Observation rows include stage and anatomy
+with the assay for transcript and polypeptide expression or a `reporters` list for reporter expression. Descriptions, markers, and subcellular localization appear as separate
+row kinds. Text fields preserve qualifiers and include the linked record or term IDs
+where supplied. Pass `next_offset` as `offset` with the same ID and section until it is null.
+For gene-level RNA-seq measurements use Batch Download's `gene_rpkm_report` precomputed file.
+
 ### "What kind of allele is w[1118]?"
 
 ```json
