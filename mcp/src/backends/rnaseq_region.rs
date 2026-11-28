@@ -6,8 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
-    fs::File,
-    io::{BufRead, BufReader, Read, Seek, SeekFrom},
+    fs::{self, File},
+    io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -70,10 +70,14 @@ pub(crate) struct RegionSignals {
 
 impl RegionSignals {
     pub fn load(dir: &Path, release: &str) -> anyhow::Result<Self> {
-        let path = dir
-            .join("rnaseq-expression.sqlite")
+        let configured_path = dir.join("rnaseq-expression.sqlite");
+        let path = configured_path
             .canonicalize()
             .with_context(|| format!("locate RNA-seq region index in {}", dir.display()))?;
+        require_no_sidecars(&configured_path)?;
+        if path != configured_path {
+            require_no_sidecars(&path)?;
+        }
         let mut header = [0; 20];
         File::open(&path)?.read_exact(&mut header)?;
         // The SQLite header stores write/read format versions at bytes 18 and 19.
@@ -249,6 +253,22 @@ impl RegionSignals {
     }
 }
 
+fn require_no_sidecars(path: &Path) -> anyhow::Result<()> {
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let mut sidecar = path.as_os_str().to_os_string();
+        sidecar.push(suffix);
+        match fs::symlink_metadata(&sidecar) {
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error).context("inspect RNA-seq SQLite sidecar"),
+            Ok(_) => anyhow::bail!(
+                "RNA-seq region index has SQLite sidecar {}",
+                Path::new(&sidecar).display()
+            ),
+        }
+    }
+    Ok(())
+}
+
 fn seek(reader: &mut BufReader<File>, pos: u64, size: u64) -> ToolResult<()> {
     if pos >= size {
         return Err(backend("signal offset outside catalog"));
@@ -370,7 +390,8 @@ mod tests {
     };
     use rmcp::handler::server::wrapper::Parameters;
     use serde_json::json;
-    use std::{fs, io::Cursor};
+    use std::io::Cursor;
+    use tokio::sync::oneshot;
 
     struct TestDir(PathBuf);
 
@@ -458,7 +479,7 @@ mod tests {
             Chado::connect(&cfg).await.unwrap(),
             Limits::new(),
             cfg.release,
-            Arc::new(Caches::new(0)),
+            Arc::new(Caches::new(1024 * 1024)),
             None,
             None,
         );
@@ -503,8 +524,31 @@ mod tests {
             json!({"weighted":3.6,"fallback":3.6,"zero":0.})
         );
 
-        let _first = source.workers.clone().try_acquire_owned().unwrap();
-        let _second = source.workers.clone().try_acquire_owned().unwrap();
+        // Hold the shared SQLite connection while two live workers enter.
+        let (locked, locked_ack) = oneshot::channel();
+        let (release_lock, wait_for_release) = oneshot::channel();
+        let locked_source = source.clone();
+        let blocker = tokio::task::spawn_blocking(move || {
+            let _lock = locked_source.db.lock().unwrap();
+            locked.send(()).unwrap();
+            let _ = wait_for_release.blocking_recv();
+        });
+        locked_ack.await.unwrap();
+        let first = tokio::spawn({
+            let server = server.clone();
+            async move { server.rnaseq_by_region(params()).await.unwrap() }
+        });
+        let second = tokio::spawn({
+            let server = server.clone();
+            async move { server.rnaseq_by_region(params()).await.unwrap() }
+        });
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while source.workers.available_permits() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
         let busy = server.rnaseq_by_region(params()).await.unwrap();
         assert_eq!(
             busy.structured_content.unwrap()["error"],
@@ -517,6 +561,17 @@ mod tests {
                 .text
                 .contains("readers busy")
         );
+
+        release_lock.send(()).unwrap();
+        blocker.await.unwrap();
+        for response in [
+            first.await.unwrap(),
+            second.await.unwrap(),
+            server.rnaseq_by_region(params()).await.unwrap(),
+        ] {
+            assert_eq!(response.structured_content.unwrap(), result);
+        }
+        assert_eq!(server.caches.response.stats().await, (0, 0));
 
         let file = File::open(dir.0.join("rna-celniker_wiggle.cat")).unwrap();
         let size = file.metadata().unwrap().len();
@@ -543,6 +598,27 @@ mod tests {
         drop(db);
         let error = RegionSignals::load(&dir.0, "FB2026_03").err().unwrap();
         assert!(error.to_string().contains("sealed rollback-mode SQLite"));
+    }
+
+    #[test]
+    fn sqlite_sidecars_prevent_immutable_startup() {
+        let dir = TestDir(std::env::temp_dir().join(format!(
+            "flybase-rna-sidecars-{}-{}",
+            std::process::id(),
+            rand::random::<u64>()
+        )));
+        fs::create_dir(&dir.0).unwrap();
+        let db = Connection::open(dir.0.join("rnaseq-expression.sqlite")).unwrap();
+        db.execute_batch("CREATE TABLE example(id INTEGER PRIMARY KEY)")
+            .unwrap();
+        drop(db);
+        for suffix in ["journal", "wal", "shm"] {
+            let path = dir.0.join(format!("rnaseq-expression.sqlite-{suffix}"));
+            fs::write(&path, b"unsealed").unwrap();
+            let error = RegionSignals::load(&dir.0, "FB2026_03").err().unwrap();
+            assert!(error.to_string().contains(path.to_str().unwrap()));
+            fs::remove_file(path).unwrap();
+        }
     }
 
     #[test]

@@ -115,9 +115,11 @@ existing database.
 Mount the website release's `rnaseq-expression.sqlite`, `rna-celniker_wiggle.cat`
 and `rna-tissues_stranded.cat` read-only under `FLYBASE_MCP_RNASEQ_REGION_DIR`.
 Before rollout, compare each file's SHA-256 with its entry in the website
-artifact manifest (`preview-scope.json`, under `artifact_sha256`). Keep each
-release version immutable while the server is running. The server checks the
-configured release against the index metadata at startup.
+artifact manifest (`preview-scope.json`, under `artifact_sha256`). The index
+must be a sealed rollback-mode SQLite file. Check the source directory for
+`-journal`, `-wal`, and `-shm` sidecars before mounting the individual files.
+Keep the release files immutable while the server is running. At startup the
+server checks the seal and verifies that the index matches the configured release.
 
 ## Staging a release file
 
