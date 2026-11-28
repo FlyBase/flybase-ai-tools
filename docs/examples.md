@@ -232,6 +232,31 @@ Returns 2,000 bp from 3R:23141907..23143906 on the minus strand, the gene's own 
 
 Returns 142 bp of FASTA, starting `TCAGTTAAGCGTTGGCACTG`.
 
+### "Download the Dmel FASTA records for these transcripts."
+
+```json
+{"name": "get_sequence", "arguments": {"ids": ["FBtr0070507", "FBtr0070490"]}}
+```
+
+The `fasta` field contains the release records sorted by ID. Repeated IDs appear once.
+Use up to 50 IDs from one class (`FBgn`, `FBtr`, or `FBpp`). A valid ID without a Dmel
+record appears as a `>ID not found` line at the end. `record_count` and `missing_count`
+count the FASTA records and missing entries, respectively.
+
+### "Download two Dmel regions on the minus strand with 10 bases of padding."
+
+```json
+{"name": "get_sequence", "arguments": {"strand": -1, "padding": 10, "regions": [{"chromosome": "2R", "start": 200, "end": 240}, {"chromosome": "2L", "start": 100, "end": 150}]}}
+```
+
+The `fasta` field contains `2R:190-250(-)` followed by `2L:90-160(-)`.
+Bulk region responses keep input order, including repeated regions and missing
+entries. Coordinates are 1-based and inclusive. Padding applies to both ends.
+When a region crosses a chromosome boundary, the available sequence is returned.
+An out-of-range start or unknown chromosome yields a missing entry. Use up to 50
+regions, each up to 500 kb after padding. If the combined FASTA exceeds the response
+limit, the tool returns `limit_exceeded` so you can submit smaller batches.
+
 ## The genome: features, cytology, and coordinates
 
 `map_features`, `cytosearch`, `convert_coordinates`
@@ -470,7 +495,18 @@ Resolves FM7c to FBba0000009 and returns its stocks, starting with Bloomington 6
 
 ## RNA-seq expression
 
-`rnaseq_profile_search`, `rnaseq_similar_genes`
+`rnaseq_by_region`, `rnaseq_profile_search`, `rnaseq_similar_genes`
+
+### What developmental stages show signal at 2L:2000001..2000050?
+
+```json
+{"name":"rnaseq_by_region","arguments":{"chromosome":"2L","start":2000001,"end":2000050,"dataset":"celniker_wiggle"}}
+```
+
+The FB2026_03 developmental track returns 30 sample values. For this interval,
+the pupal sample two days after white prepupae has signal 0.8 and the three-day
+sample has signal 1.0. Use `tissues_stranded` for strand-specific tissue samples.
+Coordinates are 1-based and inclusive.
 
 ### "Which RNA-seq datasets and samples can I filter on?"
 

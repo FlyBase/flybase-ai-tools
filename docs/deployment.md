@@ -20,6 +20,8 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_RELEASE_IMAGES_PATH` | `/data/release-images.json` | Optional. Read-only FBim report projection matching `FLYBASE_RELEASE`. See [Image reports](../mcp/README.md#image-reports) for export and installation. |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
 | `FLYBASE_MCP_PRECOMPUTED_PATH` | `/data/precomputed.sqlite` | Optional. Read-only, release-matched index for Batch Download files. See [Precomputed files](#precomputed-files). |
+| `FLYBASE_MCP_RNASEQ_REGION_DIR` | `/data/rnaseq-region` | Optional directory containing the release's regional RNA-seq index and two signal catalogs. See [Regional RNA-seq data](#regional-rna-seq-data). |
+| `FLYBASE_MCP_BULK_SEQUENCE_PATH` | `/data/bulk-sequence.sqlite` | Optional release index for bulk FASTA requests. See [Bulk FASTA data](#bulk-fasta-data). |
 | `CHADO_URL` | `postgres://flybase_mcp:<secret>@chado-mcp:5432/flybase` | Runtime role for `serve`; the owner role for `migrate`. |
 | `CHADO_POOL_SIZE` | `32` | Optional, default 32. Keep it below the role's connection limit. |
 | `BLAST_BASE_URL` | `http://blast-jobs:8800` | Optional. Base URL of the private BLAST job API (see `docs/handoff-private-side.md` for the contract, and `docs/blast-jobs.md` for the service in this repository that implements it). Must be `http://`: no TLS is compiled in, and an `https://` value is rejected at startup (logged, BLAST tools then answer as unconfigured). Unset: BLAST tools answer `backend_unavailable` and `/health` reports `blast: unconfigured`. |
@@ -88,6 +90,34 @@ symbol, synonym, and external identifier lookup.
 An unset index path leaves the precomputed mode unavailable and its options
 list empty. An incompatible or unreadable configured index fails startup.
 
+## Bulk FASTA data
+
+Build the index offline with Python 3.11+, SQLite and the release's version
+of NCBI `blastdbcmd`. Use the matching website Sequence Downloader manifest,
+offset catalog and data root. The command validates input files against their
+release checksums and indexes the Dmel gene, transcript and protein databases
+and chromosome FASTA.
+
+```bash
+sqlite3 -readonly "$offsets_database" 'SELECT json_group_object(key,value) FROM metadata' > offsets-metadata.json
+python3 scripts/build_bulk_sequence.py --root "$sequence_data_root" \
+  --manifest "$sequence_manifest" --catalog-metadata offsets-metadata.json \
+  --release "$FLYBASE_RELEASE" --output bulk-sequence.sqlite
+```
+
+Stage the completed index using the capacity check below. Mount it read-only at
+`FLYBASE_MCP_BULK_SEQUENCE_PATH`. Single-ID and single-region lookups use the
+existing database.
+
+## Regional RNA-seq data
+
+Mount the website release's `rnaseq-expression.sqlite`, `rna-celniker_wiggle.cat`
+and `rna-tissues_stranded.cat` read-only under `FLYBASE_MCP_RNASEQ_REGION_DIR`.
+Before rollout, compare each file's SHA-256 with its entry in the website
+artifact manifest (`preview-scope.json`, under `artifact_sha256`). Keep each
+release version immutable while the server is running. The server checks the
+configured release against the index metadata at startup.
+
 ## Staging a release file
 
 Use `scripts/stage_release_file.py` on the destination host when transferring a
@@ -97,15 +127,17 @@ projected utilization of 85% or higher. Stage into an existing directory and use
 a new filename or release directory for each version.
 
 With the script installed on the destination's PATH as `stage_release_file.py`,
-set the variables below to the receiver's mount point and new destination path.
-Use paths without shell metacharacters in these SSH commands.
+set `asset` to the local file, `host` to the SSH alias, `volume` to the remote
+mount point, and `destination` to the new remote pathname. This example uses
+Bash on the client and as the remote login shell.
 
 ```bash
 set -euo pipefail
-bytes=$(stat -c %s -- "$asset")
+bytes=$(stat -Lc %s -- "$asset")
 digest=$(sha256sum < "$asset" | cut -d' ' -f1)
-ssh "$host" stage_release_file.py "$volume" "$destination" "$bytes" "$digest" --check-only
-gzip -1 -c -- "$asset" | ssh "$host" stage_release_file.py "$volume" "$destination" "$bytes" "$digest"
+printf -v receiver '%q ' stage_release_file.py "$volume" "$destination" "$bytes" "$digest"
+ssh -n "$host" "$receiver --check-only"
+ssh "$host" "$receiver" < "$asset"
 ```
 
 The receiver serializes cooperating uploads on the volume and rechecks capacity

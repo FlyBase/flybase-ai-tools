@@ -270,3 +270,41 @@ async fn minus_strand_cds_translates_to_stored_protein() {
     assert!(translated.ends_with('*'));
     assert_eq!(translated.trim_end_matches('*'), protein);
 }
+
+#[tokio::test]
+async fn bulk_sequence_validates_batches_before_requiring_the_release_index() {
+    let c = client().await;
+    for args in [
+        json!({"ids": []}),
+        json!({"region": {"chromosome":"X", "start":1, "end":10}, "strand":-1}),
+        json!({"id": "FBgn0000017", "strand": -1}),
+        json!({"ids": ["FBgn0000017", "FBtr0070507"]}),
+        json!({"ids": ["FBgn0000017"], "id": "FBgn0000017"}),
+        json!({"ids": ["FBgn0000017"], "kind": "protein"}),
+        json!({"regions": [{"chromosome":"X", "start":1, "end":10}], "species":"Dsim"}),
+        json!({"regions": [{"chromosome":"X", "start":0, "end":10}]}),
+    ] {
+        let result = call_raw(&c, "get_sequence", args).await.unwrap();
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+    }
+    for args in [
+        json!({"ids": vec!["FBgn0000017"; 51]}),
+        json!({"regions": [{"chromosome":"X", "start":1, "end":500001}]}),
+    ] {
+        let result = call_raw(&c, "get_sequence", args).await.unwrap();
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            result.structured_content.unwrap()["error"],
+            "limit_exceeded"
+        );
+    }
+    let result = call_raw(&c, "get_sequence", json!({"ids": ["FBgn0000017"]}))
+        .await
+        .unwrap();
+    assert_eq!(result.is_error, Some(true));
+    assert_eq!(
+        result.structured_content.unwrap()["error"],
+        "backend_unavailable"
+    );
+}

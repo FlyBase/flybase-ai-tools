@@ -1,7 +1,10 @@
-import gzip
+import fcntl
 import hashlib
 import io
+import subprocess
+import sys
 import tempfile
+import os
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,8 +25,8 @@ class ReleaseSpace(unittest.TestCase):
         data = b"new release"
         sha = hashlib.sha256(data).hexdigest()
         fs = SimpleNamespace(f_frsize=4096, f_blocks=100, f_bfree=60, f_bavail=60)
-        with (tempfile.TemporaryDirectory() as folder, patch.object(Path, "is_mount", return_value=True),
-              patch.object(upload.os, "statvfs", return_value=fs)):
+        with tempfile.TemporaryDirectory() as folder, patch.object(Path, "is_mount", return_value=True), \
+                patch.object(upload.os, "statvfs", return_value=fs):
             volume = Path(folder)
             destination = volume / "index.sqlite"
 
@@ -35,16 +38,51 @@ class ReleaseSpace(unittest.TestCase):
             with patch.object(upload, "check_space", side_effect=ValueError("85%")):
                 with self.assertRaisesRegex(ValueError, "85%"):
                     run(None)
-            for stream, size, digest in [(gzip.compress(data), 1, sha), (gzip.compress(data), len(data), "0" * 64),
-                                         (gzip.compress(data)[:-3], len(data), sha)]:
+            for stream, size, digest in [(data, 1, sha), (data, len(data), "0" * 64),
+                                         (data[:-3], len(data), sha)]:
                 with self.assertRaises((ValueError, EOFError)):
                     run(io.BytesIO(stream), size=size, digest=digest)
                 self.assertEqual(list(volume.iterdir()), [])
-            run(io.BytesIO(gzip.compress(data)))
+            link = os.link
+
+            def other_writer(source, name, **kwargs):
+                destination.write_bytes(b"another file")
+                return link(source, name, **kwargs)
+
+            with patch.object(upload.os, "link", side_effect=other_writer):
+                with self.assertRaises(FileExistsError):
+                    run(io.BytesIO(data))
+            self.assertEqual(destination.read_bytes(), b"another file")
+            destination.unlink()
+            run(io.BytesIO(data))
             self.assertEqual(destination.read_bytes(), data)
             self.assertEqual(destination.stat().st_mode & 0o777, 0o444)
             with self.assertRaises(FileExistsError):
                 run(None)
+
+
+    @unittest.skipUnless(Path("/dev/shm").is_mount(), "requires a Linux tmpfs")
+    def test_interrupted_pipe_reclaims_space_and_volume_lock(self):
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as folder:
+            path = Path(folder) / "release"
+            data = b"x" * (2 * 1024 * 1024)
+            args = [sys.executable, upload.__file__, "/dev/shm", str(path), str(len(data)),
+                    hashlib.sha256(data).hexdigest()]
+            with subprocess.Popen(args, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                try:
+                    self.assertIn(b"projected use", child.stderr.readline())
+                    child.stdin.write(data[:1024 * 1024 + 8192])
+                    child.stdin.flush()
+                    with upload.directory_fd("/dev/shm") as fd:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    self.assertEqual(list(path.parent.iterdir()), [])
+                finally:
+                    child.kill()
+                    child.wait(timeout=5)
+            self.assertEqual(list(path.parent.iterdir()), [])
+            subprocess.run(args, input=data, check=True, timeout=5)
+            self.assertEqual(path.read_bytes(), data)
 
 
 if __name__ == "__main__":

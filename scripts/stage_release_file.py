@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Check release volume capacity and stage one gzip-streamed file on Linux."""
+"""Check release volume capacity and stage one streamed file on Linux."""
 
 import argparse
-from contextlib import suppress
+from contextlib import contextmanager
 import fcntl
-import gzip
 import hashlib
 import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 
 
 def check_space(volume, incoming):
@@ -31,46 +29,60 @@ def check_space(volume, incoming):
           f"after adding {incoming} bytes", file=sys.stderr)
 
 
+@contextmanager
+def directory_fd(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
 def stage(volume, destination, size, digest, stream, check_only):
     volume = Path(volume).resolve(strict=True)
-    parent = Path(destination).parent.resolve(strict=True)
-    destination = parent / Path(destination).name
+    destination = Path(destination)
+    parent = destination.parent.resolve(strict=True)
     if not volume.is_mount() or not parent.is_relative_to(volume) or parent.stat().st_dev != volume.stat().st_dev:
         raise ValueError("destination must be on the specified mounted volume")
     if size < 1 or not re.fullmatch(r"[0-9a-f]{64}", digest):
-        raise ValueError("expected a positive uncompressed byte count and SHA-256")
-    # Uploader processes on the same volume take the same lock, including across release directories.
-    fd = os.open(volume, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        if os.path.lexists(destination):
+        raise ValueError("expected a positive byte count and SHA-256")
+    with directory_fd(volume) as lock, directory_fd(parent) as directory:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            os.stat(destination.name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
             raise FileExistsError(destination)
         check_space(volume, size)
-        if check_only:
-            return
-        with tempfile.NamedTemporaryFile(dir=parent, prefix=".release-", delete=False) as out:
-            tmp = Path(out.name)
-            try:
-                actual = hashlib.sha256()
-                count = 0
-                with gzip.GzipFile(fileobj=stream, mode="rb") as src:
-                    while chunk := src.read(min(1024 * 1024, size - count + 1)):
-                        count += len(chunk)
-                        if count > size:
-                            raise ValueError("upload exceeds declared size")
-                        actual.update(chunk)
-                        out.write(chunk)
-                if count != size or actual.hexdigest() != digest:
-                    raise ValueError("upload size or SHA-256 mismatch")
-                out.flush()
-                os.fchmod(out.fileno(), 0o444)
-                os.fsync(out.fileno())
-                os.link(tmp, destination)
-            finally:
-                with suppress(FileNotFoundError):
-                    tmp.unlink()
-    finally:
-        os.close(fd)
+        # An unnamed inode is reclaimed by the kernel even on SIGKILL or reboot.
+        fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=directory)
+        with os.fdopen(fd, "wb") as out:
+            if check_only:
+                return
+            actual = hashlib.sha256()
+            remaining = size
+            while remaining:
+                chunk = stream.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    raise ValueError("upload shorter than declared size")
+                actual.update(chunk)
+                out.write(chunk)
+                remaining -= len(chunk)
+            if stream.read(1):
+                raise ValueError("upload exceeds declared size")
+            if actual.hexdigest() != digest:
+                raise ValueError("upload SHA-256 mismatch")
+            out.flush()
+            os.fchmod(out.fileno(), 0o444)
+            os.fsync(out.fileno())
+            read_fd = os.open(f"/proc/self/fd/{out.fileno()}", os.O_RDONLY)
+        try:
+            # dst_dir_fd selects linkat(2). Following the proc fd links the inode.
+            os.link(f"/proc/self/fd/{read_fd}", destination.name, dst_dir_fd=directory, follow_symlinks=True)
+            os.fsync(directory)
+        finally:
+            os.close(read_fd)
 
 
 if __name__ == "__main__":
