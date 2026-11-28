@@ -468,6 +468,7 @@ async fn expression_sections_distinguish_unconfigured_indexes_from_an_empty_scor
     if support::full_db() {
         assert_eq!(score["score"], -0.5);
         assert_eq!(score["reference_id"], "FBrf0240104");
+        assert_eq!(score["library_id"], "FBlc0006183");
     } else {
         // The CI fixture contains no testis-specificity assay for Notch.
         assert!(score.is_null());

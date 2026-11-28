@@ -119,8 +119,8 @@ For the full Notch FlyAtlas2 profile in one call, use
 For longer lists, request the section alone and continue with its
 `next_offset`. A returned zero is a measured or displayed value. A gene
 with no profile measurements returns an empty list. Empty ribbons can retain
-the website's category headings. An unconfigured index produces a section error. A configured index must pass
-release validation at startup. The treatment plot follows the website's display list. The
+the website's category headings. When an index path is unset, its sections return `backend_unavailable`.
+A missing, unreadable or incompatible configured index fails startup. The treatment plot follows the website's display list. The
 release's bulk RPKM file and RNA-seq search tools can include other samples.
 
 ## Curated gene expression

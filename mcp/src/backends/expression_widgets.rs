@@ -23,6 +23,9 @@ const RIBBONS: &[&str] = &[
     "ribbon/expression/flycellatlas",
     "ribbon/expression/stages",
 ];
+const HAS_GENE_COMPONENT: &str = "SELECT EXISTS(
+    SELECT 1 FROM components WHERE kind = ?1 AND id GLOB 'FBgn[0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
+)";
 
 #[derive(Clone)]
 pub(crate) struct ExpressionWidgets {
@@ -51,19 +54,30 @@ impl ExpressionWidgets {
         }
         let labels: HashMap<String, String> = serde_json::from_str(&meta("labels")?)?;
         ensure!(!labels.is_empty(), "missing proteome stage labels");
-        for kind in RIBBONS {
+        for &kind in RIBBONS {
             let raw = read_component(&db, kind, "__empty__")?
                 .with_context(|| format!("missing default categories for {kind}"))?;
-            ribbon_rows(&raw, *kind == "ribbon/expression/stages")?;
+            let stages = kind == "ribbon/expression/stages";
+            let categories = ribbon_rows(&raw, stages)?;
+            ensure!(
+                categories.iter().all(|category| if stages {
+                    category["expression_bin"] == 0
+                } else {
+                    category["num_annotations"] == 0
+                        && category["descendant_terms"]
+                            .as_array()
+                            .is_some_and(Vec::is_empty)
+                }),
+                "nonempty default categories for {kind}"
+            );
         }
-        ensure!(
-            db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM components WHERE kind = 'proteome')",
-                [],
-                |row| row.get::<_, bool>(0),
-            )?,
-            "missing proteome components"
-        );
+        for &kind in RIBBONS.iter().chain(std::iter::once(&"proteome")) {
+            ensure!(
+                db.prepare_cached(HAS_GENE_COMPONENT)?
+                    .query_row([kind], |row| row.get::<_, bool>(0))?,
+                "missing gene components for {kind}"
+            );
+        }
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             labels: Arc::new(labels),
@@ -93,15 +107,17 @@ impl ExpressionWidgets {
         let labels = Arc::clone(&self.labels);
         tokio::task::spawn_blocking(move || {
             let raw = read_component(&db, kind, &id).map_err(backend_error)?;
+            let raw = match raw {
+                Some(raw) => raw,
+                None if kind == "proteome" => "null".into(),
+                None => read_component(&db, kind, "__empty__")
+                    .map_err(backend_error)?
+                    .ok_or_else(|| backend_error("missing default ribbon categories"))?,
+            };
+            drop(db);
             let rows = if kind == "proteome" {
-                proteome_rows(raw.as_deref().unwrap_or("null"), &labels)
+                proteome_rows(&raw, &labels)
             } else {
-                let raw = match raw {
-                    Some(raw) => raw,
-                    None => read_component(&db, kind, "__empty__")
-                        .map_err(backend_error)?
-                        .ok_or_else(|| backend_error("missing default ribbon categories"))?,
-                };
                 ribbon_rows(&raw, kind == "ribbon/expression/stages")
             }
             .map_err(backend_error)?;
@@ -293,12 +309,14 @@ mod tests {
         let data = r#"{
             "experiments": [
                 {"larva": {"id": "larva", "lfq": "100500000", "stages": [{"order": 10}, {"order": 20}]}},
-                {"egg": {"id": "egg", "lfq": "3858948", "stages": [{"order": 15}]}}
+                {"egg": {"id": "egg", "lfq": "3858948", "stages": [{"order": 15}]}},
+                {"pupa": {"id": "pupa", "lfq": "12150000", "stages": [{"order": 30}]}}
             ]
         }"#;
         let labels = HashMap::from([
             ("larva".into(), "larva L1".into()),
             ("egg".into(), "egg".into()),
+            ("pupa".into(), "pupa 1d".into()),
         ]);
         let rows = proteome_rows(data, &labels).unwrap();
         assert_eq!(rows[0]["lfq"], "3858948");
@@ -306,5 +324,164 @@ mod tests {
         assert_eq!(rows[0]["at_or_below_detection_limit"], true);
         assert_eq!(rows[1]["label"], "larva L1");
         assert_eq!(rows[1]["plot_value"], 101.0);
+        assert_eq!(rows[2]["plot_value"], 12.2);
+        assert_eq!(rows[2]["at_or_below_detection_limit"], false);
+        assert!(proteome_rows(data, &HashMap::new()).is_err());
+        for invalid in ["-1", "NaN", "unavailable"] {
+            let invalid_data = data.replace("3858948", invalid);
+            assert!(proteome_rows(&invalid_data, &labels).is_err());
+        }
+    }
+
+    #[test]
+    fn pages_use_whole_rows_at_the_byte_boundary() {
+        let item = json!({"data": "x".repeat(MAX_JSON_BYTES / 2)});
+        let rows = vec![item.clone(), item.clone()];
+        let page = paginate(rows.clone(), 5, 0).unwrap();
+        assert_eq!(page["items"], json!([item]));
+        assert_eq!(page["next_offset"], 1);
+        let page = paginate(rows.clone(), 5, 1).unwrap();
+        assert_eq!(page["items"], json!([item]));
+        assert_eq!(page["next_offset"], Value::Null);
+        assert_eq!(paginate(rows, 5, 2).unwrap()["count_shown"], 0);
+        let oversized = json!("x".repeat(MAX_JSON_BYTES));
+        assert!(matches!(
+            paginate(vec![oversized], 5, 0),
+            Err(ToolError::LimitExceeded { .. })
+        ));
+    }
+
+    struct TestIndex(std::path::PathBuf);
+
+    impl Drop for TestIndex {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn fixture() -> (TestIndex, Connection) {
+        let path = TestIndex(std::env::temp_dir().join(format!(
+            "flybase-widget-{}-{}.sqlite",
+            std::process::id(),
+            rand::random::<u64>()
+        )));
+        let db = Connection::open(&path.0).unwrap();
+        db.execute_batch(
+            r#"CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO metadata VALUES
+                 ('schema','1'),('scope','full-release'),('complete','true'),
+                 ('release','FB2026_03'),('labels','{"sample":"stage"}');
+             CREATE TABLE components(kind TEXT, id TEXT, value TEXT NOT NULL, PRIMARY KEY(kind,id));
+             INSERT INTO components VALUES ('proteome','FBgn0000001','null');"#,
+        )
+        .unwrap();
+        let baseline = json!({
+            "slim_ids_order": ["adult"],
+            "slim_names_order": ["adult"],
+            "ribbon": {"adult": {"name": "adult", "num_annotations": 0, "descendant_terms": []}},
+        });
+        for &kind in RIBBONS {
+            let mut populated = baseline.clone();
+            populated["ribbon"]["adult"]["num_annotations"] = json!(2);
+            populated["ribbon"]["adult"]["descendant_terms"] =
+                json!([{"id": "FBbt:00000001"}, {"id": "FBbt:00000001"}]);
+            for (id, value) in [("__empty__", &baseline), ("FBgn0000001", &populated)] {
+                db.execute(
+                    "INSERT INTO components VALUES (?1, ?2, ?3)",
+                    (kind, id, value.to_string()),
+                )
+                .unwrap();
+            }
+        }
+        (path, db)
+    }
+
+    #[tokio::test]
+    async fn native_index_keeps_descendants_and_serves_empty_fallbacks() {
+        let (index, db) = fixture();
+        db.execute(
+            "INSERT INTO components VALUES ('proteome','FBgn0000003',CAST(zeroblob(?1) AS TEXT))",
+            [MAX_COMPONENT_BYTES + 1],
+        )
+        .unwrap();
+        assert!(
+            read_component(&db, "proteome", "FBgn0000003")
+                .unwrap_err()
+                .to_string()
+                .contains("exceeds its size limit")
+        );
+        drop(db);
+        let widgets = ExpressionWidgets::load(&index.0, "FB2026_03").unwrap();
+        for id in ["FBgn0000001", "FBgn0000002"] {
+            let page = widgets
+                .section(id.into(), "developmental_proteome", 10, 0)
+                .await
+                .unwrap();
+            assert_eq!(page["items"], json!([]));
+        }
+        let populated = widgets
+            .section("FBgn0000001".into(), "expression_ribbon_anatomy", 10, 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            populated["items"][0]["descendant_terms"],
+            json!([{"id": "FBbt:00000001"}, {"id": "FBbt:00000001"}])
+        );
+        let empty = widgets
+            .section("FBgn0000002".into(), "expression_ribbon_anatomy", 10, 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            empty["items"],
+            json!([{"id": "adult", "name": "adult", "num_annotations": 0, "descendant_terms": []}])
+        );
+        assert!(matches!(
+            widgets
+                .section("FBgn0000003".into(), "developmental_proteome", 10, 0)
+                .await,
+            Err(ToolError::BackendUnavailable { .. })
+        ));
+    }
+
+    #[test]
+    fn incomplete_or_nonempty_defaults_fail_startup() {
+        let (index, db) = fixture();
+        drop(db);
+        assert!(
+            ExpressionWidgets::load(&index.0, "FB2026_04")
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("release")
+        );
+
+        let db = Connection::open(&index.0).unwrap();
+        db.execute_batch(
+            "DELETE FROM components WHERE kind='ribbon/expression/stages' AND id <> '__empty__';",
+        )
+        .unwrap();
+        drop(db);
+        assert!(
+            ExpressionWidgets::load(&index.0, "FB2026_03")
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("missing gene components")
+        );
+
+        let db = Connection::open(&index.0).unwrap();
+        db.execute_batch(
+            "UPDATE components SET value = (
+                SELECT value FROM components WHERE kind='ribbon/expression/anatomy' AND id='FBgn0000001'
+             ) WHERE kind='ribbon/expression/anatomy' AND id='__empty__';"
+        ).unwrap();
+        drop(db);
+        assert!(
+            ExpressionWidgets::load(&index.0, "FB2026_03")
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("nonempty default categories")
+        );
     }
 }

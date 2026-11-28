@@ -69,7 +69,6 @@ struct ProfileMetadata {
 }
 
 struct Category {
-    code: String,
     sample: String,
     label: String,
 }
@@ -78,6 +77,7 @@ struct Catalog {
     study: &'static Study,
     info: ProfileMetadata,
     categories: Vec<Category>,
+    category_slots: HashMap<String, usize>,
 }
 
 #[derive(Clone)]
@@ -106,8 +106,13 @@ impl QuantitativeExpression {
             counts
                 .get("HT_Expression_BinData")
                 .is_some_and(|&count| count > 0),
-            "quantitative expression index has no expression rows"
+            "quantitative expression index has no recorded expression rows"
         );
+        let has_rows: bool =
+            db.query_row("SELECT EXISTS(SELECT 1 FROM expression)", [], |row| {
+                row.get(0)
+            })?;
+        ensure!(has_rows, "quantitative expression table is empty");
         let mut libraries: HashMap<String, Value> = read_metadata(&db, "libraries")?;
         let labels: HashMap<String, String> = read_metadata(&db, "labels")?;
         let mut ordered: HashMap<String, Vec<String>> = read_metadata(&db, "ordered")?;
@@ -127,6 +132,7 @@ impl QuantitativeExpression {
                 "incomplete metadata for {library}"
             );
             let mut categories = Vec::with_capacity(codes.len());
+            let mut category_slots = HashMap::with_capacity(codes.len());
             for code in codes {
                 let label = labels
                     .get(&code)
@@ -138,11 +144,17 @@ impl QuantitativeExpression {
                     .or_else(|| code.strip_prefix("mE_mRNA_"))
                     .unwrap_or(&code)
                     .to_owned();
-                categories.push(Category {
-                    code,
-                    sample,
-                    label,
-                });
+                ensure!(
+                    !sample.is_empty(),
+                    "empty sample for {library} category {code}"
+                );
+                ensure!(
+                    category_slots
+                        .insert(code.clone(), categories.len())
+                        .is_none(),
+                    "duplicate category {code} for {library}"
+                );
+                categories.push(Category { sample, label });
             }
             catalogs.insert(
                 study.section,
@@ -150,6 +162,7 @@ impl QuantitativeExpression {
                     study,
                     info,
                     categories,
+                    category_slots,
                 }),
             );
         }
@@ -170,6 +183,13 @@ impl QuantitativeExpression {
         let catalog = self.catalogs.get(section).cloned().ok_or_else(|| {
             backend_error(format!("unknown quantitative expression section {section}"))
         })?;
+        if limit <= 0 {
+            return Err(ToolError::InvalidInput {
+                tool: TOOL,
+                arg: "limit_per_section",
+                message: "a quantitative expression page must allow at least one row".into(),
+            });
+        }
         let limit = usize::try_from(limit).map_err(backend_error)?;
         let offset = usize::try_from(offset).map_err(backend_error)?;
         let db = tokio::time::timeout(POOL_WAIT, self.db.clone().lock_owned())
@@ -200,24 +220,27 @@ fn read_page(
     let study = catalog.study;
     let mut stmt = db.prepare_cached(PROFILE)?;
     let mut rows = stmt.query(params![id, study.stored_library])?;
-    let mut first = HashMap::new();
+    let mut first = vec![None; catalog.categories.len()];
     while let Some(row) = rows.next()? {
-        let code: String = row.get(0)?;
-        // The expression plot uses the first release row for each category.
-        let value: Option<f64> = row.get(1)?;
-        let bin: Option<i64> = row.get(2)?;
-        first
-            .entry(code)
-            .or_insert((value.unwrap_or(0.0), bin.unwrap_or(0)));
+        let code = row.get_ref(0)?.as_str()?;
+        let Some(&index) = catalog.category_slots.get(code) else {
+            continue;
+        };
+        // The expression plot uses the first release row for each listed category.
+        if first[index].is_none() {
+            let value = row.get::<_, Option<f64>>(1)?.unwrap_or(0.0);
+            ensure!(value.is_finite(), "non-finite expression value for {code}");
+            let bin = row.get::<_, Option<i64>>(2)?.unwrap_or(0);
+            first[index] = Some((value, bin));
+        }
     }
 
-    let observed: Vec<_> = catalog
+    let count = first.iter().flatten().count();
+    let items: Vec<_> = catalog
         .categories
         .iter()
-        .filter_map(|category| first.get(&category.code).map(|datum| (category, datum)))
-        .collect();
-    let items: Vec<_> = observed
-        .iter()
+        .zip(first)
+        .filter_map(|(category, observation)| observation.map(|datum| (category, datum)))
         .skip(offset)
         .take(limit)
         .map(|(category, (value, bin))| {
@@ -226,7 +249,7 @@ fn read_page(
         .collect();
     let count_shown = items.len();
     let next_offset = offset + count_shown;
-    let has_more = next_offset < observed.len();
+    let has_more = next_offset < count;
     Ok(json!({
         "dataset": study.dataset,
         "value_type": study.unit,
@@ -262,70 +285,116 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn pages_observed_categories_in_website_order() {
-        let fixture = Fixture(std::env::temp_dir().join(format!(
-            "flybase-quantitative-expression-{}",
-            rand::random::<u64>()
-        )));
-        fs::create_dir(&fixture.0).unwrap();
-        let path = fixture.0.join("expression.sqlite");
-        let db = Connection::open(&path).unwrap();
-        db.execute_batch(
-            "CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT);
-             CREATE TABLE expression(ordinal INTEGER PRIMARY KEY, id TEXT, library TEXT,
-                 category TEXT, value REAL, bin INTEGER);
-             CREATE INDEX lookup ON expression(id, library, ordinal);
-             INSERT INTO metadata VALUES ('schema','1'),('scope','full-release'),
-                 ('complete','true'),('release','FB2026_03'),
-                 ('counts','{\"HT_Expression_BinData\":4}');
-             INSERT INTO expression(id,library,category,value,bin) VALUES
-                 ('FBgn0000001','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S3_cells',11,4),
-                 ('FBgn0000001','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S3_cells',26,5),
-                 ('FBgn0000001','modENCODE_mRNA-Seq_cell.B','mE_mRNA_hidden',200,7),
-                 ('FBgn0000001','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S2R+_cells',0,1);",
-        )
-        .unwrap();
-        let mut libraries = Map::new();
-        let mut ordered = Map::new();
-        for study in &STUDIES {
+    impl Fixture {
+        fn create() -> Self {
+            let fixture = Self(std::env::temp_dir().join(format!(
+                "flybase-quantitative-expression-{}",
+                rand::random::<u64>()
+            )));
+            fs::create_dir(&fixture.0).unwrap();
+            let db = Connection::open(fixture.path()).unwrap();
+            db.execute_batch(
+                r#"CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT);
+                 CREATE TABLE expression(ordinal INTEGER PRIMARY KEY, id TEXT, library TEXT,
+                     category TEXT, value REAL, bin INTEGER);
+                 CREATE INDEX lookup ON expression(id, library, ordinal);
+                 INSERT INTO metadata VALUES ('schema','1'),('scope','full-release'),
+                     ('complete','true'),('release','FB2026_03'),
+                     ('counts','{"HT_Expression_BinData":9}');
+                 INSERT INTO expression(id,library,category,value,bin) VALUES
+                     ('FBgn0000001','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S3_cells',11,4),
+                     ('FBgn0000001','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S3_cells',26,5),
+                     ('FBgn0000001','modENCODE_mRNA-Seq_cell.B','mE_mRNA_hidden',9e999,7),
+                     ('FBgn0000001','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S2R+_cells',0,1),
+                     ('FBgn0000001','FlyAtlas2','RNA-Seq_Profile_FlyAtlas2_Adult_Female_Head',1.25,2),
+                     ('FBgn0000001','FlyAtlas2','RNA-Seq_Profile_FlyAtlas2_Adult_Male_Head',NULL,NULL),
+                     ('FBgn0000003','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S3_cells',9e999,4),
+                     ('FBgn0000004','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S3_cells','invalid',4),
+                     ('FBgn0000005','modENCODE_mRNA-Seq_cell.B','mE_mRNA_S3_cells',-9e999,4);"#,
+            )
+            .unwrap();
+            let mut libraries = Map::new();
+            let mut ordered = Map::new();
+            for (library, sample) in [
+                ("modENCODE_mRNA-Seq_development", "mE_mRNA_em0-2hr"),
+                ("modENCODE_mRNA-Seq_tissues", "mE_mRNA_L3_CNS"),
+                ("modENCODE_mRNA-Seq_treatments", "mE_mRNA_A_4d_Cold1"),
+                ("modENCODE_mRNA-Seq_cell_B", "mE_mRNA_S2R+_cells"),
+            ] {
+                libraries.insert(
+                    library.into(),
+                    json!({
+                        "metadata": {"categoryHeading":"Sample"},
+                        "bins":[{"binName":"no/extremely low expression","min":0,"max":0}],
+                        "pairs":null
+                    }),
+                );
+                ordered.insert(library.into(), json!([sample]));
+            }
+            ordered.insert(
+                "modENCODE_mRNA-Seq_cell_B".into(),
+                json!(["mE_mRNA_S2R+_cells", "mE_mRNA_S1_cells", "mE_mRNA_S3_cells"]),
+            );
             libraries.insert(
-                study.website_library.to_owned(),
+                "FlyAtlas2".into(),
                 json!({
-                    "metadata": {"categoryHeading":"Sample"},
-                    "bins":[{"binName":"no/extremely low expression","min":0,"max":0}],
-                    "pairs":null
+                    "metadata":{
+                        "categoryHeading":"Tissue",
+                        "headingLinkList":[{"FBlc":"FBlc0003498","libraryName":"FlyAtlas2 project report"}]
+                    },
+                    "bins":[
+                        {"binName":"no/extremely low expression","min":0,"max":0},
+                        {"binName":"very low expression","min":1,"max":3}
+                    ],
+                    "pairs":[["","female","male"],["Head","Adult Female Head","Adult Male Head"]]
                 }),
             );
             ordered.insert(
-                study.website_library.to_owned(),
-                json!(["mE_mRNA_S2R+_cells", "mE_mRNA_S1_cells", "mE_mRNA_S3_cells"]),
+                "FlyAtlas2".into(),
+                json!([
+                    "RNA-Seq_Profile_FlyAtlas2_Adult_Female_Head",
+                    "RNA-Seq_Profile_FlyAtlas2_Adult_Male_Head",
+                    "RNA-Seq_Profile_FlyAtlas2_Adult_Female_Ovary"
+                ]),
             );
+            let labels = json!({
+                "mE_mRNA_em0-2hr":"embryo 00-02hr",
+                "mE_mRNA_L3_CNS":"central nervous system, larvae L3",
+                "mE_mRNA_A_4d_Cold1":"extended cold, 4-day adult",
+                "mE_mRNA_S2R+_cells":"Schneider line 2 S2R+",
+                "mE_mRNA_S1_cells":"Schneider line 1",
+                "mE_mRNA_S3_cells":"Schneider line 3",
+                "RNA-Seq_Profile_FlyAtlas2_Adult_Female_Head":"Adult Female Head",
+                "RNA-Seq_Profile_FlyAtlas2_Adult_Male_Head":"Adult Male Head",
+                "RNA-Seq_Profile_FlyAtlas2_Adult_Female_Ovary":"Adult Female Ovary"
+            });
+            for (key, value) in [
+                ("libraries", Value::Object(libraries)),
+                ("ordered", Value::Object(ordered)),
+                ("labels", labels),
+            ] {
+                db.execute(
+                    "INSERT INTO metadata VALUES (?1,?2)",
+                    params![key, value.to_string()],
+                )
+                .unwrap();
+            }
+            fixture
         }
-        let labels = json!({
-            "mE_mRNA_S2R+_cells":"Schneider line 2 S2R+",
-            "mE_mRNA_S1_cells":"Schneider line 1",
-            "mE_mRNA_S3_cells":"Schneider line 3"
-        });
-        for (key, value) in [
-            ("libraries", Value::Object(libraries)),
-            ("ordered", Value::Object(ordered)),
-            ("labels", labels),
-        ] {
-            db.execute(
-                "INSERT INTO metadata VALUES (?1,?2)",
-                params![key, value.to_string()],
-            )
-            .unwrap();
+
+        fn path(&self) -> PathBuf {
+            self.0.join("expression.sqlite")
         }
-        drop(db);
-        assert!(QuantitativeExpression::load(&path, "FB2026_04").is_err());
-        let source = QuantitativeExpression::load(&path, "FB2026_03").unwrap();
-        let atlas = source
-            .page("FBgn0000001".into(), "flyatlas2", 1, 0)
-            .await
-            .unwrap();
-        assert_eq!(atlas["value_type"], "FPKM");
+
+        fn load(&self) -> QuantitativeExpression {
+            QuantitativeExpression::load(&self.path(), "FB2026_03").unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn pages_observed_categories_in_website_order() {
+        let fixture = Fixture::create();
+        let source = fixture.load();
         let load_page =
             |id: &str, offset| source.page(id.to_owned(), "modencode_cell_lines", 1, offset);
         let first = load_page("FBgn0000001", 0).await.unwrap();
@@ -365,6 +434,117 @@ mod tests {
             assert_eq!(empty["count_shown"], 0);
             assert_eq!(empty["has_more"], false);
             assert_eq!(empty["next_offset"], Value::Null);
+        }
+    }
+
+    #[tokio::test]
+    async fn preserves_atlas_metadata_and_distinguishes_null_absent_and_corrupt_values() {
+        let fixture = Fixture::create();
+        let source = fixture.load();
+        let (atlas, cells) = tokio::join!(
+            source.page("FBgn0000001".into(), "flyatlas2", 10, 0),
+            source.page("FBgn0000001".into(), "modencode_cell_lines", 10, 0),
+        );
+        let atlas = atlas.unwrap();
+        let cells = cells.unwrap();
+        assert_eq!(atlas["dataset"], "FlyAtlas2");
+        assert_eq!(atlas["value_type"], "FPKM");
+        assert_eq!(
+            atlas["metadata"]["headingLinkList"][0]["FBlc"],
+            "FBlc0003498"
+        );
+        assert_eq!(
+            atlas["bins"][1],
+            json!({"binName":"very low expression","min":1,"max":3})
+        );
+        assert_eq!(
+            atlas["pairs"][1],
+            json!(["Head", "Adult Female Head", "Adult Male Head"])
+        );
+        assert_eq!(
+            atlas["items"],
+            json!([
+                {"sample":"Adult_Female_Head","label":"Adult Female Head","value":1.25,"bin_id":2},
+                {"sample":"Adult_Male_Head","label":"Adult Male Head","value":0.0,"bin_id":0}
+            ])
+        );
+        assert_eq!(atlas["has_more"], false);
+        assert_eq!(cells["count_shown"], 2);
+        assert_eq!(cells["pairs"], Value::Null);
+        for (section, dataset, library) in [
+            (
+                "modencode_development",
+                "modENCODE_development",
+                "modENCODE_mRNA-Seq_development",
+            ),
+            (
+                "modencode_tissues",
+                "modENCODE_tissues",
+                "modENCODE_mRNA-Seq_tissues",
+            ),
+            (
+                "modencode_treatments",
+                "modENCODE_treatments",
+                "modENCODE_mRNA-Seq_treatments",
+            ),
+        ] {
+            let page = source
+                .page("FBgn0000001".into(), section, 10, 0)
+                .await
+                .unwrap();
+            assert_eq!(page["dataset"], dataset);
+            assert_eq!(page["value_type"], "RPKM");
+            assert_eq!(page["metadata"]["categoryHeading"], "Sample");
+            assert_eq!(page["pairs"], Value::Null);
+            assert!(page["source_url"].as_str().unwrap().ends_with(library));
+        }
+        let zero_limit = source
+            .page("FBgn0000001".into(), "flyatlas2", 0, 0)
+            .await
+            .unwrap_err();
+        assert_eq!(zero_limit.code(), "invalid_input");
+        for id in ["FBgn0000003", "FBgn0000004", "FBgn0000005"] {
+            let error = source
+                .page(id.into(), "modencode_cell_lines", 10, 0)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), "backend_unavailable");
+        }
+    }
+
+    #[test]
+    fn rejects_empty_tables_and_damaged_catalogs() {
+        let fixture = Fixture::create();
+        assert!(QuantitativeExpression::load(&fixture.path(), "FB2026_04").is_err());
+
+        for (mutation, expected) in [
+            (
+                "DELETE FROM expression",
+                "quantitative expression table is empty",
+            ),
+            ("DROP INDEX lookup", "no such index: lookup"),
+            (
+                r#"UPDATE metadata SET value=json_set(value, '$.FlyAtlas2',
+                    json('["RNA-Seq_Profile_FlyAtlas2_Adult_Female_Head","RNA-Seq_Profile_FlyAtlas2_Adult_Female_Head"]'))
+                    WHERE key='ordered'"#,
+                "duplicate category",
+            ),
+            (
+                r#"UPDATE metadata SET value=json_set(value, '$.FlyAtlas2',
+                    json('["RNA-Seq_Profile_FlyAtlas2_"]')) WHERE key='ordered';
+                    UPDATE metadata SET value=json_set(value, '$.RNA-Seq_Profile_FlyAtlas2_', 'label')
+                    WHERE key='labels'"#,
+                "empty sample",
+            ),
+        ] {
+            let invalid = Fixture::create();
+            let db = Connection::open(invalid.path()).unwrap();
+            db.execute_batch(mutation).unwrap();
+            drop(db);
+            let error = QuantitativeExpression::load(&invalid.path(), "FB2026_03")
+                .err()
+                .expect("corrupt index must fail to load");
+            assert!(error.to_string().contains(expected), "{error:#}");
         }
     }
 }
