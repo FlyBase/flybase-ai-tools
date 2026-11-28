@@ -9,7 +9,7 @@ async fn report_options_advertise_only_sections_that_can_resume() {
         ("FBrf0227604", vec![]),
         ("FBal0012701", vec!["references"]),
         ("FBim0000001", vec!["annotations", "references", "regions"]),
-        ("FBgn0004647", vec!["alleles", "references"]),
+        ("FBgn0004647", vec!["alleles", "expression", "references"]),
         (
             "FBto0000001",
             vec!["constructs", "insertions", "references"],

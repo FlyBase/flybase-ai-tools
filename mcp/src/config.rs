@@ -22,6 +22,8 @@ pub struct Config {
     pub rnaseq_region_dir: Option<PathBuf>,
     /// Read-only Sequence Downloader records and chromosome blocks for the release.
     pub bulk_sequence_path: Option<PathBuf>,
+    /// Release-matched curated observations from compiled gene reports.
+    pub curated_expression_path: Option<PathBuf>,
     pub pool_size: usize,
     pub blast_base_url: Option<Url>,
     pub blast_token: Option<String>,
@@ -65,6 +67,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             bulk_sequence_path: get("FLYBASE_MCP_BULK_SEQUENCE_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            curated_expression_path: get("FLYBASE_MCP_CURATED_EXPRESSION_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             pool_size: get("CHADO_POOL_SIZE")
@@ -138,6 +143,7 @@ impl std::fmt::Debug for Config {
             .field("precomputed_files_path", &self.precomputed_files_path)
             .field("rnaseq_region_dir", &self.rnaseq_region_dir)
             .field("bulk_sequence_path", &self.bulk_sequence_path)
+            .field("curated_expression_path", &self.curated_expression_path)
             .field("pool_size", &self.pool_size)
             .field("blast_base_url", &self.blast_base_url)
             .field("blast_token", &self.blast_token.as_ref().map(|_| "***"))

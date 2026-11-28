@@ -40,7 +40,7 @@ Use `get_report` with an ID and request only the sections you need; `list_option
 Genome: `get_sequence` (FASTA), `map_features` (what lies in a range), `cytosearch` (cytological bands), `convert_coordinates` (positions between Dmel releases 5 and 6). \
 Vocabularies: `search_vocabulary`, `get_term`, `entities_for_term` with term IDs such as GO:0007219, FBbt:00004729, DOID:162. \
 Homepage data: `get_orthologs`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`, `get_interactions`. \
-Expression: `rnaseq_by_region` returns RNA-seq signal for a Dmel interval. Use `rnaseq_profile_search` for RPKM conditions and `rnaseq_similar_genes` for co-expression. Both gene-expression tools accept `list_options=true` to show datasets and samples. \
+Expression: the gene report’s `expression` section returns curated observations and their publications. `rnaseq_by_region` returns RNA-seq signal for a Dmel interval. Use `rnaseq_profile_search` for RPKM conditions and `rnaseq_similar_genes` for co-expression. Both gene-expression tools accept `list_options=true` to show datasets and samples. \
 BLAST: `blast_submit` returns a job_id and job_token; poll `blast_status`, then `blast_results`. \
 Documentation: `search_wiki` finds FlyBase wiki help pages (what report fields mean, how tools and downloads work); `get_wiki_page` reads one. \
 IDs in results link to https://flybase.org/reports/<id>; cite them. Species are FlyBase abbreviations such as Dmel; call `list_species` for the list. Paged results carry `has_more`; pass `offset` to continue. When a tool has a `list_options` argument, call it with list_options=true before guessing names.";
@@ -146,6 +146,7 @@ pub struct FlyBaseServer {
     pub wiki: Option<Arc<Wiki>>,
     pub(crate) bulk_sequence: Option<Arc<crate::backends::bulk_sequence::BulkSequence>>,
     pub(crate) precomputed_files: Option<Arc<PrecomputedFiles>>,
+    pub(crate) curated_expression: Option<crate::backends::curated_expression::CuratedExpression>,
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
@@ -196,6 +197,7 @@ impl FlyBaseServer {
             bulk_sequence: None,
             precomputed_files: None,
             record_xrefs: None,
+            curated_expression: None,
             release_images: None,
             release_terms: None,
             rnaseq_region: None,
@@ -243,6 +245,13 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .map(|path| RegionSignals::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
+    let curated_expression = cfg
+        .curated_expression_path
+        .as_deref()
+        .map(|path| {
+            crate::backends::curated_expression::CuratedExpression::load(path, &cfg.release)
+        })
+        .transpose()?;
     let bulk_sequence = cfg
         .bulk_sequence_path
         .as_deref()
@@ -295,6 +304,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
             blast.clone(),
             wiki.clone(),
         );
+        server.curated_expression = curated_expression.clone();
         server.bulk_sequence = bulk_sequence.clone();
         server.precomputed_files = precomputed_files.clone();
         server.record_xrefs = record_xrefs.clone();

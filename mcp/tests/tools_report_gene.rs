@@ -8,6 +8,7 @@ async fn gene_default_sections() {
     let s = call(&c, "get_report", json!({"id": "FBgn0004647"})).await;
     assert_eq!(s["type"], "gene");
     let sec = &s["sections"];
+    assert!(sec.get("expression").is_none());
     assert_eq!(sec["identity"]["symbol"], "N");
     assert_eq!(sec["identity"]["name"], "Notch");
     assert_eq!(sec["identity"]["gene_type"], "protein_coding_gene");
@@ -359,4 +360,89 @@ async fn allele_pages_preserve_existing_order_and_finish() {
         response["sections"]["alleles"],
         json!({"items":[],"count_shown":0,"has_more":false,"next_offset":null})
     );
+}
+
+#[tokio::test]
+async fn curated_expression_preserves_cited_rows_through_report_paging() {
+    let path =
+        std::env::temp_dir().join(format!("expression-{:032x}.sqlite", rand::random::<u128>()));
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT);
+        INSERT INTO metadata VALUES ('release','FB_TEST'), ('schema_version','1'), ('complete','true');
+        CREATE TABLE genes(gene_id TEXT PRIMARY KEY);
+        INSERT INTO genes VALUES ('FBgn0004647'), ('FBgn0003996');
+        CREATE TABLE expression(gene_id TEXT, ordinal INTEGER, row_json TEXT,
+                                PRIMARY KEY(gene_id, ordinal)) WITHOUT ROWID;").unwrap();
+    let source = json!({"id":"FBrf0217757","label":"Soplop et al."});
+    let observation = json!({"category":"polypeptide","kind":"observation","assay":"immunolocalization",
+        "stage":{"text":"embryonic stage 16","links":[]},
+        "anatomy":{"text":"hindgut boundary cell","links":[{"id":"FBbt:00047162","label":"hindgut boundary cell"}]},
+        "references":[source]});
+    let rows = [
+        json!({"category":"transcript","kind":"description","value":{"text":"x".repeat(135_000),"links":[]},"references":[source]}),
+        observation,
+        json!({"category":"reporter","kind":"observation","reporters":[{"id":"FBti0143903","label":"reporter"}],
+            "stage":{"text":"","links":[]},"anatomy":{"text":"y".repeat(135_000),"links":[]},"references":[source]}),
+    ];
+    for (ordinal, record) in rows.iter().enumerate() {
+        db.execute(
+            "INSERT INTO expression VALUES ('FBgn0004647',?1,?2)",
+            rusqlite::params![ordinal as i64, record.to_string()],
+        )
+        .unwrap();
+    }
+    drop(db);
+    let mut cfg = support::test_config();
+    cfg.curated_expression_path = Some(path.clone());
+    let mut mismatched = cfg.clone();
+    mismatched.release = "OTHER".into();
+    let chado = flybase_mcp::backends::chado::Chado::connect(&mismatched)
+        .await
+        .unwrap();
+    let error = flybase_mcp::server::app(&mismatched, chado).err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("incompatible curated expression release")
+    );
+
+    let c = support::server::client_at(&support::server::start(cfg)).await;
+    let args = |id, offset| json!({"id":id, "sections":["expression"], "limit_per_section":100, "offset":offset});
+    let first = call(&c, "get_report", args("FBgn0000311", 0)).await;
+    assert_eq!(first["id"], "FBgn0004647");
+    assert_eq!(first["resolved_from"], "FBgn0000311");
+    let page = &first["sections"]["expression"];
+    assert_eq!(page["items"], json!(rows[..2]));
+    assert_eq!(page["next_offset"], 2);
+    assert_eq!(page["has_more"], true);
+    let last = call(&c, "get_report", args("FBgn0004647", 2)).await;
+    assert_eq!(last["sections"]["expression"]["items"], json!(rows[2..]));
+    assert_eq!(
+        last["sections"]["expression"]["next_offset"],
+        serde_json::Value::Null
+    );
+    let empty = call(&c, "get_report", args("FBgn0003996", 0)).await;
+    assert_eq!(
+        empty["sections"]["expression"],
+        json!({"items":[],"count_shown":0,"has_more":false,"next_offset":null})
+    );
+    let absent = call(&c, "get_report", args("FBgn0000490", 0)).await;
+    assert_eq!(absent["section_errors"], json!(["expression"]));
+    assert_eq!(
+        absent["sections"]["expression"]["error"],
+        "backend_unavailable"
+    );
+    let unconfigured = client().await;
+    let mixed = call(
+        &unconfigured,
+        "get_report",
+        json!({"id":"FBgn0004647","sections":["expression","identity"]}),
+    )
+    .await;
+    assert_eq!(
+        mixed["sections"]["expression"]["error"],
+        "backend_unavailable"
+    );
+    assert_eq!(mixed["sections"]["identity"]["symbol"], "N");
+    std::fs::remove_file(path).unwrap();
 }
