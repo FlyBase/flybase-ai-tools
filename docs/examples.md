@@ -503,9 +503,10 @@ Resolves FM7c to FBba0000009 and returns its stocks, starting with Bloomington 6
 {"name":"rnaseq_by_region","arguments":{"chromosome":"2L","start":2000001,"end":2000050,"dataset":"celniker_wiggle"}}
 ```
 
-The FB2026_03 developmental track returns 30 sample values. For this interval,
-the pupal sample two days after white prepupae has signal 0.8 and the three-day
-sample has signal 1.0. Use `tissues_stranded` for strand-specific tissue samples.
+The FB2026_03 developmental track returns 30 sample values. Three have signal
+in this interval. They are pupae two days after white prepupae (0.8), pupae three days
+after white prepupae (1.0), and adult males five days after eclosion (0.9). Use
+`tissues_stranded` for strand-specific tissue samples.
 Coordinates are 1-based and inclusive.
 
 ### "Which RNA-seq datasets and samples can I filter on?"

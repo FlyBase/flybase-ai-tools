@@ -13,10 +13,11 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::Semaphore;
+use url::Url;
 
 pub(crate) const TOOL: &str = "rnaseq_by_region";
 const READ_LIMIT: usize = 16 * 1024 * 1024;
-const LINE_LIMIT: usize = 128;
+const LINE_LIMIT: usize = 1024 * 1024;
 const BUFFER_BYTES: usize = 8 * 1024;
 const SCAN_TIME: Duration = Duration::from_secs(5);
 const MILLION: i64 = 1_000_000;
@@ -53,7 +54,7 @@ struct Catalog {
     size: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Debug)]
 pub(crate) struct SignalResult {
     pub report: String,
     pub subsets: Vec<String>,
@@ -69,11 +70,27 @@ pub(crate) struct RegionSignals {
 
 impl RegionSignals {
     pub fn load(dir: &Path, release: &str) -> anyhow::Result<Self> {
+        let path = dir
+            .join("rnaseq-expression.sqlite")
+            .canonicalize()
+            .with_context(|| format!("locate RNA-seq region index in {}", dir.display()))?;
+        let mut header = [0; 20];
+        File::open(&path)?.read_exact(&mut header)?;
+        // The SQLite header stores write/read format versions at bytes 18 and 19.
+        // Immutable file binds require a sealed database with no WAL state.
+        ensure!(
+            &header[..16] == b"SQLite format 3\0" && header[18..20] == [1, 1],
+            "RNA-seq region index must be a sealed rollback-mode SQLite file"
+        );
+        let mut uri = Url::from_file_path(&path)
+            .map_err(|_| anyhow::anyhow!("invalid RNA-seq region index path"))?;
+        uri.set_query(Some("immutable=1"));
         let db = Connection::open_with_flags(
-            dir.join("rnaseq-expression.sqlite"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
+            uri.as_str(),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )
         .with_context(|| format!("open RNA-seq region index in {}", dir.display()))?;
+        db.busy_timeout(Duration::ZERO)?;
         db.pragma_update(None, "cache_size", -2048)?;
         for (key, expected) in [
             ("schema", "1"),
@@ -187,6 +204,7 @@ impl RegionSignals {
             };
             let mut indices = Vec::with_capacity(catalog.settings.subsets.len());
             for subset in &catalog.settings.subsets {
+                budget.check()?;
                 let key = format!("{subset}:{chromosome}:offsets");
                 let Some(mut pos) = offset(&key)? else {
                     continue;
@@ -258,7 +276,7 @@ impl Budget {
         Self {
             bytes: 0,
             start: Instant::now(),
-            line: Vec::with_capacity(LINE_LIMIT + 1),
+            line: Vec::with_capacity(128),
         }
     }
 
@@ -275,32 +293,32 @@ impl Budget {
     fn next_pair(&mut self, reader: &mut impl BufRead) -> ToolResult<Option<(i64, u64)>> {
         self.check()?;
         self.line.clear();
+        let max_read = (READ_LIMIT - self.bytes + 1).min(LINE_LIMIT + 1);
         self.bytes += reader
-            .take((LINE_LIMIT + 1) as u64)
+            .take(max_read as u64)
             .read_until(b'\n', &mut self.line)
             .map_err(backend)?;
         self.check()?;
         if self.line.len() > LINE_LIMIT {
             return Err(backend("invalid RNA-seq signal line length"));
         }
-        let line = std::str::from_utf8(&self.line).map_err(backend)?.trim();
-        if line.is_empty() || line.starts_with('#') {
-            return Ok(None);
-        }
-        let mut fields = line.split_ascii_whitespace();
-        let coordinate = fields
-            .next()
-            .ok_or_else(|| backend("missing RNA-seq coordinate"))?
-            .parse::<i32>()
-            .map_err(backend)?;
-        let value = fields
-            .next()
-            .ok_or_else(|| backend("missing RNA-seq value"))?;
-        // The source can carry decimal text. The region mapper reads its integer prefix.
-        let end = value.bytes().take_while(u8::is_ascii_digit).count();
-        let value = value[..end].parse().map_err(backend)?;
-        Ok(Some((i64::from(coordinate), value)))
+        let line = std::str::from_utf8(&self.line).map_err(backend)?;
+        Ok(pair(line))
     }
+}
+
+// All non-pair lines delimit sections in the source mapper. The second field
+// may contain decimal text, of which the mapper reads only the integer prefix.
+fn pair(line: &str) -> Option<(i64, u64)> {
+    let mut fields = line.split_whitespace();
+    let coordinate = fields.next()?.parse().ok()?;
+    let value = fields
+        .next()?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()?;
+    Some((coordinate, value))
 }
 
 fn average_signal(
@@ -318,9 +336,11 @@ fn average_signal(
             if last > coordinate {
                 break;
             }
-            let n = (end.min(coordinate - 1) - start.max(last) + 1).max(0);
-            count += n;
-            sum += n as f64 * signal as f64;
+            if coordinate >= start {
+                let n = (end.min(coordinate - 1) - start.max(last) + 1).max(0);
+                count += n;
+                sum += n as f64 * signal as f64;
+            }
         }
         previous = Some(coordinate);
         signal = value;
@@ -342,6 +362,14 @@ fn average_signal(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        backends::{cache::Caches, chado::Chado},
+        config::Config,
+        limits::Limits,
+        server::FlyBaseServer,
+    };
+    use rmcp::handler::server::wrapper::Parameters;
+    use serde_json::json;
     use std::{fs, io::Cursor};
 
     struct TestDir(PathBuf);
@@ -355,7 +383,7 @@ mod tests {
     #[tokio::test]
     async fn release_offsets_preserve_zero_missing_and_weighted_signal() {
         let dir = TestDir(std::env::temp_dir().join(format!(
-            "flybase-rna-region-{}-{}",
+            "flybase RNA region #{}-{}",
             std::process::id(),
             rand::random::<u64>()
         )));
@@ -378,7 +406,8 @@ mod tests {
             let zero_offset = cat.len();
             cat.push_str("0\t0\n3000000\t0\n");
             for (key, pos) in [
-                ("weighted:2L:offsets", offset),
+                ("weighted:2L:offsets", 0),
+                ("fallback:2L:offsets", offset),
                 ("weighted:2L:offsets:2", offset),
                 ("zero:2L:offsets", zero_offset),
             ] {
@@ -392,7 +421,7 @@ mod tests {
                 "INSERT INTO settings VALUES (?1,?2)",
                 [
                     dataset,
-                    r#"{"subsets":["weighted", "zero", "missing"], "report":"FBlc0000085"}"#,
+                    r#"{"subsets":["weighted", "fallback", "zero", "missing"], "report":"FBlc0000085"}"#,
                 ],
             )
             .unwrap();
@@ -410,33 +439,145 @@ mod tests {
                 .signals(dataset, "2L".into(), 2_000_001, 2_000_003)
                 .await
                 .unwrap();
-            assert_eq!(result.subsets, ["weighted", "zero", "missing"]);
-            assert_eq!(result.signals.len(), 2);
+            assert_eq!(result.subsets, ["weighted", "fallback", "zero", "missing"]);
+            assert_eq!(result.signals.len(), 3);
             assert_eq!(result.signals["weighted"], expected);
+            assert_eq!(result.signals["fallback"], expected);
             assert_eq!(result.signals["zero"], 0.);
         }
+
+        let cfg = Config::from_lookup(|key| match key {
+            "FLYBASE_MCP_BIND" => Some("127.0.0.1:0".into()),
+            "FLYBASE_MCP_PUBLIC_URL" => Some("https://mcp.flybase.org".into()),
+            "FLYBASE_RELEASE" => Some("FB2026_03".into()),
+            "CHADO_URL" => Some("postgres://127.0.0.1:5432/flybase".into()),
+            _ => None,
+        })
+        .unwrap();
+        let mut server = FlyBaseServer::new(
+            Chado::connect(&cfg).await.unwrap(),
+            Limits::new(),
+            cfg.release,
+            Arc::new(Caches::new(0)),
+            None,
+            None,
+        );
+        let params = || {
+            Parameters(
+                serde_json::from_value(json!({
+                    "chromosome":"2l", "start":2_000_001, "end":2_000_003
+                }))
+                .unwrap(),
+            )
+        };
+        let unavailable = server.rnaseq_by_region(params()).await.unwrap();
+        assert_eq!(
+            unavailable.structured_content.unwrap()["error"],
+            "backend_unavailable"
+        );
+
+        server.rnaseq_region = Some(source.clone());
+        let result = server
+            .rnaseq_by_region(params())
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(result["dataset"], "celniker_wiggle");
+        assert_eq!(result["species"], "Dmel");
+        assert_eq!(result["release"], "FB2026_03");
+        assert_eq!(
+            result["region"],
+            json!({"chromosome":"2L","start":2_000_001,"end":2_000_003})
+        );
+        assert_eq!(
+            result["links"]["dataset_report"],
+            "https://flybase.org/reports/FBlc0000085"
+        );
+        assert_eq!(
+            result["subsets"],
+            json!(["weighted", "fallback", "zero", "missing"])
+        );
+        assert_eq!(
+            result["signals"],
+            json!({"weighted":3.6,"fallback":3.6,"zero":0.})
+        );
+
+        let _first = source.workers.clone().try_acquire_owned().unwrap();
+        let _second = source.workers.clone().try_acquire_owned().unwrap();
+        let busy = server.rnaseq_by_region(params()).await.unwrap();
+        assert_eq!(
+            busy.structured_content.unwrap()["error"],
+            "backend_unavailable"
+        );
+        assert!(
+            busy.content[0]
+                .as_text()
+                .unwrap()
+                .text
+                .contains("readers busy")
+        );
+
+        let file = File::open(dir.0.join("rna-celniker_wiggle.cat")).unwrap();
+        let size = file.metadata().unwrap().len();
+        let mut reader = BufReader::new(file);
+        assert_eq!(
+            seek(&mut reader, size, size).unwrap_err().code(),
+            "backend_unavailable"
+        );
+    }
+
+    #[test]
+    fn wal_index_is_rejected_before_opening_immutable() {
+        let dir = TestDir(std::env::temp_dir().join(format!(
+            "flybase-rna-wal-{}-{}",
+            std::process::id(),
+            rand::random::<u64>()
+        )));
+        fs::create_dir(&dir.0).unwrap();
+        let db = Connection::open(dir.0.join("rnaseq-expression.sqlite")).unwrap();
+        let mode: String = db
+            .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+        drop(db);
+        let error = RegionSignals::load(&dir.0, "FB2026_03").err().unwrap();
+        assert!(error.to_string().contains("sealed rollback-mode SQLite"));
     }
 
     #[test]
     fn scan_keeps_zero_filled_tail_and_checks_budget() {
-        let mut reader = Cursor::new(b"10\t5\n12\t3\n# next\n");
+        for barrier in [
+            format!("track {}", "x".repeat(256)),
+            "1 bad".into(),
+            "2\t12".into(),
+        ] {
+            let data = format!("10\t5\n12\t3\n{barrier}\n20\t0\n");
+            let mut reader = Cursor::new(data);
+            let mut budget = Budget::new();
+            assert_eq!(
+                average_signal(&mut reader, &mut budget, 10, 15).unwrap(),
+                2.
+            );
+        }
         let mut budget = Budget::new();
-        assert_eq!(
-            average_signal(&mut reader, &mut budget, 10, 15).unwrap(),
-            2.
-        );
         let mut reader = Cursor::new(b"1\t2\n");
         budget.bytes = READ_LIMIT;
         assert_eq!(
             budget.next_pair(&mut reader).unwrap_err().code(),
             "limit_exceeded"
         );
-        let mut reader = Cursor::new(vec![b'0'; 10 * LINE_LIMIT]);
+        let mut reader = Cursor::new(vec![b'0'; LINE_LIMIT + 2]);
         let mut budget = Budget::new();
         assert_eq!(
             budget.next_pair(&mut reader).unwrap_err().code(),
             "backend_unavailable"
         );
         assert_eq!(reader.position(), (LINE_LIMIT + 1) as u64);
+        budget.start = Instant::now() - SCAN_TIME;
+        assert_eq!(
+            budget.next_pair(&mut reader).unwrap_err().code(),
+            "limit_exceeded"
+        );
     }
 }

@@ -135,8 +135,16 @@ mod tests {
         request.end = 23_513_713;
         assert_eq!(request.chromosome().unwrap_err().code(), "invalid_input");
         request.end = 1;
+        request.start = 0;
+        assert_eq!(request.chromosome().unwrap_err().code(), "invalid_input");
         request.start = 2;
         assert_eq!(request.chromosome().unwrap_err().code(), "invalid_input");
+        assert!(
+            serde_json::from_value::<SignalParams>(json!({
+                "chromosome":"2L", "start":1, "end":1, "unexpected":true
+            }))
+            .is_err()
+        );
         request.chromosome = "Y".into();
         assert_eq!(request.chromosome().unwrap_err().code(), "invalid_input");
     }
