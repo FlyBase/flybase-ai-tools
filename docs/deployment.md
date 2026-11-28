@@ -88,6 +88,30 @@ symbol, synonym, and external identifier lookup.
 An unset index path leaves the precomputed mode unavailable and its options
 list empty. An incompatible or unreadable configured index fails startup.
 
+## Staging a release file
+
+Use `scripts/stage_release_file.py` on the destination host when transferring a
+release index. The receiver checks the mounted volume's current usage, including
+retained rollback files, and the incoming **uncompressed** size. It refuses a
+projected utilization of 85% or higher. Stage into an existing directory and use
+a new filename or release directory for each version.
+
+With the script installed on the destination's PATH as `stage_release_file.py`,
+set the variables below to the receiver's mount point and new destination path.
+Use paths without shell metacharacters in these SSH commands.
+
+```bash
+set -euo pipefail
+bytes=$(stat -c %s -- "$asset")
+digest=$(sha256sum < "$asset" | cut -d' ' -f1)
+ssh "$host" stage_release_file.py "$volume" "$destination" "$bytes" "$digest" --check-only
+gzip -1 -c -- "$asset" | ssh "$host" stage_release_file.py "$volume" "$destination" "$bytes" "$digest"
+```
+
+The receiver serializes cooperating uploads on the volume and rechecks capacity
+before reading the stream. It writes one temporary copy and publishes a read-only
+file only after validating its length and SHA-256.
+
 ## Build the image
 
     docker build -t flybase-mcp mcp
