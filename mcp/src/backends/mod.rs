@@ -1,4 +1,5 @@
 pub mod blast;
+pub(crate) mod bulk_sequence;
 pub mod cache;
 pub mod chado;
 pub mod coordinates;
@@ -7,6 +8,7 @@ pub(crate) mod precomputed_files;
 pub mod record_xrefs;
 pub mod release_images;
 pub mod release_terms;
+pub(crate) mod rnaseq_region;
 pub mod seq;
 pub mod species;
 pub mod sql;

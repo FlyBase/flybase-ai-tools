@@ -1,12 +1,13 @@
 use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{
+        bulk_sequence::{BulkRegion, FastaBatch, TOOL, too_many_bytes},
         chado::Chado,
         seq::{fasta, reverse_complement, splice, to_chado},
         species::normalize_species,
     },
     error::{ToolError, ToolResult},
-    limits::MAX_JSON_BYTES,
+    limits::{Limits, MAX_JSON_BYTES},
     output::{Envelope, complete, report_link},
     server::FlyBaseServer,
     tools::resolve::class_of,
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const MAX_REGION: u64 = 500_000;
+const MAX_SEQUENCE_BATCH: usize = 50;
 /// Above this length the inline `sequence` field is omitted and only `fasta` is returned.
 pub const INLINE_SEQ_MAX: usize = 100_000;
 /// Bytes of record payload a gene-kind result may carry; the rest of MAX_JSON_BYTES is envelope headroom.
@@ -80,25 +82,197 @@ pub struct Region {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SequenceParams {
-    /// FlyBase ID: FBgn, FBtr, FBpp, FBti, FBsf. Provide this or `region`.
+    /// Single FlyBase ID: FBgn, FBtr, FBpp, FBti, FBsf.
     pub id: Option<String>,
-    /// Genomic region on a chromosome arm, 1-based inclusive, max 500 kb.
+    /// Single genomic region on a chromosome arm, 1-based inclusive, max 500 kb.
     pub region: Option<Region>,
+    /// Bulk Dmel FASTA for 1 to 50 IDs of one class: FBgn, FBtr, or FBpp.
+    pub ids: Option<Vec<String>>,
+    /// Bulk Dmel FASTA for 1 to 50 genomic regions, in input order.
+    pub regions: Option<Vec<Region>>,
+    /// Default strand for `regions`: 1 or -1 (default 1). An individual region can override it.
+    pub strand: Option<i8>,
     /// For FBgn: which sequence to return (default gene = genomic span). Transcript-level kinds return one record per isoform.
     pub kind: Option<SeqKind>,
     /// Limit transcript-level kinds to one isoform.
     pub transcript_id: Option<String>,
-    /// Extra bases on each side for gene and FBti, or the flank length for upstream and downstream (required for those, max 50000). FBti default 500.
+    /// Extra bases on each side for gene, FBti, or bulk regions. Required flank length for upstream and downstream. Max 50000. FBti default 500.
     pub padding: Option<u32>,
-    /// Species abbreviation for region requests (default Dmel).
+    /// Species abbreviation for region requests (default Dmel). Bulk mode supports Dmel.
     pub species: Option<String>,
+}
+
+enum BulkRequest {
+    Ids(Vec<String>),
+    Regions(Vec<BulkRegion>),
+}
+
+fn invalid_batch(arg: &'static str, message: impl Into<String>) -> ToolError {
+    ToolError::InvalidInput {
+        tool: TOOL,
+        arg,
+        message: message.into(),
+    }
+}
+
+fn batch_count(arg: &'static str, count: usize) -> ToolResult<()> {
+    if count == 0 {
+        return Err(invalid_batch(arg, "provide at least one item"));
+    }
+    if count > MAX_SEQUENCE_BATCH {
+        return Err(ToolError::LimitExceeded {
+            tool: TOOL,
+            message: format!("{arg} contains {count} items; max is {MAX_SEQUENCE_BATCH}"),
+        });
+    }
+    Ok(())
+}
+
+impl BulkRequest {
+    fn parse(mut p: SequenceParams) -> ToolResult<Self> {
+        if p.id.is_some() || p.region.is_some() || p.ids.is_some() == p.regions.is_some() {
+            return Err(invalid_batch(
+                "ids",
+                "provide exactly one of id, region, ids, or regions",
+            ));
+        }
+        if p.species
+            .as_ref()
+            .is_some_and(|species| !species.eq_ignore_ascii_case("Dmel"))
+        {
+            return Err(invalid_batch("species", "bulk FASTA supports Dmel"));
+        }
+        if let Some(mut ids) = p.ids.take() {
+            batch_count("ids", ids.len())?;
+            let prefix = ids[0].get(..4).unwrap_or_default();
+            let kind = match prefix {
+                "FBgn" => SeqKind::Gene,
+                "FBtr" => SeqKind::Transcript,
+                "FBpp" => SeqKind::Protein,
+                _ => return Err(invalid_batch("ids", "use direct FBgn, FBtr, or FBpp IDs")),
+            };
+            if ids.iter().any(|id| {
+                !id.starts_with(prefix)
+                    || id.len() != 11
+                    || !id.as_bytes()[4..].iter().all(u8::is_ascii_digit)
+            }) {
+                return Err(invalid_batch(
+                    "ids",
+                    "all entries must be FlyBase IDs of the same class",
+                ));
+            }
+            if p.kind.is_some_and(|requested| requested != kind)
+                || p.transcript_id.is_some()
+                || p.padding.is_some()
+                || p.strand.is_some()
+            {
+                return Err(invalid_batch(
+                    "ids",
+                    "use the direct sequence kind for the ID class",
+                ));
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            return Ok(Self::Ids(ids));
+        }
+        let regions = p.regions.unwrap_or_default();
+        batch_count("regions", regions.len())?;
+        if p.kind.is_some() || p.transcript_id.is_some() {
+            return Err(invalid_batch(
+                "regions",
+                "kind and transcript_id apply to ID requests",
+            ));
+        }
+        let padding = u64::from(p.padding.unwrap_or_default());
+        if padding > 50_000 {
+            return Err(invalid_batch("padding", "must be 0 to 50000"));
+        }
+        let strand = p.strand.unwrap_or(1);
+        if strand != 1 && strand != -1 {
+            return Err(invalid_batch("strand", "must be 1 or -1"));
+        }
+        regions
+            .into_iter()
+            .map(|r| Self::region(r, padding, strand))
+            .collect::<ToolResult<Vec<_>>>()
+            .map(Self::Regions)
+    }
+
+    fn region(r: Region, padding: u64, default_strand: i8) -> ToolResult<BulkRegion> {
+        let strand = r.strand.unwrap_or(default_strand);
+        if strand != 1 && strand != -1 {
+            return Err(invalid_batch("regions.strand", "must be 1 or -1"));
+        }
+        let chromosome = if r
+            .chromosome
+            .get(..3)
+            .is_some_and(|part| part.eq_ignore_ascii_case("chr"))
+        {
+            &r.chromosome[3..]
+        } else {
+            &r.chromosome
+        };
+        if chromosome.is_empty()
+            || chromosome.len() > 128
+            || !chromosome
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        {
+            return Err(invalid_batch(
+                "regions.chromosome",
+                "use a scaffold or chromosome name",
+            ));
+        }
+        if r.start == 0 || r.end == 0 {
+            return Err(invalid_batch("regions", "coordinates must be 1-based"));
+        }
+        // The Sequence Downloader pads before extraction, including reversed endpoints.
+        let start = r.start.saturating_sub(padding).max(1);
+        let end = r
+            .end
+            .checked_add(padding)
+            .ok_or_else(|| invalid_batch("regions.end", "padding overflows the coordinate"))?;
+        if end >= start && end - start >= MAX_REGION {
+            return Err(ToolError::LimitExceeded {
+                tool: TOOL,
+                message: format!(
+                    "padded region {chromosome}:{start}-{end} exceeds {MAX_REGION} bp"
+                ),
+            });
+        }
+        Ok(BulkRegion {
+            chromosome: chromosome.to_owned(),
+            start,
+            end,
+            strand,
+        })
+    }
+}
+
+async fn run_bulk(
+    limits: &Limits,
+    work: impl FnOnce() -> ToolResult<FastaBatch> + Send + 'static,
+) -> ToolResult<FastaBatch> {
+    let permit = limits.heavy(TOOL).await?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .map_err(|error| {
+        tracing::error!(tool = TOOL, %error, "bulk sequence worker failed");
+        ToolError::BackendUnavailable {
+            tool: TOOL,
+            message: "bulk sequence worker failed".into(),
+        }
+    })?
 }
 
 #[tool_router(router = tool_router_sequence, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
         name = "get_sequence",
-        description = "Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). Max 500 kb per region. Results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol."
+        description = "Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol."
     )]
     pub async fn get_sequence(
         &self,
@@ -111,13 +285,48 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
-                    let _permit = self.limits.light(T).await?;
-                    self.sequence_impl(p).await
+                    if p.ids.is_some() || p.regions.is_some() {
+                        self.bulk_sequence_impl(BulkRequest::parse(p)?).await
+                    } else {
+                        if p.strand.is_some() {
+                            return Err(invalid_batch(
+                                "strand",
+                                "use regions or set region.strand for a single region",
+                            ));
+                        }
+                        let _permit = self.limits.light(T).await?;
+                        self.sequence_impl(p).await
+                    }
                 })
                 .await
         }
         .await;
         Ok(complete(T, started, res))
+    }
+
+    async fn bulk_sequence_impl(&self, request: BulkRequest) -> ToolResult<CallToolResult> {
+        let index = self
+            .bulk_sequence
+            .clone()
+            .ok_or_else(|| ToolError::BackendUnavailable {
+                tool: TOOL,
+                message: "bulk sequence data is not configured".into(),
+            })?;
+        let batch = run_bulk(&self.limits, move || match request {
+            BulkRequest::Ids(ids) => index.ids(ids),
+            BulkRequest::Regions(regions) => index.regions(regions),
+        })
+        .await?;
+        Envelope::new(TOOL, &self.release)
+            .summary(format!(
+                "{} FASTA record(s), {} missing.",
+                batch.records, batch.missing
+            ))
+            .field("species", json!("Dmel"))
+            .field("record_count", json!(batch.records))
+            .field("missing_count", json!(batch.missing))
+            .field("fasta", json!(batch.fasta))
+            .finish_with_truncation(|_| Err(too_many_bytes()))
     }
 
     /// Every query for one call runs on the single connection checked out here (see `Chado`).
@@ -569,5 +778,38 @@ impl FlyBaseServer {
             .field("id", json!(id))
             .field("records", json!(records))
             .finish())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cancelled_bulk_request_holds_permit_until_worker_finishes() {
+        let limits = Limits::new();
+        let available = limits.available().1;
+        let (entered, running) = tokio::sync::oneshot::channel();
+        let (finish, wait) = std::sync::mpsc::channel();
+        let worker_limits = limits.clone();
+        let request = tokio::spawn(async move {
+            run_bulk(&worker_limits, move || {
+                entered.send(()).unwrap();
+                let _ = wait.recv();
+                Ok(FastaBatch::default())
+            })
+            .await
+        });
+        running.await.unwrap();
+        request.abort();
+        assert!(request.await.err().unwrap().is_cancelled());
+        assert_eq!(limits.available().1, available - 1);
+        let mut held = Vec::new();
+        for _ in 1..available {
+            held.push(limits.heavy(TOOL).await.unwrap());
+        }
+        finish.send(()).unwrap();
+        held.push(limits.heavy(TOOL).await.unwrap());
+        assert_eq!(limits.available().1, 0);
     }
 }

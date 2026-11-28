@@ -18,6 +18,10 @@ pub struct Config {
     pub record_xrefs_dir: Option<PathBuf>,
     /// Read-only index of Batch Download precomputed files for this release.
     pub precomputed_files_path: Option<PathBuf>,
+    /// Read-only RNA region index and signal catalogs for this release.
+    pub rnaseq_region_dir: Option<PathBuf>,
+    /// Read-only Sequence Downloader records and chromosome blocks for the release.
+    pub bulk_sequence_path: Option<PathBuf>,
     pub pool_size: usize,
     pub blast_base_url: Option<Url>,
     pub blast_token: Option<String>,
@@ -55,6 +59,12 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             precomputed_files_path: get("FLYBASE_MCP_PRECOMPUTED_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            rnaseq_region_dir: get("FLYBASE_MCP_RNASEQ_REGION_DIR")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            bulk_sequence_path: get("FLYBASE_MCP_BULK_SEQUENCE_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             pool_size: get("CHADO_POOL_SIZE")
@@ -126,6 +136,8 @@ impl std::fmt::Debug for Config {
             .field("release_images_path", &self.release_images_path)
             .field("record_xrefs_dir", &self.record_xrefs_dir)
             .field("precomputed_files_path", &self.precomputed_files_path)
+            .field("rnaseq_region_dir", &self.rnaseq_region_dir)
+            .field("bulk_sequence_path", &self.bulk_sequence_path)
             .field("pool_size", &self.pool_size)
             .field("blast_base_url", &self.blast_base_url)
             .field("blast_token", &self.blast_token.as_ref().map(|_| "***"))

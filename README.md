@@ -165,9 +165,9 @@ Ask in plain language. For example:
 - "BLAST this protein fragment against D. melanogaster polypeptides and tell me what it is."
 
 [docs/examples.md](docs/examples.md) has tested questions for every tool, with the call the assistant makes
-and what comes back. The server's 25 tools cover identifying symbols and IDs, reports, batch downloads, the
+and what comes back. The server's 26 tools cover identifying symbols and IDs, reports, batch downloads, the
 genome (sequence, features in a range, cytology, coordinates between releases 5 and 6), controlled vocabularies,
-homepage data (orthologs, gene groups, disease models, stocks, interactions), RNA-seq expression, BLAST, and
+homepage data (orthologs, gene groups, disease models, stocks, interactions), gene and regional RNA-seq expression, BLAST, and
 the FlyBase wiki's help pages (what report fields mean, how tools and downloads work).
 Each is described in [docs/tools.md](docs/tools.md).
 
