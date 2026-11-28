@@ -34,9 +34,16 @@ class ReleaseSpace(unittest.TestCase):
             def run(stream, *, size=len(data), digest=sha, check=False):
                 upload.stage(volume, destination, size, digest, stream, check)
 
-            for invalid in ("", ".", "/", ".."):
+            for invalid in ("", ".", "/", "..", f"{volume}/new/", f"{volume}/new/.", f"{volume}/.."):
                 with self.assertRaisesRegex(ValueError, "destination must name"):
                     upload.stage(volume, invalid, 1, sha, None, True)
+            for ending in ("/", "/."):
+                proc = subprocess.run(
+                    [sys.executable, upload.__file__, folder, str(destination) + ending,
+                     "1", sha, "--check-only"], capture_output=True, check=False,
+                )
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn(b"destination must name a new file", proc.stderr)
             run(None, check=True)
             self.assertEqual(list(volume.iterdir()), [])
             with patch.object(upload, "check_space", side_effect=ValueError("85%")):

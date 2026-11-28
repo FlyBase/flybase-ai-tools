@@ -40,9 +40,9 @@ def directory_fd(path):
 
 def stage(volume, destination, size, digest, stream, check_only):
     volume = Path(volume).resolve(strict=True)
-    destination = Path(destination)
-    if destination.name in ("", ".", ".."):
+    if os.path.basename(os.fspath(destination)) in ("", ".", ".."):
         raise ValueError("destination must name a new file")
+    destination = Path(destination)
     parent = destination.parent.resolve(strict=True)
     if not volume.is_mount() or not parent.is_relative_to(volume) or parent.stat().st_dev != volume.stat().st_dev:
         raise ValueError("destination must be on the specified mounted volume")
@@ -90,7 +90,7 @@ def stage(volume, destination, size, digest, stream, check_only):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("volume", type=Path, help="existing filesystem mount point")
-    parser.add_argument("destination", type=Path, help="new file in an existing directory")
+    parser.add_argument("destination", help="new file in an existing directory")
     parser.add_argument("size", type=int, help="uncompressed size in bytes")
     parser.add_argument("sha256", help="SHA-256 of the uncompressed file")
     parser.add_argument("--check-only", action="store_true", help="check capacity before starting the transfer")
