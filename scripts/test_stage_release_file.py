@@ -4,6 +4,7 @@ import io
 import subprocess
 import sys
 import tempfile
+import time
 import os
 import unittest
 from pathlib import Path
@@ -33,15 +34,22 @@ class ReleaseSpace(unittest.TestCase):
             def run(stream, *, size=len(data), digest=sha, check=False):
                 upload.stage(volume, destination, size, digest, stream, check)
 
+            for invalid in ("", ".", "/", ".."):
+                with self.assertRaisesRegex(ValueError, "destination must name"):
+                    upload.stage(volume, invalid, 1, sha, None, True)
             run(None, check=True)
             self.assertEqual(list(volume.iterdir()), [])
             with patch.object(upload, "check_space", side_effect=ValueError("85%")):
                 with self.assertRaisesRegex(ValueError, "85%"):
                     run(None)
-            for stream, size, digest in [(data, 1, sha), (data, len(data), "0" * 64),
-                                         (data[:-3], len(data), sha)]:
-                with self.assertRaises((ValueError, EOFError)):
-                    run(io.BytesIO(stream), size=size, digest=digest)
+            stream = io.BytesIO(data)
+            with self.assertRaisesRegex(ValueError, "exceeds declared size"):
+                run(stream, size=1, digest=hashlib.sha256(data[:1]).hexdigest())
+            self.assertEqual(stream.tell(), 2)
+            for stream, digest, message in [(data, "0" * 64, "SHA-256 mismatch"),
+                                            (data[:-3], sha, "shorter than declared size")]:
+                with self.assertRaisesRegex(ValueError, message):
+                    run(io.BytesIO(stream), digest=digest)
                 self.assertEqual(list(volume.iterdir()), [])
             link = os.link
 
@@ -73,6 +81,16 @@ class ReleaseSpace(unittest.TestCase):
                     self.assertIn(b"projected use", child.stderr.readline())
                     child.stdin.write(data[:1024 * 1024 + 8192])
                     child.stdin.flush()
+                    # Confirm allocated blocks exist before killing the receiver.
+                    limit = time.monotonic() + 4
+                    while time.monotonic() < limit:
+                        paths = Path(f"/proc/{child.pid}/fd").iterdir()
+                        if any(st.st_dev == path.parent.stat().st_dev and st.st_nlink == 0
+                               and st.st_blocks >= 2048 for st in (item.stat() for item in paths)):
+                            break
+                        time.sleep(0.01)
+                    else:
+                        self.fail("receiver did not allocate the first MiB")
                     with upload.directory_fd("/dev/shm") as fd:
                         with self.assertRaises(BlockingIOError):
                             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -96,7 +96,8 @@ Build the index offline with Python 3.11+, SQLite and the release's version
 of NCBI `blastdbcmd`. Use the matching website Sequence Downloader manifest,
 offset catalog and data root. The command validates input files against their
 release checksums and indexes the Dmel gene, transcript and protein databases
-and chromosome FASTA.
+and chromosome FASTA. Use an offline data root containing only manifest-listed
+BLAST files for those databases. The builder publishes a read-only SQLite file.
 
 ```bash
 sqlite3 -readonly "$offsets_database" 'SELECT json_group_object(key,value) FROM metadata' > offsets-metadata.json
@@ -120,6 +121,8 @@ configured release against the index metadata at startup.
 
 ## Staging a release file
 
+The sender commands use Bash and GNU coreutils. The receiving host needs Linux,
+Python 3.9 or later, and a mounted filesystem with `O_TMPFILE` support.
 Use `scripts/stage_release_file.py` on the destination host when transferring a
 release index. The receiver checks the mounted volume's current usage, including
 retained rollback files, and the incoming **uncompressed** size. It refuses a

@@ -308,3 +308,146 @@ async fn bulk_sequence_validates_batches_before_requiring_the_release_index() {
         "backend_unavailable"
     );
 }
+
+fn bulk_index_fixture(path: &std::path::Path) {
+    use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write;
+
+    let compress = |bytes: &[u8]| {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    };
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE records (id TEXT PRIMARY KEY, bytes INTEGER NOT NULL, fasta BLOB NOT NULL);
+         CREATE TABLE chromosomes (name TEXT PRIMARY KEY, length INTEGER NOT NULL);
+         CREATE TABLE genome (name TEXT, block INTEGER, residues BLOB, PRIMARY KEY (name, block));
+         INSERT INTO metadata VALUES ('schema', '1'), ('release', 'FB_TEST'), ('complete', 'true');
+         INSERT INTO chromosomes VALUES ('X', 6);",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO genome VALUES ('X', 0, ?1)",
+        [compress(b"ACgTTA")],
+    )
+    .unwrap();
+    for (id, residues) in [
+        ("FBgn0000001", "ATC"),
+        ("FBgn0000002", "GTA"),
+        ("FBtr0000001", "ACT"),
+        ("FBpp0000001", "MLA"),
+    ] {
+        let fasta = format!(">{id} species=Dmel; \n{residues}\n");
+        db.execute(
+            "INSERT INTO records VALUES (?1, ?2, ?3)",
+            rusqlite::params![id, fasta.len() as i64, compress(fasta.as_bytes())],
+        )
+        .unwrap();
+    }
+    let large_header = format!(">FBgn0000003 {}\nA\n", "\"".repeat(132_000));
+    db.execute(
+        "INSERT INTO records VALUES ('FBgn0000003', ?1, ?2)",
+        rusqlite::params![large_header.len() as i64, compress(large_header.as_bytes())],
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn bulk_sequence_serves_exact_fasta_from_a_release_matched_index() {
+    let path =
+        std::env::temp_dir().join(format!("bulk-index-{:032x}.sqlite", rand::random::<u128>()));
+    bulk_index_fixture(&path);
+    let mut cfg = support::test_config();
+    cfg.bulk_sequence_path = Some(path.clone());
+    let mut mismatched = cfg.clone();
+    mismatched.release = "OTHER_RELEASE".into();
+    let chado = flybase_mcp::backends::chado::Chado::connect(&mismatched)
+        .await
+        .unwrap();
+    let error = flybase_mcp::server::app(&mismatched, chado).err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("incompatible bulk sequence release")
+    );
+
+    let c = support::server::client_at(&support::server::start(cfg)).await;
+    let tool = c
+        .list_all_tools()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|tool| tool.name == "get_sequence")
+        .unwrap();
+    for field in ["id", "region", "ids", "regions", "strand"] {
+        assert!(
+            tool.input_schema["properties"][field].is_object(),
+            "{field}"
+        );
+    }
+
+    let ids = call(
+        &c,
+        "get_sequence",
+        json!({"ids": ["FBgn0000002", "FBgn0000000", "FBgn0000001", "FBgn0000002"]}),
+    )
+    .await;
+    assert_eq!(
+        ids["fasta"],
+        concat!(
+            ">FBgn0000001 species=Dmel; \nATC\n",
+            ">FBgn0000002 species=Dmel; \nGTA\n",
+            ">FBgn0000000 not found\n\n",
+        )
+    );
+    assert_eq!(ids["species"], "Dmel");
+    assert_eq!(ids["release"], "FB_TEST");
+    assert_eq!(ids["record_count"], 2);
+    assert_eq!(ids["missing_count"], 1);
+    assert_eq!(ids["truncated"], false);
+    for (id, kind, residues) in [
+        ("FBtr0000001", "transcript", "ACT"),
+        ("FBpp0000001", "protein", "MLA"),
+    ] {
+        let body = call(&c, "get_sequence", json!({"ids": [id], "kind": kind})).await;
+        assert_eq!(body["fasta"], format!(">{id} species=Dmel; \n{residues}\n"));
+    }
+
+    let minus = json!({"chromosome": "chrX", "start": 1, "end": 2});
+    let regions = call(
+        &c,
+        "get_sequence",
+        json!({"padding": 3, "strand": -1, "regions": [
+            minus,
+            {"chromosome": "X", "start": 4, "end": 8, "strand": 1},
+            {"chromosome": "X", "start": 5, "end": 2},
+            {"chromosome": "X", "start": 11, "end": 2},
+            minus,
+        ]}),
+    )
+    .await;
+    assert_eq!(
+        regions["fasta"],
+        concat!(
+            ">X:1-5(-)\nAAcGT\n",
+            ">X:1-11(+)\nACgTTA\n",
+            ">X:2-5(-)\nAAcG\n",
+            ">X:8-5(-) not found: Failed to retrieve sequence.\n",
+            ">X:1-5(-)\nAAcGT\n",
+        )
+    );
+    assert_eq!(regions["record_count"], 4);
+    assert_eq!(regions["missing_count"], 1);
+
+    let oversized = call_raw(&c, "get_sequence", json!({"ids": ["FBgn0000003"]}))
+        .await
+        .unwrap();
+    assert_eq!(oversized.is_error, Some(true));
+    assert_eq!(
+        oversized.structured_content.unwrap()["error"],
+        "limit_exceeded"
+    );
+    std::fs::remove_file(path).unwrap();
+}

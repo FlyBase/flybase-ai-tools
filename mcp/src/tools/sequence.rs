@@ -1,13 +1,13 @@
 use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{
-        bulk_sequence::{BulkRegion, TOOL, too_many_bytes},
+        bulk_sequence::{BulkRegion, FastaBatch, TOOL, too_many_bytes},
         chado::Chado,
         seq::{fasta, reverse_complement, splice, to_chado},
         species::normalize_species,
     },
     error::{ToolError, ToolResult},
-    limits::MAX_JSON_BYTES,
+    limits::{Limits, MAX_JSON_BYTES},
     output::{Envelope, complete, report_link},
     server::FlyBaseServer,
     tools::resolve::class_of,
@@ -226,6 +226,7 @@ impl BulkRequest {
         if r.start == 0 || r.end == 0 {
             return Err(invalid_batch("regions", "coordinates must be 1-based"));
         }
+        // The Sequence Downloader pads before extraction, including reversed endpoints.
         let start = r.start.saturating_sub(padding).max(1);
         let end = r
             .end
@@ -248,6 +249,25 @@ impl BulkRequest {
     }
 }
 
+async fn run_bulk(
+    limits: &Limits,
+    work: impl FnOnce() -> ToolResult<FastaBatch> + Send + 'static,
+) -> ToolResult<FastaBatch> {
+    let permit = limits.heavy(TOOL).await?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .map_err(|error| {
+        tracing::error!(tool = TOOL, %error, "bulk sequence worker failed");
+        ToolError::BackendUnavailable {
+            tool: TOOL,
+            message: "bulk sequence worker failed".into(),
+        }
+    })?
+}
+
 #[tool_router(router = tool_router_sequence, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
@@ -268,6 +288,12 @@ impl FlyBaseServer {
                     if p.ids.is_some() || p.regions.is_some() {
                         self.bulk_sequence_impl(BulkRequest::parse(p)?).await
                     } else {
+                        if p.strand.is_some() {
+                            return Err(invalid_batch(
+                                "strand",
+                                "use regions or set region.strand for a single region",
+                            ));
+                        }
                         let _permit = self.limits.light(T).await?;
                         self.sequence_impl(p).await
                     }
@@ -286,22 +312,11 @@ impl FlyBaseServer {
                 tool: TOOL,
                 message: "bulk sequence data is not configured".into(),
             })?;
-        let permit = self.limits.heavy(TOOL).await?;
-        let batch = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            match request {
-                BulkRequest::Ids(ids) => index.ids(ids),
-                BulkRequest::Regions(regions) => index.regions(regions),
-            }
+        let batch = run_bulk(&self.limits, move || match request {
+            BulkRequest::Ids(ids) => index.ids(ids),
+            BulkRequest::Regions(regions) => index.regions(regions),
         })
-        .await
-        .map_err(|e| {
-            tracing::error!(tool = TOOL, error = %e, "bulk sequence worker failed");
-            ToolError::BackendUnavailable {
-                tool: TOOL,
-                message: "bulk sequence worker failed".into(),
-            }
-        })??;
+        .await?;
         Envelope::new(TOOL, &self.release)
             .summary(format!(
                 "{} FASTA record(s), {} missing.",
@@ -317,12 +332,6 @@ impl FlyBaseServer {
     /// Every query for one call runs on the single connection checked out here (see `Chado`).
     async fn sequence_impl(&self, mut p: SequenceParams) -> ToolResult<CallToolResult> {
         const T: &str = "get_sequence";
-        if p.strand.is_some() {
-            return Err(invalid_batch(
-                "strand",
-                "use regions or set region.strand for a single region",
-            ));
-        }
         match (p.id.take(), p.region.take()) {
             (None, None) | (Some(_), Some(_)) => Err(ToolError::InvalidInput {
                 tool: T,
@@ -769,5 +778,38 @@ impl FlyBaseServer {
             .field("id", json!(id))
             .field("records", json!(records))
             .finish())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cancelled_bulk_request_holds_permit_until_worker_finishes() {
+        let limits = Limits::new();
+        let available = limits.available().1;
+        let (entered, running) = tokio::sync::oneshot::channel();
+        let (finish, wait) = std::sync::mpsc::channel();
+        let worker_limits = limits.clone();
+        let request = tokio::spawn(async move {
+            run_bulk(&worker_limits, move || {
+                entered.send(()).unwrap();
+                let _ = wait.recv();
+                Ok(FastaBatch::default())
+            })
+            .await
+        });
+        running.await.unwrap();
+        request.abort();
+        assert!(request.await.err().unwrap().is_cancelled());
+        assert_eq!(limits.available().1, available - 1);
+        let mut held = Vec::new();
+        for _ in 1..available {
+            held.push(limits.heavy(TOOL).await.unwrap());
+        }
+        finish.send(()).unwrap();
+        held.push(limits.heavy(TOOL).await.unwrap());
+        assert_eq!(limits.available().1, 0);
     }
 }

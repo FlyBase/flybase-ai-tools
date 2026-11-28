@@ -102,12 +102,15 @@ def index_ids(db, root, manifest, catalogs):
             raise ValueError(f"unexpected database files for {base}")
         for name, info in files.items():
             verify(root / name, info)
+        # The website falls back to the submitted ID when the catalog has no mapping.
+        # Keep every accession in the pinned BLAST database.
         validate_catalog(root / f"indices/fasta/{kind}.cat", catalogs[kind])
         database = str(root / base)
         command = ["blastdbcmd", "-db", database, "-dbtype", "guess"]
         info = subprocess.check_output(command + ["-info"], text=True)
-        expected = re.search(r"([\d,]+) sequences;", info)
-        if expected is None:
+        match = re.search(r"([\d,]+) sequences;", info)
+        expected = int(match[1].replace(",", "")) if match else 0
+        if not expected:
             raise ValueError(f"unable to read sequence count for {kind}")
         counts[kind] = 0
         with subprocess.Popen(command + ["-entry", "all"], stdout=subprocess.PIPE) as source:
@@ -124,7 +127,7 @@ def index_ids(db, root, manifest, catalogs):
             except BaseException:
                 source.kill()
                 raise
-            if source.wait() != 0 or counts[kind] != int(expected[1].replace(",", "")):
+            if source.wait() != 0 or counts[kind] != expected:
                 raise ValueError(f"failed to extract complete {kind} database")
     return counts
 
@@ -171,6 +174,7 @@ def build(root, manifest_path, catalog_metadata_path, output, release):
             }.items())
             if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise ValueError("SQLite integrity check failed")
+        os.chmod(temporary, 0o444)
         os.link(temporary, output)
         print(f"{output}: {counts}")
     finally:

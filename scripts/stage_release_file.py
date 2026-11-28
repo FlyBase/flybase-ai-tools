@@ -41,6 +41,8 @@ def directory_fd(path):
 def stage(volume, destination, size, digest, stream, check_only):
     volume = Path(volume).resolve(strict=True)
     destination = Path(destination)
+    if destination.name in ("", ".", ".."):
+        raise ValueError("destination must name a new file")
     parent = destination.parent.resolve(strict=True)
     if not volume.is_mount() or not parent.is_relative_to(volume) or parent.stat().st_dev != volume.stat().st_dev:
         raise ValueError("destination must be on the specified mounted volume")
