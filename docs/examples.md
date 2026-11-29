@@ -695,3 +695,9 @@ field of the guide's tables is one line, with the field name and its meaning sep
 page is 15,168 characters, so this call returns the first 2,000 with `text_truncated: true`. Leave out
 `max_chars` to get up to 20,000. A title outside the main, Help, Category and FlyBase namespaces, such as
 `User:Spammer`, is refused with `invalid_input`.
+
+## Find genes by protein domain
+
+“Which fly genes have the Frizzled/Smoothened seven-transmembrane domain?”
+
+`quick_search({"mode":"protein_domain","query":"IPR000539"})` returns five ordered gene IDs in FB2026_03. Passing those IDs to `batch_download` with `fields=["symbol"]` returns fz, smo, fz2, fz4 and fz3 in the same order.
