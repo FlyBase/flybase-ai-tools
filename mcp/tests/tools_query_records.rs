@@ -786,3 +786,58 @@ async fn incomplete_query_dictionary_prevents_startup() {
     let error = flybase_mcp::server::app(&cfg, chado).expect_err("incomplete dictionary refused");
     assert!(error.to_string().contains("dictionary"), "{error}");
 }
+
+#[tokio::test]
+async fn query_templates_browse_and_retrieve_without_a_query_index() {
+    let mut cfg = test_config();
+    cfg.release = "FB2026_03".into();
+    let client = client_at(&start(cfg)).await;
+    let browse = json!({"templates":{"action":"list","target":"FBST","keywords":["Stock Collection","Bloomington"]},"limit":1});
+    let page = call(&client, "query_records", browse).await;
+    assert_eq!(page["target"], "fbst");
+    assert_eq!(page["returned"], 1);
+    assert_eq!(page["templates"][0]["id"], "20.template");
+    assert!(
+        page["all_keywords"].as_array().unwrap().len()
+            >= page["available_keywords"].as_array().unwrap().len()
+    );
+    let data = call(
+        &client,
+        "query_records",
+        json!({"templates":{"action":"get","id":"20.template"}}),
+    )
+    .await;
+    let raw = data["query_text"].as_str().unwrap();
+    assert!(raw.contains("target=fbal") && raw.contains("target=fbst"));
+    assert_eq!(data["target"], "fbst");
+    let empty = call(
+        &client,
+        "query_records",
+        json!({"templates":{"action":"list","target":"fbsf"}}),
+    )
+    .await;
+    assert_eq!(empty["total"], 0);
+    for args in [
+        json!({"templates":{"action":"get","id":"../20.template"}}),
+        json!({"templates":{"action":"get","id":"20.template"},"limit":3}),
+        json!({"templates":{"action":"list"},"data_class":"gene"}),
+    ] {
+        let error = call_raw(&client, "query_records", args).await.unwrap();
+        assert_eq!(error.structured_content.unwrap()["error"], "invalid_input");
+    }
+}
+
+#[tokio::test]
+async fn query_templates_require_matching_release() {
+    let result = call_raw(
+        &client().await,
+        "query_records",
+        json!({"templates":{"action":"list"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        result.structured_content.unwrap()["error"],
+        "backend_unavailable"
+    );
+}

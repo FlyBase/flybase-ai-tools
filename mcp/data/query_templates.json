@@ -1,0 +1,527 @@
+{
+  "release": "FB2026_03",
+  "templates": {
+    "1.template": {
+      "description": "List the alleles of GAL4 drivers that may be expressed in a particular anatomical structure (e.g. male reproductive system).",
+      "keywords": [
+        "Anatomy",
+        "Controlled_vocabulary",
+        "Expression",
+        "GAL4"
+      ],
+      "query_text": "# Query data for session 8204\ntarget=fbal\nspecies=all\nguistyle=2\nkeyword=GAL4, Expression, Anatomy, Controlled vocabulary\ndescription=List the alleles of GAL4 drivers that may be expressed in a particular <b>anatomical structure</b> (e.g. <b>male reproductive system</b>).\nAND\tfbal\tfbal-SYMBOL\t symbol\tScer\\GAL4*\tno\nAND\tgo\tid\tCV term\tFBbt:00004927\tno\n",
+      "target": "fbal"
+    },
+    "10.template": {
+      "description": "List all transcripts of a specified gene (eg. Tl).",
+      "keywords": [
+        "Gene"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbtr\nspecies=Dmel\nguistyle=2\nkeyword=Gene\ndescription=List all transcripts of a specified <b>gene</b> (eg. <b>Tl</b>).\nAND\tfbgn\tfbgn-SYMBOL\t symbol\tTl\tno\n",
+      "target": "fbtr"
+    },
+    "11.template": {
+      "description": "List the Drosophila melanogaster genes involved in one biological process (e.g. embryonic development) but NOT reported to be involved in another biological process (e.g post-embryonic development).",
+      "keywords": [
+        "Biological_process",
+        "Controlled_vocabulary",
+        "Gene_Ontology"
+      ],
+      "query_text": "# Query data for session 27056\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Gene Ontology, Biological process, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes involved in one <b>biological process</b> (e.g. <b>embryonic development</b>) but <b>NOT</b> reported to be involved in another <b>biological process</b> (e.g <b>post-embryonic development</b>).\nAND\tgo\tid\tCV term\tGO:0009790\tno\nBUT NOT\tgo\tid\tCV term\tGO:0009791\tno\n",
+      "target": "fbgn"
+    },
+    "12.template": {
+      "description": "List the Drosophila melanogaster genes with alleles of a specified functional class (e.g. neomorph).",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Functional_class"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Functional class, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes with alleles of a specified <b>functional class</b> (e.g. <b>neomorph</b>).\nAND\tgo\tid\tCV term\tFBcv:0000291\tno\n",
+      "target": "fbgn"
+    },
+    "13.template": {
+      "description": "List the alleles of a specified gene (e.g. gbb)",
+      "keywords": [
+        "Gene"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Gene\ndescription=List the alleles of a specified <b>gene</b> (e.g. <b>gbb</b>)\nAND\tfbgn\tfbgn-SYMBOL\t symbol\tgbb\tno\n",
+      "target": "fbal"
+    },
+    "14.template": {
+      "description": "List those alleles that were created using a specified mutagen (e.g. irradiation).",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Mutagen"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Mutagen, Controlled vocabulary\ndescription=List those alleles that were created using a specified <b>mutagen</b> (e.g. <b>irradiation</b>).\nAND\tgo\tid\tCV term\tFBcv:0000503\tno\n",
+      "target": "fbal"
+    },
+    "15.template": {
+      "description": "List those alleles with a phenotype in a particular anatomical structure (e.g. mesothoracic tarsal bristle).",
+      "keywords": [
+        "Anatomy",
+        "Controlled_vocabulary",
+        "Phenotype"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Anatomy, Phenotype, Controlled vocabulary\ndescription=List those alleles with a phenotype in a particular <b>anatomical structure</b> (e.g. <b>mesothoracic tarsal bristle</b>).\nAND\tgo\tid\tCV term\tFBbt:00004393\tno\n",
+      "target": "fbal"
+    },
+    "16.template": {
+      "description": "List those alleles with a phenotype in a particular anatomical structure (e.g. mesothoracic tarsal bristle) that are also of a specified functional class (e.g. loss of function).",
+      "keywords": [
+        "Anatomy",
+        "Controlled_vocabulary",
+        "Functional_class",
+        "Phenotype"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Functional class, Anatomy, Phenotype, Controlled vocabulary\ndescription=List those alleles with a phenotype in a particular <b>anatomical structure</b> (e.g. <b>mesothoracic tarsal bristle</b>) that are also of a specified <b>functional class</b> (e.g. <b>loss of function</b>).\nAND\tgo\tid\tCV term\tFBbt:00004393\tno\nAND\tgo\tid\tCV term\tFBcv:0000287\tno\n",
+      "target": "fbal"
+    },
+    "17.template": {
+      "description": "List the Drosophila melanogaster alleles with a specified class of phenotype (e.g. lamina) that were created using a particular mutagen (e.g. in vitro construct).",
+      "keywords": [
+        "Anatomy",
+        "Controlled_vocabulary",
+        "Mutagen",
+        "Phenotype",
+        "Phenotypic_class"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Phenotype, Phenotypic class, Anatomy, Mutagen, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> alleles with a specified <b>class of phenotype</b> (e.g. <b>lamina</b>) that were created using a particular <b>mutagen</b> (e.g. <b>in vitro construct</b>).\nAND\tgo\tid\tCV term\tFBbt:00003708\tno\nAND\tgo\tid\tCV term\tFBcv:0000455\tno\n",
+      "target": "fbal"
+    },
+    "18.template": {
+      "description": "List those alleles with a specified class of phenotype (e.g. courtship defective).",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Phenotype",
+        "Phenotypic_class"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Phenotype, Phenotypic class, Controlled vocabulary\ndescription=List those alleles with a specified <b>class of phenotype</b> (e.g. <b>courtship defective</b>).\nAND\tgo\tid\tCV term\tFBcv:0000399\tno\n",
+      "target": "fbal"
+    },
+    "19.template": {
+      "description": "List those alleles with a specified class of phenotype (e.g. courtship defective) that are also of a specified functional class (e.g. hypomorph).",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Functional_class",
+        "Phenotype",
+        "Phenotypic_class"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Phenotype, Phenotypic class, Functional class, Controlled vocabulary\ndescription=List those alleles with a specified <b>class of phenotype</b> (e.g. <b>courtship defective</b>) that are also of a specified <b>functional class</b> (e.g. <b>hypomorph</b>).\nAND\tgo\tid\tCV term\tFBcv:0000399\tno\nAND\tgo\tid\tCV term\tFBcv:0000289\tno\n",
+      "target": "fbal"
+    },
+    "2.template": {
+      "description": "Identify candidate pupal lethal alleles. ",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Developmental_stage",
+        "Phenotype",
+        "Phenotypic_class"
+      ],
+      "query_text": "# Query data for session 12959\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Developmental stage, Phenotypic class, Phenotype, Controlled vocabulary\ndescription=Identify candidate <b>pupal lethal alleles</b>. \nAND\tgo\tid\tCV term\tFBcv:0000351\tno\nAND\tgo\tid\tCV term\tFBdv:00005349\tno\n",
+      "target": "fbal"
+    },
+    "20.template": {
+      "description": "List the stocks that carry insertions of a specified transgene (e.g. dpp) and are available from a specified stock center (e.g. Bloomington).",
+      "keywords": [
+        "Bloomington",
+        "Controlled_vocabulary",
+        "Insertion",
+        "Mutagen",
+        "Phenotype",
+        "Phenotypic_class",
+        "Stock_Collection",
+        "Transgene"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Phenotype, Phenotypic class, Mutagen, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> alleles with a specified <b>class of phenotype</b> (e.g. <b>courtship defective</b>) that were generated using a particular <b>mutagen</b> (e.g. in <b>vitro construct</b>).\nAND\tgo\tid\tCV term\tFBcv:0000399\tno\nAND\tgo\tid\tCV term\tFBcv:0000455\tno\n# Query data for session 3053\ntarget=fbst\nspecies=Dmel\nguistyle=2\nkeyword=Transgene, Bloomington, Stock Collection, Insertion\ndescription=List the stocks that carry insertions of a specified <b>transgene</b> (e.g. <b>dpp</b>) and are available from a specified stock center (e.g. <b>Bloomington</b>).\nAND\tfbti\tfbti-SYMBOL_SYNONYMS\t symbol synonyms\t*dpp*\tno\nAND\tfbst\tfbst-COLLECTION\t collection\tBloomington\tno\n",
+      "target": "fbst"
+    },
+    "21.template": {
+      "description": "List the molecularly-defined deficiencies predicted to delete a specified gene (e.g. CG11629).",
+      "keywords": [
+        "Gene",
+        "Genomic",
+        "Sequence"
+      ],
+      "query_text": "# Query data for session 31494\ntarget=fbab\nspecies=Dmel\nguistyle=2\nkeyword=Genomic, Sequence, Gene\ndescription=List the molecularly-defined deficiencies predicted to delete a specified <b>gene</b> (e.g. <b>CG11629</b>).\nAND\tfbab\tfbab-CLASS_OF_ABERRATION\t class of aberration\tchromosomal_deletion\tno\nAND\tfbab\tfbab-SEQUENCE_COORDINATES\t Map: sequence coordinates\tIS NOT NULL\tno\nAND\tfbgn\tfbgn-SYMBOL\t symbol\tCG11629\tno\n",
+      "target": "fbab"
+    },
+    "22.template": {
+      "description": "List the stocks that contain lethal P-element insertions of the SUPor-P lines.",
+      "keywords": [
+        "Insertion",
+        "Lethal",
+        "Phenotypic_class"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbst\nspecies=Dmel\nguistyle=2\nkeyword=Phenotypic class, Lethal, Insertion\ndescription=List the stocks that contain <b>lethal</b> P-element insertions of the <b>SUPor-P</b> lines.\nAND\tfbti\tfbti-SYMBOL\t symbol\tP{SUPor-P}*\tno\nAND\tfbti\tfbti-LETHALITY\t lethality\tIS NOT NULL\tno\nBUT NOT\tfbti\tfbti-LETHALITY\t lethality\tviable\tno\n",
+      "target": "fbst"
+    },
+    "23.template": {
+      "description": "List the references published in a specified year (e.g. 2006).",
+      "keywords": [
+        "Paper",
+        "Year"
+      ],
+      "query_text": "# Query data for session 12333\ntarget=fbrf\nspecies=Dmel\nguistyle=2\nkeyword=Paper, Year\ndescription=List the references published in a specified <b>year</b> (e.g. <b>2006</b>).\nAND\tfbrf\tfbrf-YEAR\tyear\t2006\tno\n",
+      "target": "fbrf"
+    },
+    "24.template": {
+      "description": "List the references published by a specified author (e.g. Kaufman).",
+      "keywords": [
+        "Author",
+        "Paper"
+      ],
+      "query_text": "# Query data for session 12333\ntarget=fbrf\nspecies=Dmel\nguistyle=2\nkeyword=Paper, Author\ndescription=List the references published by a specified <b>author</b> (e.g. <b>Kaufman</b>).\nAND\tfbrf\tfbrf-AUTHORS\t authors\tKaufman\tno\n",
+      "target": "fbrf"
+    },
+    "25.template": {
+      "description": "List the references published that mention a gene associated with a specified biological process (e.g. wing disc morphogenesis).",
+      "keywords": [
+        "Biological_process",
+        "Controlled_vocabulary",
+        "Gene",
+        "Gene_Ontology",
+        "Paper"
+      ],
+      "query_text": "# Query data for session 12333\ntarget=fbrf\nspecies=Dmel\nguistyle=2\nkeyword=Paper, Controlled vocabulary, Biological process, Gene, Gene Ontology\ndescription=List the references published that mention a gene associated with a specified <b>biological process</b> (e.g. <b>wing disc morphogenesis</b>).\nAND\tgo\tid\tCV term\tGO:0021551\tno\n",
+      "target": "fbrf"
+    },
+    "26.template": {
+      "description": "List stocks containing aberrations that delete or partially delete a specified gene (e.g. cnn).",
+      "keywords": [
+        "Aberration",
+        "Gene"
+      ],
+      "query_text": "# Query data for session 12333\ntarget=fbst\nspecies=Dmel\nguistyle=2\nkeyword=Gene, Aberration\ndescription=List stocks containing aberrations that delete or partially delete a specified <b>gene</b> (e.g. <b>cnn</b>).\nAND\tfbab\tfbab-COMPLEMENTATION_DELETED_DISRUPTED\t complementation deleted disrupted\tcnn\tno\nOR\tfbab\tfbab-COMPLEMENTATION_PARTIALLY_DELETED_DISRUPTED\t complementation partially deleted disrupted\tcnn\tno\nOR\tfbab\tfbab-MOLECULAR_DELETES\t molecular deletes\tcnn\tno\nOR\tfbab\tfbab-MOLECULAR_PARTIALLY_DELETES\t molecular partially deletes\tcnn\tno\n",
+      "target": "fbst"
+    },
+    "27.template": {
+      "description": "List the references associated with a specified gene (e.g. amn).",
+      "keywords": [
+        "Gene"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbrf\nspecies=Dmel\nguistyle=2\nkeyword=Gene\ndescription=List the references associated with a specified <b>gene</b> (e.g. <b>amn</b>).\nAND\tfbgn\tfbgn-SYMBOL\t symbol\tamn\tno\n",
+      "target": "fbrf"
+    },
+    "28.template": {
+      "description": "List the genes with at least one annotated polypeptide with specified length in amino acids (e.g. <100).",
+      "keywords": [
+        "Length",
+        "Polypeptide",
+        "Size"
+      ],
+      "query_text": "# Query data for session 22657\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Polypeptide, Length, Size\ndescription=List the genes with at least one annotated polypeptide with specified <b>length in amino acids</b> (e.g. <b><100</b>).\nAND\tfbpp\tfbpp-LENGTH\tlength\t<100\tno\n",
+      "target": "fbgn"
+    },
+    "29.template": {
+      "description": "List those transcripts with a specified length in nucleotides (e.g. >3000).",
+      "keywords": [
+        "Length",
+        "Size"
+      ],
+      "query_text": "# Query data for session 1827\ntarget=fbtr\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Length, Size\ndescription=List those transcripts with a specified <b>length in nucleotides</b> (e.g. <b>>3000</b>).\nAND\tfbtr\tfbtr-LENGTH\tlength\t>3000\tno\n",
+      "target": "fbtr"
+    },
+    "3.template": {
+      "description": "List the viable insertions on the X chromosome with known stocks.",
+      "keywords": [
+        "Chromosome",
+        "Stock",
+        "Viable"
+      ],
+      "query_text": "# Query data for session 12959\ntarget=fbti\nspecies=Dmel\nguistyle=2\nkeyword=Viable, Chromosome, Stock\ndescription=List the <b>viable</b> insertions on the <b>X</b> chromosome with <b>known stocks</b>.\nAND\tfbti\tfbti-VIABILITY_FERTILITY\t viability fertility\tviable\tno\nAND\tfbti\tfbti-LOCATION_ARM\t Map: location arm\tX\tno\nAND\tfbti\tfbti-STOCKS\t stocks\tIS NOT NULL\tno\n",
+      "target": "fbti"
+    },
+    "30.template": {
+      "description": "List the publications of specified type (e.g. review) associated with a specified gene (e.g. amn).",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Gene",
+        "Type_of_publication"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbrf\nspecies=Dmel\nguistyle=2\nkeyword=Controlled vocabulary, Type of publication, Gene\ndescription=List the publications of specified <b>type</b> (e.g. <b>review</b>) associated with a specified <b>gene</b> (e.g. <b>amn</b>).\nAND\tfbgn\tfbgn-SYMBOL\t symbol\tamn\tno\nAND\tfbrf\tfbrf-PUBLICATION_TYPE\t type\treview\tno\n",
+      "target": "fbrf"
+    },
+    "31.template": {
+      "description": "List the Drosophila melanogaster genes associated with a specified gene ontology term (e.g. transcription factor activity) that are reported to genetically interact with a specified gene (eg. bsk).",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Gene_Ontology",
+        "Genetic_interaction",
+        "Molecular_function"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Gene Ontology, Molecular function, Genetic interaction, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes associated with a specified <b>gene ontology term</b> (e.g. <b>transcription factor activity</b>) that are reported to genetically interact with a specified <b>gene</b> (eg. <b>bsk</b>).\nAND\tgo\tid\tCV term\tGO:0003700\tno\nAND\tfbgn\tfbgn-SUMMARY_GENETIC_INTERACTIONS\t summary genetic interactions\tbsk\tno\n",
+      "target": "fbgn"
+    },
+    "32.template": {
+      "description": "List the stocks of alleles of a specified D.melanogaster gene (e.g. cnn) in a specified stock collection (e.g. Bloomington).",
+      "keywords": [
+        "Bloomington",
+        "Gene"
+      ],
+      "query_text": "# Query data for session 1087\ntarget=fbst\nspecies=Dmel\nguistyle=2\nkeyword=Gene, Bloomington\ndescription=List the stocks of alleles of a specified <i>D.melanogaster</i> gene (e.g. <b>cnn</b>) in a specified stock collection (e.g. <b>Bloomington</b>).\nAND\tfbst\tfbst-GENOTYPE\t genotype\tcnn[*\tno\nOR\tfbst\tfbst-GENOTYPE\t genotype\t*}cnn[*\tno\nAND\tgo\tid\tCV term\tFBcv:0010021\tno\n",
+      "target": "fbst"
+    },
+    "33.template": {
+      "description": "List the Drosophila melanogaster genes associated with gene ontology term (e.g. mushroom body development) that have at least one allele of a specified functional class (e.g. loss of function).",
+      "keywords": [
+        "Biological_process",
+        "Controlled_vocabulary",
+        "Functional_class",
+        "Gene_Ontology"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Gene Ontology, Biological process, Functional class, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes associated with <b>gene ontology term</b> (e.g. <b>mushroom body development</b>) that have at least one allele of a specified <b>functional class</b> (e.g. <b>loss of function</b>).\nAND\tgo\tid\tCV term\tGO:0016319\tno\nAND\tgo\tid\tCV term\tFBcv:0000287\tno\n",
+      "target": "fbgn"
+    },
+    "34.template": {
+      "description": "List the Drosophila melanogaster genes associated with the term and child terms of a gene ontology term (e.g. glial cell migration).",
+      "keywords": [
+        "Biological_process",
+        "Controlled_vocabulary",
+        "Gene_Ontology"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Gene Ontology, Biological process, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes associated with the term and child terms of a <b>gene ontology term</b> (e.g. <b>glial cell migration</b>).\nAND\tgo\tid\tCV term\tGO:0008347\tno\n",
+      "target": "fbgn"
+    },
+    "35.template": {
+      "description": "List the Y-linked duplications of a specified chromosome (e.g. X) that complement a specified gene (e.g. fog).",
+      "keywords": [
+        "Chromosome",
+        "Gene"
+      ],
+      "query_text": "# Query data for session 16752\ntarget=fbab\nspecies=Dmel\nguistyle=2\nkeyword=Chromosome, Gene\ndescription=List the Y-linked duplications of a specified <b>chromosome</b> (e.g. <b>X</b>) that complement a specified <b>gene</b> (e.g. <b>fog</b>).\nAND\tfbab\tfbab-SYMBOL\t symbol\tDp(1;Y)*\tno\nAND\tfbab\tfbab-COMPLEMENTATION_DUPLICATED\t complementation duplicated\tfog\tno\n",
+      "target": "fbab"
+    },
+    "36.template": {
+      "description": "List the Drosophila melanogaster genes associated with a biological process (e.g. DNA repair) that are located in a specified sequence range (e.g. 2L:1000000..2000000).",
+      "keywords": [
+        "Biological_process",
+        "Controlled_vocabulary",
+        "Gene_Ontology",
+        "Genomic"
+      ],
+      "query_text": "# Query data for session 14147\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Gene Ontology, Biological process, Genomic, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes associated with a <b>biological process</b> (e.g. <b>DNA repair</b>) that are located in a specified <b>sequence range</b> (e.g. <b>2L:1000000..2000000</b>).\nAND\tfbgn\tfbgn-range\t Sequence range (GBrowse style)\t2L:1000000..2000000\tno\nAND\tfbgn\tfbgn-GO_BIOLOGICAL_PROCESS\t GO biological process\tDNA repair\tno\n",
+      "target": "fbgn"
+    },
+    "37.template": {
+      "description": "List the balancers carrying a particular reporter transgene (e.g.*ftz-lacZ*). ",
+      "keywords": [
+        "Transgene"
+      ],
+      "query_text": "# Query data for session 1383\ntarget=fbba\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Transgene\ndescription=List the balancers carrying a particular reporter <b>transgene</b> (e.g.<b>*ftz-lacZ*</b>). \nAND\tfbba\tfbba-SYMBOL\tsymbol\t*ftz-lacZ*\tno\n",
+      "target": "fbba"
+    },
+    "38.template": {
+      "description": "List the transgenic constructs that carry a sequence from a specified gene (e.g. dally) downstream of the UAS response element.",
+      "keywords": [
+        "Transgene",
+        "UAS"
+      ],
+      "query_text": "# Query data for session 1507\ntarget=fbtp\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Transgene, UAS\ndescription=List the transgenic constructs that carry a sequence from a specified <b>gene</b> (e.g. <b>dally</b>) downstream of the UAS response element.\nAND\tfbgn\tfbgn-UAS_CONSTRUCT\tuas construct\t*dally*\tno\n",
+      "target": "fbtp"
+    },
+    "39.template": {
+      "description": "Find transgenic constructs which carry an allele with a specified epitope tag (e.g. FLAG) and are also available as stocks.",
+      "keywords": [
+        "Allele",
+        "Epitope_tag",
+        "Stock"
+      ],
+      "query_text": "# Query data for session 1827\ntarget=fbtp\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Allele, Epitope tag, Stock\ndescription=Find transgenic constructs which carry an allele with a specified <b>epitope tag</b> (e.g. <b>FLAG</b>) and are also available as <b>stocks</b>.\nAND\tfbal\tfbal-TAGGED_WITH\ttagged with\tFLAG\tno\nAND\tfbti\tfbti-STOCKS\tstocks\tIS NOT NULL\tno\n",
+      "target": "fbtp"
+    },
+    "4.template": {
+      "description": "List the genes on a specified chromosome (e.g. X) that are involved in a specified biological process (e.g. embryonic development).",
+      "keywords": [
+        "Biological_process",
+        "Chromosome",
+        "Controlled_vocabulary",
+        "Gene_Ontology",
+        "Genomic"
+      ],
+      "query_text": "# Query data for session 27056\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Genomic, Chromosome, Gene Ontology, Biological process, Controlled vocabulary\ndescription=List the genes on a specified <b>chromosome</b> (e.g. <b>X</b>) that are involved in a specified <b>biological process</b> (e.g. <b>embryonic development</b>).\nAND\tgo\tid\tCV term\tGO:0009790\tno\nAND\tfbgn\tfbgn-LOCATION_ARM\t Map: location arm\tX\tno\n",
+      "target": "fbgn"
+    },
+    "40.template": {
+      "description": "List the natural transposons with a particular component gene (e.g. RTase) for which there are orthologs in other Drosophilids.",
+      "keywords": [
+        "Ortholog"
+      ],
+      "query_text": "# Query data for session 1827\ntarget=fbte\noutput=HitList\nformat=-\nspecies=all\nguistyle=2\nkeyword=Ortholog\ndescription=List the natural transposons with a particular <b>component gene</b> (e.g. <b>RTase</b>) for which there are orthologs in other Drosophilids.\nAND\tfbte\tfbte-COMPONENT_GENES\tcomponent genes\t*RTase*\tno\n",
+      "target": "fbte"
+    },
+    "41.template": {
+      "description": "List natural transposons with insertion sites on a specific cytological location (e.g.12D*).",
+      "keywords": [
+        "Genomic",
+        "Insertion"
+      ],
+      "query_text": "# Query data for session 1827\ntarget=fbte\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Genomic, Insertion\ndescription=List natural transposons with insertion sites on a specific <b>cytological location</b> (e.g.<b>12D*</b>).\nAND\tfbti\tfbti-REPORTED_CYTOLOGICAL_LOCATION\tMap: reported cytological location\t12D*\tno\n",
+      "target": "fbte"
+    },
+    "42.template": {
+      "description": "List the clones associated with a specified transcript (e.g. lark-RA).",
+      "keywords": [
+        "Transcript"
+      ],
+      "query_text": "# Query data for session 1827\ntarget=fbcl\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Transcript\ndescription=List the clones associated with a specified <b>transcript</b> (e.g. <b>lark-RA</b>).\nAND\tfbtr\tfbtr-SYMBOL\tsymbol\tlark-RA\tno\n",
+      "target": "fbcl"
+    },
+    "43.template": {
+      "description": "List the stocks containing a specified balancer (e.g. CyO).",
+      "keywords": [
+        "Balancer",
+        "Stock"
+      ],
+      "query_text": "# Query data for session 1087\ntarget=fbst\nspecies=Dmel\nguistyle=2\nkeyword=Stock, Balancer\ndescription=List the stocks containing a specified <b>balancer</b> (e.g. <b>CyO</b>).\nAND\tfbba\tfbba-SYMBOL\t symbol\tCyO\tno\n",
+      "target": "fbst"
+    },
+    "44.template": {
+      "description": "List polypeptides with a specified length in amino acids (e.g. >5000).",
+      "keywords": [
+        "Length",
+        "Size"
+      ],
+      "query_text": "# Query data for session 1827\ntarget=fbpp\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Length, Size\ndescription=List polypeptides with a specified <b>length in amino acids</b> (e.g. <b>>5000<b>).\nAND\tfbpp\tfbpp-LENGTH\tlength\t>5000\tno\n",
+      "target": "fbpp"
+    },
+    "45.template": {
+      "description": "List polypeptides with a specified predicted molecular weight in kD (e.g. >300).",
+      "keywords": [
+        "Molecular_weight",
+        "Size"
+      ],
+      "query_text": "# Query data for session 1827\ntarget=fbpp\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Molecular weight, Size\ndescription=List polypeptides with a specified <b>predicted molecular weight in kD</b> (e.g. <b>>300<b>).\nAND\tfbpp\tfbpp-PREDICTED_MW\tpredicted mw\t>300\tno\n",
+      "target": "fbpp"
+    },
+    "46.template": {
+      "description": "List the clones from a specified library (e.g. AF).",
+      "keywords": [
+        "Library"
+      ],
+      "query_text": "# Query data for session 1827\ntarget=fbcl\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Library\ndescription=List the clones from a specified <b>library</b> (e.g. <b>AF</b>).\nAND\tfbcl\tfbcl-LIBRARY\tlibrary\tAF\tno\n",
+      "target": "fbcl"
+    },
+    "47.template": {
+      "description": "List the cDNA clones with fully sequenced inserts from a specified library (e.g. GH).",
+      "keywords": [
+        "Genomic",
+        "Library",
+        "Sequence"
+      ],
+      "query_text": "# Query data for session 11043\ntarget=fbcl\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Sequence, Genomic, Library\ndescription=List the cDNA clones with fully sequenced inserts from a specified <b>library</b> (e.g. <b>GH</b>).\nAND\tgo\tgo-id\tCV term\tSO:0000317\tno\nAND\tfbcl\tfbcl-FULL_LENGTH_INSERT_SEQUENCE_TOTAL_BASES\tfull length insert sequence total bases\tIS NOT NULL\tno\nAND\tfbcl\tfbcl-LIBRARY\tlibrary\tGH\tno\n",
+      "target": "fbcl"
+    },
+    "48.template": {
+      "description": "List the stocks of alleles of a specified gene (e.g. g) in any Drosophila species in a specified stock collection (e.g. Bloomington).",
+      "keywords": [
+        "Bloomington",
+        "Gene"
+      ],
+      "query_text": "# Query data for session 11043\ntarget=fbst\noutput=HitList\nformat=-\nspecies=all\nguistyle=2\nkeyword=Gene, Bloomington\ndescription=List the stocks of alleles of a specified gene (e.g. <b>g</b>) in any Drosophila species in a specified stock <b>collection</b> (e.g. <b>Bloomington</b>).\nAND\tfbal\tfbal-SYMBOL\tsymbol\tg[*\tno\nOR\tfbal\tfbal-SYMBOL\tsymbol\t*}g\tno\nAND\tfbst\tfbst-COLLECTION\tcollection\tBloomington\tno\n",
+      "target": "fbst"
+    },
+    "49.template": {
+      "description": "List the genes that interact genetically with a specified gene (e.g. Notch) and are expressed or cause a phenotype in a specified body part (e.g. wing).",
+      "keywords": [
+        "Anatomy",
+        "Controlled_vocabulary",
+        "Genetic_interaction",
+        "Phenotype"
+      ],
+      "query_text": "# Query data for session 11043\ntarget=fbgn\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Genetic interaction, Anatomy, Controlled vocabulary, Phenotype\ndescription=List the genes that interact genetically with a specified gene (e.g. <b>Notch</b>) and are expressed or cause a phenotype in a specified body part (e.g. <b>wing</b>).\nAND\tfbgn\tfbgn-SUMMARY_GENETIC_INTERACTIONS\tsummary genetic interactions\tN\tno\nAND\tgo\tgo-id\tCV term\tFBbt:00004729\tno\n",
+      "target": "fbgn"
+    },
+    "5.template": {
+      "description": "List the Drosophila melanogaster genes associated with a molecular function (e.g. protein binding) that are involved in a biological process (e.g DNA repair).",
+      "keywords": [
+        "Biological_process",
+        "Controlled_vocabulary",
+        "Gene_Ontology",
+        "Molecular_function"
+      ],
+      "query_text": "# Query data for session 14147\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Gene Ontology, Molecular function, Biological process, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes associated with a <b>molecular function<b> (e.g. <b>protein binding</b>) that are involved in a <b>biological process</b> (e.g <b>DNA repair</b>).\nAND\tfbgn\tfbgn-GO_MOLECULAR_FUNCTION\t GO molecular function\tprotein binding\tno\nAND\tfbgn\tfbgn-GO_BIOLOGICAL_PROCESS\t GO biological process\tDNA repair\tno\n",
+      "target": "fbgn"
+    },
+    "50.template": {
+      "description": "List the balancers for a specific chromosome (e.g.*3LR*) available in a stock.",
+      "keywords": [
+        "Chromosome",
+        "Stock"
+      ],
+      "query_text": "# Query data for session 1149\ntarget=fbba\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=2\nkeyword=Chromosome, Stock\ndescription=List the balancers for a specific <b>chromosome</b> (e.g.<b>*3LR*</b>) available in a <b>stock</b>.\nAND\tfbba\tfbba-PARENT_ABERRATION\tparent aberration\t*3LR*\tno\nAND\tfbba\tfbba-STOCKS\tstocks\tIS NOT NULL\tno\n",
+      "target": "fbba"
+    },
+    "51.template": {
+      "description": "List balancers marked with a particular dominant allele (e.g. Me).",
+      "keywords": [],
+      "query_text": "# Query data for session 1087\ntarget=fbba\nspecies=Dmel\nguistyle=2\ndescription=List balancers marked with a particular dominant <b>allele</b> (e.g. <b>Me</b>).\nAND\tfbba\tfbba-ALLELES\t alleles\t*Me*\tno\n",
+      "target": "fbba"
+    },
+    "52.template": {
+      "description": "List the stocks of all alleles of a specified gene in any Drosophila species in a specified stock collection.",
+      "keywords": [
+        "Bloomington",
+        "Collection",
+        "Gene"
+      ],
+      "query_text": "# Query data for session 1087\ntarget=fbst\nspecies=all\nguistyle=2\nkeyword=Gene, Collection, Bloomington\ndescription=List the <b>stocks</b> of all <b>alleles</b> of a specified gene in <b>any Drosophila species</b> in a specified <b>stock collection</b>.\nAND\tfbst\tfbst-GENOTYPE\t genotype\tw[*\tno\nOR\tfbst\tfbst-GENOTYPE\t genotype\t*}w[*\tno\nAND\tgo\tid\tCV term\tFBcv:0010022\tno\n",
+      "target": "fbst"
+    },
+    "53.template": {
+      "description": "List the genome-located genes on a specified chromosome (eg. X) that are associated with an allele of a specified phenotypic class (e.g. lethal).",
+      "keywords": [
+        "Chromosome",
+        "Controlled_vocabulary",
+        "Genomic",
+        "Lethal",
+        "Phenotype",
+        "Phenotypic_class"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Genomic, Phenotype, Phenotypic class, Controlled vocabulary, Chromosome, Lethal\ndescription=List the genome-located genes on a specified <b>chromosome</b> (eg. <b>X</b>) that are associated with an allele of a specified <b>phenotypic class</b> (e.g. <b>lethal</b>).\nAND\tfbgn\tfbgn-LOCATION_ARM\t Map: location arm\tX\tno\nAND\tgo\tid\tCV term\tFBcv:0000351\tno\n",
+      "target": "fbal"
+    },
+    "6.template": {
+      "description": "List the Drosophila melanogaster genes associated with a molecular function (e.g. protein binding) and that are located in a specified sequence range (e.g. 2L:1000000..2000000).",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Gene_Ontology",
+        "Genomic",
+        "Molecular_function"
+      ],
+      "query_text": "# Query data for session 14147\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Gene Ontology, Molecular function, Genomic, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes associated with a <b>molecular function</b> (e.g. <b>protein binding</b>) and that are located in a specified <b>sequence range</b> (e.g. <b>2L:1000000..2000000</b>).\nAND\tfbgn\tfbgn-range\t Sequence range (GBrowse style)\t2L:1000000..2000000\tno\nAND\tfbgn\tfbgn-GO_MOLECULAR_FUNCTION\t GO molecular function\tDNA binding\tno\n",
+      "target": "fbgn"
+    },
+    "7.template": {
+      "description": "List the female sterile alleles of a specified gene (e.g. cnn). ",
+      "keywords": [
+        "Controlled_vocabulary",
+        "Gene",
+        "Phenotype",
+        "Phenotypic_class"
+      ],
+      "query_text": "# Query data for session 14147\ntarget=fbal\nspecies=Dmel\nguistyle=2\nkeyword=Phenotype, Phenotypic class, Controlled vocabulary, Gene\ndescription=List the female sterile alleles of a specified <b>gene</b> (e.g. <b>cnn</b>). \nAND\tfbgn\tfbgn-SYMBOL\t symbol\tcnn\tno\nAND\tgo\tid\tCV term\tFBcv:0000366\tno\n",
+      "target": "fbal"
+    },
+    "8.template": {
+      "description": "List the lethal insertions for a specified gene (e.g. N).",
+      "keywords": [
+        "Gene",
+        "Lethal",
+        "Phenotype"
+      ],
+      "query_text": "# Query data for session 14147\ntarget=fbti\nspecies=Dmel\nguistyle=2\nkeyword=Lethal, Gene, Phenotype\ndescription=List the <b>lethal</b> insertions for a specified <b>gene</b> (e.g. <b>N</b>).\nAND\tfbgn\tfbgn-SYMBOL\t symbol\tN\tno\nAND\tfbti\tfbti-LETHALITY\t lethality\tlethal\tno\n",
+      "target": "fbti"
+    },
+    "9.template": {
+      "description": "List the Drosophila melanogaster genes reported to be expressed in a specified tissue (e.g. embryonic/larval trachea).",
+      "keywords": [
+        "Anatomy",
+        "Controlled_vocabulary",
+        "Expression"
+      ],
+      "query_text": "# Query data for session 3053\ntarget=fbgn\nspecies=Dmel\nguistyle=2\nkeyword=Expression, Anatomy, Controlled vocabulary\ndescription=List the <i>Drosophila melanogaster</i> genes reported to be expressed in a specified <b>tissue</b> (e.g. <b>embryonic/larval trachea</b>).\nAND\tgo\tid\tCV term\tFBbt:00000211\tno\n",
+      "target": "fbgn"
+    }
+  }
+}

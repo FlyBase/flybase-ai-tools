@@ -1844,7 +1844,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `query_records`
 
-Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones and libraries by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values.
+Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones and libraries by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates.
 
 ```json
 {
@@ -2117,6 +2117,58 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
         "library"
       ],
       "type": "string"
+    },
+    "TemplateRequest": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Browse templates. Matches all supplied keywords in the selected target.",
+          "properties": {
+            "action": {
+              "const": "list",
+              "type": "string"
+            },
+            "keywords": {
+              "default": [],
+              "description": "Case-sensitive keyword values from all_keywords. Spaces may replace underscores.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
+            "target": {
+              "description": "Website target code, e.g. fbgn (Genes, the default) or fbst (Stocks).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Retrieve one original QueryBuilder template by the id returned from list.",
+          "properties": {
+            "action": {
+              "const": "get",
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "id"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2183,6 +2235,17 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
         "string",
         "null"
       ]
+    },
+    "templates": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TemplateRequest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Browse original website QueryBuilder templates by target and keyword, or retrieve one by ID. Use by itself with optional paging on lists."
     },
     "within_ids": {
       "description": "Restrict the complete query to these selected FlyBase IDs of the requested class. Duplicates count once and absent IDs do not match.",

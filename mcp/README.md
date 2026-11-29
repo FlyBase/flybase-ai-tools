@@ -192,3 +192,16 @@ python3 scripts/export_release_images.py /path/to/flybase-server FB2026_03 > rel
 After the exporter succeeds, mount the file read-only and point `FLYBASE_MCP_RELEASE_IMAGES_PATH`
 at it. The server requires the projection to match `FLYBASE_RELEASE` and returns
 `backend_unavailable` for image reports when the path is unset. Regenerate the file for each release.
+
+### QueryBuilder templates
+
+Use `query_records` with `{"templates":{"action":"list"}}` to browse gene templates.
+The response includes website target codes and all keywords for the current target.
+For example, `{"templates":{"action":"list","target":"fbal","keywords":["GAL4"]}}`
+returns allele templates tagged with GAL4. Multiple keywords must all match.
+Use `{"templates":{"action":"get","id":"1.template"}}` for the original QueryBuilder
+text, including the example query clauses. These calls browse and retrieve templates.
+Use the website QueryBuilder to open the original syntax.
+
+Regenerate the bundled release catalog with
+`python3 scripts/build_query_templates.py --query-ui /path/to/query-ui --output mcp/data/query_templates.json`.

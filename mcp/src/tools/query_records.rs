@@ -1,3 +1,6 @@
+mod templates;
+
+use self::templates::TemplateRequest;
 use crate::{
     backends::query_records::{
         Clause, MAX_CLAUSES, MAX_WITHIN_IDS, QueryRecords, RecordClass, SpeciesScope, TOOL, invalid,
@@ -17,6 +20,8 @@ use serde_json::{Value, json};
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueryRecordsParams {
+    /// Browse original website QueryBuilder templates by target and keyword, or retrieve one by ID. Use by itself with optional paging on lists.
+    pub templates: Option<TemplateRequest>,
     /// The single input and output record class.
     pub data_class: Option<RecordClass>,
     /// One to eight field predicates. Specify join on every clause after the first. Omit to return only selected records when within_ids is provided.
@@ -41,7 +46,7 @@ pub struct QueryRecordsParams {
 impl FlyBaseServer {
     #[tool(
         name = "query_records",
-        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones and libraries by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values."
+        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones and libraries by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates."
     )]
     pub async fn query_records(
         &self,
@@ -52,6 +57,21 @@ impl FlyBaseServer {
     }
 
     async fn query_records_impl(&self, p: QueryRecordsParams) -> ToolResult<CallToolResult> {
+        if let Some(request) = p.templates {
+            if p.data_class.is_some()
+                || p.clauses.is_some()
+                || p.within_ids.is_some()
+                || p.species.is_some()
+                || p.dictionary.is_some()
+                || p.list_options.is_some()
+            {
+                return Err(invalid(
+                    "templates",
+                    "use alone with optional paging on lists",
+                ));
+            }
+            return request.respond(&self.release, p.limit, p.offset);
+        }
         let backend = self
             .query_records
             .as_ref()
