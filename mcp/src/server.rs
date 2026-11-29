@@ -172,6 +172,7 @@ impl FlyBaseServer {
             + Self::tool_router_vocabulary()
             + Self::tool_router_validate()
             + Self::tool_router_batch()
+            + Self::tool_router_go_ribbon()
             + Self::tool_router_hitlist()
             + Self::tool_router_reference_citations()
             + Self::tool_router_hitlist_table()

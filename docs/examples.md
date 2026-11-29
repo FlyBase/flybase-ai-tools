@@ -811,6 +811,22 @@ For an oversized citation, use its ID alone with `ris_offset=0`. Append the retu
 `ris_fragment` strings in order, passing `next_ris_offset` as `ris_offset` and the first
 fragment's `ris_sha256` with each continuation.
 
+### Compare GO ribbon annotations for selected genes
+
+`go_ribbon` returns the FlyBase GO Ribbon Stack data for up to 100 selected
+FlyBase genes with ribbon data. This example compares `dpp` and `N`.
+
+```json
+{"name": "go_ribbon", "arguments": {"ids": ["FBgn0000490", "FBgn0004647"]}}
+```
+
+The ordered `categories` name the molecular function, biological process and
+cellular component bins. Each cell's `nb_annotations` is its annotation count,
+including zero for empty bins. The `terms` and `termnames` arrays keep native
+order and may start with a count summary. Repeat the same selection with
+`offset` set to `next_offset` for the next page. Use `get_report` with
+`sections=["go_full"]` to inspect evidence on individual annotations.
+
 ## Wiki
 
 `search_wiki`, `get_wiki_page`

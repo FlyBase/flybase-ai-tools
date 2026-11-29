@@ -4,6 +4,7 @@ pub mod coordinates;
 pub mod cyto;
 pub mod disease;
 pub mod entities;
+pub mod go_ribbon;
 pub mod groups;
 pub mod hitlist;
 pub mod interactions;
