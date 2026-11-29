@@ -54,7 +54,7 @@ pub struct BatchParams {
     pub ids: Vec<String>,
     /// report_fields (default), website_fields (website Batch Download columns), record_cross_references, or precomputed_files.
     pub mode: Option<Mode>,
-    /// Website report class, e.g. FBrf or FBgn. Required for website_fields data and optional for its list_options.
+    /// Website report class, e.g. FBrf or FBgn. Required for website_fields data and optional for its list_options. The FBtp construct picker accepts FBtp, FBmc and FBms IDs.
     pub record_class: Option<String>,
     /// UTF-8 byte offset for reading one website_fields cell in pieces. Use JSON, one ID and one field. Start at 0 and follow next_value_offset.
     pub value_offset: Option<usize>,

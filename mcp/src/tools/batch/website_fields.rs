@@ -88,6 +88,22 @@ fn limit_error(message: &str) -> ToolError {
         message: message.into(),
     }
 }
+// The website sends molecular constructs and molecular segments to its construct picker.
+fn picker_class(prefix: &str) -> &str {
+    match prefix {
+        "FBmc" | "FBms" => "FBtp",
+        _ => prefix,
+    }
+}
+
+fn accepted_id_prefixes(class: &str) -> Vec<&str> {
+    if class == "FBtp" {
+        vec!["FBtp", "FBmc", "FBms"]
+    } else {
+        vec![class]
+    }
+}
+
 fn contract(class: &str) -> ToolResult<&'static [Field]> {
     CATALOG.get(class).map(Vec::as_slice).ok_or_else(|| {
         invalid(
@@ -102,11 +118,11 @@ pub(super) fn options(release: &str, class: Option<&str>) -> ToolResult<CallTool
         .field("mode", json!("website_fields"))
         .field("catalog_release", json!(RELEASE))
         .field("available", json!(release == RELEASE));
-    let response = match class {
+    let response = match class.map(picker_class) {
         None => {
             let classes: Vec<_> = CATALOG
                 .iter()
-                .map(|(class, fields)| json!({"record_class":class, "field_count":fields.len()}))
+                .map(|(class, fields)| json!({"record_class":class, "field_count":fields.len(), "accepted_id_prefixes":accepted_id_prefixes(class)}))
                 .collect();
             base.field("record_classes", json!(classes))
                 .summary("Website Batch Download classes. Add record_class to list its fields.")
@@ -114,14 +130,16 @@ pub(super) fn options(release: &str, class: Option<&str>) -> ToolResult<CallTool
         Some(class) => base
             .field("record_class", json!(class))
             .field("fields", json!(contract(class)?))
+            .field("accepted_id_prefixes", json!(accepted_id_prefixes(class)))
             .summary("Choose fields by name and submit exact FlyBase IDs of this class."),
     };
     Ok(response.finish())
 }
 
 fn valid_id(id: &str, class: &str) -> bool {
-    id.strip_prefix(class).is_some_and(|n| {
-        (n.len() == 7 || (class == "FBsf" && n.len() == 10))
+    id.split_at_checked(4).is_some_and(|(prefix, n)| {
+        picker_class(prefix) == class
+            && (n.len() == 7 || (class == "FBsf" && n.len() == 10))
             && n.bytes().all(|b| b.is_ascii_digit())
     })
 }
@@ -373,7 +391,7 @@ fn page(
 
 impl FlyBaseServer {
     pub(super) async fn website_fields(&self, p: BatchParams) -> ToolResult<CallToolResult> {
-        let class = p.record_class.as_deref().ok_or_else(|| {
+        let class = p.record_class.as_deref().map(picker_class).ok_or_else(|| {
             invalid(
                 "record_class",
                 "specify the FlyBase class of the submitted IDs",
@@ -476,6 +494,23 @@ mod tests {
         }
         assert!(valid_id("FBsf0000439629", "FBsf"));
         assert!(!valid_id("FBsf0000439629", "FBgn"));
+        for id in ["FBtp0010841", "FBmc0002975", "FBms0000001"] {
+            assert!(valid_id(id, "FBtp"));
+            assert!(!valid_id(id, "FBgn"));
+        }
+        assert!(!valid_id("FBmc0002975000", "FBtp"));
+        assert!(!valid_id("FBgn0000001", "FBtp"));
+        assert!(!valid_id("FBéé", "FBtp"));
+        for class in ["FBtp", "FBmc", "FBms"] {
+            let result = options(RELEASE, Some(class)).unwrap();
+            let payload = result.structured_content.unwrap();
+            assert_eq!(payload["record_class"], "FBtp");
+            assert_eq!(
+                payload["accepted_id_prefixes"],
+                json!(["FBtp", "FBmc", "FBms"])
+            );
+            assert_eq!(payload["fields"].as_array().unwrap().len(), 34);
+        }
     }
 
     #[test]

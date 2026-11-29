@@ -140,7 +140,7 @@ Download report fields (default), internal FlyBase record cross-references (mode
       ]
     },
     "record_class": {
-      "description": "Website report class, e.g. FBrf or FBgn. Required for website_fields data and optional for its list_options.",
+      "description": "Website report class, e.g. FBrf or FBgn. Required for website_fields data and optional for its list_options. The FBtp construct picker accepts FBtp, FBmc and FBms IDs.",
       "type": [
         "string",
         "null"
