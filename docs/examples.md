@@ -1028,6 +1028,28 @@ handoff. Specify a species to filter the selection. Queries without
 The result is `FBgn0000055` (Adh). Pass the returned IDs to `batch_download`
 to export the matching records.
 
+### Build a network from selected genes or alleles
+
+Use `interaction_network` to retrieve the FlyBase Interaction Browser edges
+for selected records. This example combines enhancement and suppression
+for two genes.
+
+```json
+{"name": "interaction_network", "arguments": {"ids": ["FBgn0004647", "FBgn0003944"], "mode": "enhancement_suppression"}}
+```
+
+Edges with effect `enh` or `sup` point from the modifying record to the
+record affected. An edge with `ppi` is undirected. The `nodes` list gives
+network roles for the endpoints on each page. To read the complete graph,
+pass `next_offset` as `offset` and the first page's `release` as
+`expected_release`, keeping the selection, mode and depth the same.
+Multiple selected IDs use depth zero. For a single ID, omit `depth` to use
+FlyBase's automatic setting. Explicit `depth: 1` and `depth: 2` both scan
+additional neighbors, as in the website. Use `depth: 0` to skip that scan.
+The `features` counts come from phenotype terms
+in that record's initial interaction statements. Use `get_interactions` for
+the observations and publications that underlie individual records.
+
 ## Wiki
 
 `search_wiki`, `get_wiki_page`

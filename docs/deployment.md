@@ -22,6 +22,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_QUICKSEARCH_SUGGESTIONS_PATH` | `/data/quicksearch-suggestions.sqlite` | Optional. Read-only QuickSearch suggestion dictionaries matching `FLYBASE_RELEASE`. See [QuickSearch suggestions](#quicksearch-suggestions). |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
 | `FLYBASE_MCP_REFERENCE_RIS_PATH` | `/data/reference-ris.sqlite` | Optional. Release-matched citations for `export_reference_citations`. See [Citation Manager RIS](#citation-manager-ris). |
+| `FLYBASE_MCP_INTERACTION_NETWORK_PATH` | `/data/interaction-network.sqlite` | Optional. Release-matched Interaction Browser edges for `interaction_network`. See [Interaction Browser networks](#interaction-browser-networks). |
 | `FLYBASE_MCP_PRECOMPUTED_PATH` | `/data/precomputed.sqlite` | Optional. Read-only, release-matched index for Batch Download files. See [Precomputed files](#precomputed-files). |
 | `FLYBASE_MCP_RNASEQ_REGION_DIR` | `/data/rnaseq-region` | Optional directory containing the release's regional RNA-seq index and two signal catalogs. See [Regional RNA-seq data](#regional-rna-seq-data). |
 | `FLYBASE_MCP_BULK_SEQUENCE_PATH` | `/data/bulk-sequence.sqlite` | Optional release index for bulk FASTA requests. See [Bulk FASTA data](#bulk-fasta-data). |
@@ -110,6 +111,20 @@ the two citation source tables and writes a sealed SQLite file.
 Stage the completed file by its printed size and SHA-256, then bind-mount it
 read-only at `FLYBASE_MCP_REFERENCE_RIS_PATH`. The server checks the release,
 schema and record count at startup.
+
+## Interaction Browser networks
+
+Run `python3 scripts/build_interaction_network.py --help` with Python 3.11 or
+newer and Perl's `DB_File` module. Supply the matching website release's
+`interactions.cat`, `interactions_genes_filter.bdbhash`, general cross-reference
+catalog and `maps.sqlite`. Use the verified SHA-256 for each source and the
+release's expected statement and allowlist counts.
+
+Stage the output using its printed size and SHA-256. Mount it read-only at
+`FLYBASE_MCP_INTERACTION_NETWORK_PATH`. The server checks its schema, release,
+source metadata and table counts at startup. Restart with a matching index on
+each FlyBase release. When the path is unset, `interaction_network` reports
+`backend_unavailable` for graph requests and `available: false` in its options.
 
 ## Precomputed files
 

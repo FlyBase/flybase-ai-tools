@@ -28,6 +28,7 @@ pub struct Limits {
     blast_poll: Arc<Semaphore>,
     wiki: Arc<Semaphore>,
     website: Arc<Semaphore>,
+    interaction_network: Arc<Semaphore>,
 }
 
 impl Limits {
@@ -39,6 +40,8 @@ impl Limits {
             blast_poll: Arc::new(Semaphore::new(BLAST_POLL_PERMITS)),
             wiki: Arc::new(Semaphore::new(WIKI_PERMITS)),
             website: Arc::new(Semaphore::new(WEBSITE_PERMITS)),
+            // Match the single read-only SQLite network connection.
+            interaction_network: Arc::new(Semaphore::new(1)),
         }
     }
     pub async fn light(&self, tool: &'static str) -> ToolResult<OwnedSemaphorePermit> {
@@ -58,6 +61,12 @@ impl Limits {
     }
     pub async fn website(&self, tool: &'static str) -> ToolResult<OwnedSemaphorePermit> {
         acquire(&self.website, tool).await
+    }
+    pub async fn interaction_network(
+        &self,
+        tool: &'static str,
+    ) -> ToolResult<OwnedSemaphorePermit> {
+        acquire(&self.interaction_network, tool).await
     }
     /// (light, heavy, blast, blast_poll, wiki) permits currently free.
     pub fn available(&self) -> (usize, usize, usize, usize, usize) {

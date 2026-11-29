@@ -8,6 +8,7 @@ pub mod go_ribbon;
 pub mod groups;
 pub mod hitlist;
 pub mod homologs;
+pub mod interaction_network;
 pub mod interactions;
 pub mod map;
 pub mod orthologs;
