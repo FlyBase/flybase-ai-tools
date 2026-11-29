@@ -1,0 +1,50 @@
+Gene	gene
+mRNA (transcript)	mRNA
+exon	exon
+5′ UTR	five_prime_UTR
+3′ UTR	three_prime_UTR
+tRNA	tRNA
+miRNA	miRNA pre_miRNA
+snRNA	snRNA
+snoRNA	snoRNA
+CDS (polypeptide)	polypeptide
+Natural TE	transposable_element
+cDNA	cDNA_cDNA cDNA_mRNA
+ESTs	sim4_na_dbEST.same.dmel sim4_na_dbEST.diff.dmel EST_EST
+RNA Editing Sites	modified_RNA_base_feature
+RNA-seq Exon Junctions	exon_junction
+Peptide Atlas peptides	blastp_Dmel_proteomic
+Affymetrix v1	dmel_r3_to_dmel_r4_migration_dmel_r3_affy_oligos
+Affymetrix v2	oligonucleotide:Affymetrix_GeneChip_v2
+Transcriptional Regulatory Regions (REDfly)	regulatory_region
+Insulators (modENCODE, class I)	insulator:Insulator_Class_I.mE01
+Insulators (modENCODE, class II)	insulator:Insulator_Class_II.mE01
+TFBS (EMSA, footprinting)	protein_binding_site
+Putative PREs (modENCODE)	silencer
+ChIP (whole embryo) - TF HOT spot analysis	TF_binding_site:mE1_TFBS_HSA
+ChIP (whole embryo) - zinc finger TFs	TF_binding_site:mE1_TFBS_zfh1 TF_binding_site:mE1_TFBS_disco TF_binding_site:mE1_TFBS_ftz TF_binding_site:mE1_TFBS_GATAe TF_binding_site:BDTNP1_TFBS_hb TF_binding_site:mE1_TFBS_hkb TF_binding_site:BDTNP1_TFBS_kni TF_binding_site:mE1_TFBS_Kr TF_binding_site:mE1_TFBS_sbb TF_binding_site:mE1_TFBS_sens TF_binding_site:BDTNP1_TFBS_shn TF_binding_site:BDTNP1_TFBS_sna TF_binding_site:BDTNP1_TFBS_tll TF_binding_site:mE1_TFBS_ftz_f1
+ChIP (whole embryo) - homeodomain TFs	TF_binding_site:BDTNP1_TFBS_bcd TF_binding_site:mE1_TFBS_cad TF_binding_site:mE1_TFBS_Dll TF_binding_site:mE1_TFBS_en TF_binding_site:mE1_TFBS_eve TF_binding_site:BDTNP1_TFBS_ftz TF_binding_site:mE1_TFBS_inv TF_binding_site:BDTNP1_TFBS_prd TF_binding_site:mE1_TFBS_Ubx TF_binding_site:BDTNP1_TFBS_z
+ChIP (whole embryo) - helix-loop-helix TFs	TF_binding_site:BDTNP1_TFBS_da TF_binding_site:mE1_TFBS_h TF_binding_site:mE1_TFBS_kn TF_binding_site:BDTNP1_TFBS_twi
+ChIP (whole embryo) - BTB/POZ TFs	TF_binding_site:mE1_TFBS_bab1 TF_binding_site:mE1_TFBS_chinmo TF_binding_site:mE1_TFBS_Trl TF_binding_site:mE1_TFBS_ttk
+ChIP (mesoderm) - various TFs	TF_binding_site:ChIP_chip_bap_E6_8h_organism TF_binding_site:ChIP_chip_bin_E10_12h_organism TF_binding_site:ChIP_chip_bin_E6_8h_organism TF_binding_site:ChIP_chip_bin_E8_10h_organism TF_binding_site:ChIP_chip_Doc2_E4_6h_organism TF_binding_site:ChIP_chip_Doc2_E6_8h_organism TF_binding_site:ChIP_chip_lmd_E6_8h_organism TF_binding_site:ChIP_chip_pMad_E4_6h_organism TF_binding_site:ChIP_chip_pMad_E6_8h_organism TF_binding_site:ChIP_chip_Mef2_E10_12h_organism TF_binding_site:ChIP_chip_Mef2_E2_4h_organism TF_binding_site:ChIP_chip_Mef2_E4_6h_organism TF_binding_site:ChIP_chip_Mef2_E6_8h_organism TF_binding_site:ChIP_chip_Mef2_E8_10h_organism TF_binding_site:ChIP_chip_pan_E4_6h_organism TF_binding_site:ChIP_chip_pan_E6_8h_organism TF_binding_site:ChIP_chip_pnr_E4_6h_organism TF_binding_site:ChIP_chip_pnr_E6_8h_organism TF_binding_site:ChIP_chip_slp1_E4_6h_organism TF_binding_site:ChIP_chip_slp1_E6_8h_organism TF_binding_site:ChIP_chip_sna_E2_4h_organism TF_binding_site:ChIP_chip_tin_E2_4h_organism TF_binding_site:ChIP_chip_tin_E4_6h_organism TF_binding_site:ChIP_chip_tin_E6_8h_organism TF_binding_site:ChIP_chip_ttk_E6_8h_organism TF_binding_site:ChIP_chip_twi_E2_4h_organism TF_binding_site:ChIP_chip_twi_E4_6h_organism TF_binding_site:ChIP_chip_twi_E6_8h_organism
+ChIP (whole embryo) - other TFs	TF_binding_site:mE1_TFBS_cnc TF_binding_site:mE1_TFBS_D TF_binding_site:BDTNP1_TFBS_dl TF_binding_site:BDTNP1_TFBS_gt TF_binding_site:mE1_TFBS_jumu TF_binding_site:BDTNP1_TFBS_Mad TF_binding_site:BDTNP1_TFBS_Med TF_binding_site:mE1_TFBS_run TF_binding_site:BDTNP1_TFBS_slp1 TF_binding_site:mE1_TFBS_Stat92E
+Origins of replication (modENCODE)	origin_of_replication
+ChIP (mesoderm) - His3 modifications	region:ChIP_seq_H3K4me1_E6_8h_mesoderm region:ChIP_seq_H3K27Ac_E6_8h_mesoderm region:ChIP_seq_H3K4me3_E6_8h_mesoderm region:ChIP_seq_RpII33_E6_8h_mesoderm region:ChIP_seq_H3K79me3_E6_8h_mesoderm region:ChIP_seq_H3K36me3_E6_8h_mesoderm region:ChIP_seq_H3K27me3_E6_8h_mesoderm
+Putative Brain Enhancers (Janelia GAL4 lines)	region:GMR_Brain_exp_1
+Putative Enhancers (Vienna Tile GAL4 lines)	region:VDRC_VT
+Transgene insertion sites	transposable_element_insertion_site
+Point Mutation	point_mutation
+Sequence Variant	sequence_variant
+Uncharacterized Change in Sequence	uncharacterized_change_in_nucleotide_sequence
+Aberration Junction	breakpoint
+Complex Substitution	complex_substitution
+Indels	deletion insertion_site
+Rescue Fragment	rescue_fragment
+DGRC-1 amplicons	pcr_product:DGRC_1
+DGRC-2 oligos	oligonucleotide:DGRC_2
+DRSC RNAi amplicons	Blastn_drsc_blast.txt Dmel_r3_r4_r5_drsc_mapped.txt
+VDRC RNAi amplicons	RNAi_reagent:VDRC_GD RNAi_reagent:VDRC_KK
+TRiP RNAi amplicons	RNAi_reagent:TRiP_1 RNAi_reagent:TRiP_2 RNAi_reagent:TRiP_3 RNAi_reagent:TRiP_4 RNAi_reagent:TRiP_5
+BKNA RNAi amplicons	RNAi_reagent:BKN_dsRNA
+HFA RNAi amplicons	RNAi_reagent:HFA_dsRNA
+NIG-Fly RNAi amplicons	RNAi_reagent:NIG_RNAi_Fly_1

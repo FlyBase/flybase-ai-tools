@@ -1093,6 +1093,32 @@ handoff. Specify a species to filter the selection. Queries without
 The result is `FBgn0000055` (Adh). Pass the returned IDs to `batch_download`
 to export the matching records.
 
+### Save combined FeatureMapper GFF from selected landmarks
+
+Use `map_features` with `source="feature_mapper"` to export FlyBase's
+FeatureMapper GFF for up to eight selected D. melanogaster landmark IDs.
+This example selects genes and transcripts contained in the landmarks.
+
+```json
+{
+  "name": "map_features",
+  "arguments": {
+    "source": "feature_mapper",
+    "ids": ["FBgn0004647", "FBgn0003944"],
+    "feature_mapper_types": ["Gene", "mRNA (transcript)"],
+    "include_overlaps": false
+  }
+}
+```
+
+Save the returned `gff` text as `feature-mapper.gff`. Each landmark has its
+own status, row count and zero-based starting row in the combined file.
+`no_matching_features` means the landmark mapped and the chosen features
+were absent. `landmark_unmapped` means FeatureMapper had no location for
+that ID. With `include_overlaps` omitted, features that cross the landmark
+boundaries are included. Find the exact type names with
+`source="feature_mapper", list_options=true`.
+
 ### Build a network from selected genes or alleles
 
 Use `interaction_network` to retrieve the FlyBase Interaction Browser edges
