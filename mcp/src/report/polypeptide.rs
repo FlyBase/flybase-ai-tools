@@ -1,5 +1,5 @@
 use super::{
-    ReportType, SectionCtx, external_links_section, feature_identity, paged, props,
+    ReportType, SectionCtx, external_links_section, feature_identity, offset_page, props,
     references_section, rows_to_json, synonyms_section,
 };
 use crate::error::{ToolError, ToolResult};
@@ -20,6 +20,10 @@ impl ReportType for Polypeptide {
     }
     fn optional_sections(&self) -> &'static [&'static str] {
         OPTIONAL
+    }
+
+    fn offset_sections(&self) -> &'static [&'static str] {
+        &["references", "domains"]
     }
 
     async fn section(&self, ctx: &SectionCtx, name: &str) -> ToolResult<Value> {
@@ -57,14 +61,15 @@ impl ReportType for Polypeptide {
             "length" => feature_identity(ctx).await?["length"].clone(),
             "domains" => {
                 let r = ctx
-                    .query("report/polypeptide/domains", &[id, &ctx.fetch])
+                    .query("report/polypeptide/domains", &[id, &ctx.fetch, &ctx.offset])
                     .await?;
-                paged(
+                offset_page(
                     rows_to_json(
                         &r,
                         |r| json!({"name": r.get::<_, Option<String>>("name"), "start": r.get::<_, Option<i32>>("fmin").map(|x| x + 1), "end": r.get::<_, Option<i32>>("fmax"), "accessions": r.get::<_, Option<String>>("accessions")}),
                     ),
                     ctx.limit,
+                    ctx.offset,
                 )
             }
             "external_links" => external_links_section(ctx).await?,

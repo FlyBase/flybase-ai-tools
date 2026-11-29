@@ -111,6 +111,50 @@ async fn polypeptide_default_sections() {
 }
 
 #[tokio::test]
+async fn polypeptide_domain_pages_follow_the_report_order() {
+    let c = client().await;
+    let id = "FBpp0070483";
+    let whole = call(
+        &c,
+        "get_report",
+        json!({"id":id,"sections":["domains"],"limit_per_section":5}),
+    )
+    .await;
+    let first = call(
+        &c,
+        "get_report",
+        json!({"id":id,"sections":["domains"],"limit_per_section":2}),
+    )
+    .await;
+    let cursor = &first["sections"]["domains"]["next_offset"];
+    assert_eq!(cursor, 2);
+    let second = call(
+        &c,
+        "get_report",
+        json!({"id":id,"sections":["domains"],"limit_per_section":3,"offset":cursor}),
+    )
+    .await;
+    assert_eq!(
+        second["sections"]["domains"]["next_offset"],
+        whole["sections"]["domains"]["next_offset"]
+    );
+    let items = whole["sections"]["domains"]["items"].as_array().unwrap();
+    assert_eq!(first["sections"]["domains"]["items"], json!(items[..2]));
+    assert_eq!(second["sections"]["domains"]["items"], json!(items[2..5]));
+    let last = call(
+        &c,
+        "get_report",
+        json!({"id":id,"sections":["domains"],"offset":9999}),
+    )
+    .await;
+    assert_eq!(last["sections"]["domains"]["items"], json!([]));
+    assert_eq!(
+        last["sections"]["domains"]["next_offset"],
+        serde_json::Value::Null
+    );
+}
+
+#[tokio::test]
 async fn polypeptide_external_links() {
     let c = client().await;
     let s = call(
