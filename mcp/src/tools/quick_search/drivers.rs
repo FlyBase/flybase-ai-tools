@@ -59,9 +59,13 @@ fn term<'a>(arg: &'static str, raw: &'a str) -> ToolResult<&'a str> {
 fn pattern_term<'a>(field: &str, value: &'a str) -> ToolResult<&'a str> {
     let value = term("criteria", value)?;
     // The driver form accepts different ontology identifiers from curated-expression search.
-    if let Some((ns, id)) = value.split_once(':') {
-        if !ns.bytes().all(|c| c.is_ascii_alphabetic())
-            || !matches!((ns, id.len()), ("FBbt" | "FBdv", 8) | ("FBcv", 7))
+    if let Some((ns, id)) = value.split_once(':')
+        && (matches!(ns, "FBbt" | "FBdv" | "FBcv" | "GO" | "DO" | "DOID")
+            || ns.bytes().all(|c| c.is_ascii_alphabetic())
+                && !id.is_empty()
+                && id.bytes().all(|c| c.is_ascii_digit()))
+    {
+        if !matches!((ns, id.len()), ("FBbt" | "FBdv", 8) | ("FBcv", 7))
             || !id.bytes().all(|c| c.is_ascii_digit())
         {
             return Err(invalid(
@@ -285,6 +289,12 @@ mod tests {
         ] {
             assert!(request(&serde_json::from_value(input).unwrap()).is_err());
         }
+        assert_eq!(
+            pattern_term("anatomy", "example: anatomical region").unwrap(),
+            "example: anatomical region"
+        );
+        assert!(pattern_term("stage", "FBdv: not an identifier").is_err());
+        assert!(pattern_term("anatomy", "SO:0000001").is_err());
         let p = serde_json::from_value(json!({"mode":"expression_driver", "criteria":{"anatomy":"wing disc","anatomy_qualifier":"dorsal"}})).unwrap();
         assert_eq!(
             request(&p).unwrap().as_str(),

@@ -367,6 +367,7 @@ fn parse_table(
     let mut target = None;
     let mut headers = 0;
     let mut explicit_empty = false;
+    let mut section_has_pair = false;
     let mut rows = 0;
     while let Some(token) = tokens.next() {
         match token {
@@ -379,7 +380,7 @@ fn parse_table(
                 let class = attr(&tag, b"class").unwrap_or_default();
                 match (class, cells.as_slice()) {
                     ("context_tr", [context])
-                        if (current.is_none() || headers == 2) && !explicit_empty =>
+                        if (current.is_none() || section_has_pair) && !explicit_empty =>
                     {
                         if context.header {
                             return Err(unavailable());
@@ -392,6 +393,7 @@ fn parse_table(
                             }
                         }
                         target = None;
+                        section_has_pair = false;
                         headers = 0;
                     }
                     ("headings_tr", cells) if current.is_some() && headers < 2 => {
@@ -413,7 +415,11 @@ fn parse_table(
                         {
                             return Err(unavailable());
                         }
+                        if target.is_some() && !section_has_pair {
+                            return Err(unavailable());
+                        }
                         target = Some(species);
+                        section_has_pair = false;
                     }
                     ("", cells) if cells.len() == 8 && cells.iter().all(|c| !c.header) => {
                         let gene = current.as_ref().ok_or_else(unavailable)?;
@@ -431,12 +437,13 @@ fn parse_table(
                         }
                         result.weight += weight as u32;
                         result.matches.push(packed.into_boxed_str());
+                        section_has_pair = true;
                     }
                     _ => return Err(unavailable()),
                 }
             }
             Token::EndTag(tag) if tag.name.as_slice() == b"table" => {
-                if rows == 0 || (current.is_some() && headers != 2) {
+                if !explicit_empty && !section_has_pair {
                     return Err(unavailable());
                 }
                 return Ok(result);
@@ -554,6 +561,13 @@ mod tests {
         let good = document(&format!("{CONTEXT}{HEADINGS}{HUMAN}{PAIR}"));
         for malformed in [
             document(""),
+            document(&format!("{CONTEXT}{HEADINGS}")),
+            document(&format!("{CONTEXT}{HEADINGS}{HUMAN}")),
+            document(&format!("{CONTEXT}{HEADINGS}{HUMAN}{PAIR}{HUMAN}")),
+            document(&format!("{CONTEXT}{HEADINGS}{HUMAN}{HUMAN}{PAIR}")),
+            document(&format!(
+                "{CONTEXT}{HEADINGS}{HUMAN}{CONTEXT}{HEADINGS}{HUMAN}{PAIR}"
+            )),
             good.replace(FOOTER_END, ""),
             good.replace("</table>", ""),
             good.replace("FB2026_03", "FB2026_02"),
