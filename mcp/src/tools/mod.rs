@@ -11,6 +11,7 @@ pub mod map;
 pub mod orthologs;
 pub mod query_records;
 pub mod quick_search;
+pub mod quicksearch_suggestions;
 pub mod report;
 pub mod resolve;
 pub mod rnaseq;

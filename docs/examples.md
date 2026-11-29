@@ -41,7 +41,7 @@ This query returns 324 allele IDs in FB2026_03. Each group of refinements narrow
 
 ## Identify genes, alleles, and other entities
 
-`resolve`, `search`, `quick_search`, `validate_ids`, `list_species`
+`resolve`, `search`, `quick_search`, `quick_search_suggestions`, `validate_ids`, `list_species`
 
 ### "What is the FlyBase ID for wingless?"
 
@@ -145,6 +145,17 @@ with `get_term` or use `entities_for_term` to list its FlyBase annotations.
 
 Returns five D. melanogaster genes beginning with `FBgn0001085` and `FBgn0003444`. Protein
 domain search accepts InterPro accessions and signature text as well as UniProt family names.
+
+### "What gene symbols does FlyBase QuickSearch suggest for smo?"
+
+```json
+{"name":"quick_search_suggestions","arguments":{"scope":"gene_symbol","query":"smo"}}
+```
+
+Returns up to 22 suggestions in website order, starting with `smo`, `smog` and `smoq`.
+Choose the scope that matches the search field. The release dictionaries also suggest protein
+domain signatures, GO terms by aspect, reference authors, journals and publication types.
+Send a chosen value to `quick_search` to retrieve matching records.
 
 ### "Are these IDs still current: FBgn0000490, FBgn0004644, FBgn0000001, FBgn9999999?"
 

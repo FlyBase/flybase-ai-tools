@@ -147,6 +147,8 @@ pub struct FlyBaseServer {
     pub wiki: Option<Arc<Wiki>>,
     pub(crate) bulk_sequence: Option<Arc<crate::backends::bulk_sequence::BulkSequence>>,
     pub(crate) precomputed_files: Option<Arc<PrecomputedFiles>>,
+    pub(crate) quicksearch_suggestions:
+        Option<Arc<crate::backends::quicksearch_suggestions::QuickSearchSuggestions>>,
     pub(crate) expression: crate::report::gene::ExpressionSources,
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
     pub(crate) query_records: Option<Arc<crate::backends::query_records::QueryRecords>>,
@@ -164,6 +166,7 @@ impl FlyBaseServer {
             + Self::tool_router_search()
             + Self::tool_router_quick_search()
             + Self::tool_router_query_records()
+            + Self::tool_router_quicksearch_suggestions()
             + Self::tool_router_sequence()
             + Self::tool_router_report()
             + Self::tool_router_vocabulary()
@@ -204,6 +207,7 @@ impl FlyBaseServer {
             wiki,
             bulk_sequence: None,
             precomputed_files: None,
+            quicksearch_suggestions: None,
             record_xrefs: None,
             query_records: None,
             reference_ris: None,
@@ -225,6 +229,17 @@ impl ServerHandler for FlyBaseServer {
 }
 
 pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
+    let quicksearch_suggestions = cfg
+        .quicksearch_suggestions_path
+        .as_deref()
+        .map(|path| {
+            crate::backends::quicksearch_suggestions::QuickSearchSuggestions::load(
+                path,
+                &cfg.release,
+            )
+        })
+        .transpose()?
+        .map(Arc::new);
     let release_terms = cfg
         .release_terms_path
         .as_deref()
@@ -354,6 +369,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.expression = expression.clone();
         server.bulk_sequence = bulk_sequence.clone();
         server.precomputed_files = precomputed_files.clone();
+        server.quicksearch_suggestions = quicksearch_suggestions.clone();
         server.record_xrefs = record_xrefs.clone();
         server.query_records = query_records.clone();
         server.reference_ris = reference_ris.clone();

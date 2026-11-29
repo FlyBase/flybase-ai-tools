@@ -32,6 +32,8 @@ pub struct Config {
     pub quantitative_expression_path: Option<PathBuf>,
     /// Read-only release index for expression ribbons and developmental proteome.
     pub expression_widgets_path: Option<PathBuf>,
+    /// Release-matched dictionaries for QuickSearch field suggestions.
+    pub quicksearch_suggestions_path: Option<PathBuf>,
     /// Release-matched cell-type and microRNA expression atlas.
     pub expression_bargraphs_path: Option<PathBuf>,
     pub pool_size: usize,
@@ -95,6 +97,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             expression_widgets_path: get("FLYBASE_MCP_EXPRESSION_WIDGETS_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            quicksearch_suggestions_path: get("FLYBASE_MCP_QUICKSEARCH_SUGGESTIONS_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             pool_size: get("CHADO_POOL_SIZE")
@@ -177,6 +182,10 @@ impl std::fmt::Debug for Config {
             )
             .field("expression_bargraphs_path", &self.expression_bargraphs_path)
             .field("expression_widgets_path", &self.expression_widgets_path)
+            .field(
+                "quicksearch_suggestions_path",
+                &self.quicksearch_suggestions_path,
+            )
             .field("pool_size", &self.pool_size)
             .field("blast_base_url", &self.blast_base_url)
             .field("blast_token", &self.blast_token.as_ref().map(|_| "***"))
