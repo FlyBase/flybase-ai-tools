@@ -16,6 +16,7 @@ pub(crate) struct ExpressionSources {
     pub(crate) curated: Option<CuratedExpression>,
     pub(crate) quantitative: Option<QuantitativeExpression>,
     pub(crate) widgets: Option<ExpressionWidgets>,
+    pub(crate) bargraphs: Option<crate::backends::bargraphs::Bargraphs>,
 }
 
 pub struct Gene;
@@ -37,6 +38,13 @@ pub const OPTIONAL: &[&str] = &[
     "references",
     "external_links",
     "expression",
+    "flyatlas_classic",
+    "knoblich_neural_cells",
+    "flycellatlas",
+    "mirna_flyatlas2",
+    "mirna_lai_development",
+    "mirna_lai_tissues",
+    "mirna_lai_cell_lines",
     "flyatlas2",
     "modencode_development",
     "modencode_tissues",
@@ -65,6 +73,13 @@ impl ReportType for Gene {
             "references",
             "alleles",
             "expression",
+            "flyatlas_classic",
+            "knoblich_neural_cells",
+            "flycellatlas",
+            "mirna_flyatlas2",
+            "mirna_lai_development",
+            "mirna_lai_tissues",
+            "mirna_lai_cell_lines",
             "flyatlas2",
             "modencode_development",
             "modencode_tissues",
@@ -103,7 +118,9 @@ impl ReportType for Gene {
                 })?;
                 data.page(id.clone(), ctx.limit, ctx.offset).await?
             }
-            "flyatlas2"
+            "flyatlas_classic"
+            | "knoblich_neural_cells"
+            | "flyatlas2"
             | "modencode_development"
             | "modencode_tissues"
             | "modencode_cell_lines"
@@ -117,6 +134,16 @@ impl ReportType for Gene {
                     }
                 })?;
                 data.page(id.clone(), name, ctx.limit, ctx.offset).await?
+            }
+            "flycellatlas"
+            | "mirna_flyatlas2"
+            | "mirna_lai_development"
+            | "mirna_lai_tissues"
+            | "mirna_lai_cell_lines" => {
+                let source = ctx.expression.bargraphs.as_ref().ok_or_else(|| ToolError::BackendUnavailable {
+                    tool: t, message: "cell-type and microRNA expression data are unavailable for this release".into()
+                })?;
+                source.page(id.clone(), name, ctx.limit, ctx.offset).await?
             }
             "developmental_proteome"
             | "expression_ribbon_anatomy"

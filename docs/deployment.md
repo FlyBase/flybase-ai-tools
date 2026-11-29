@@ -23,7 +23,8 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_RNASEQ_REGION_DIR` | `/data/rnaseq-region` | Optional directory containing the release's regional RNA-seq index and two signal catalogs. See [Regional RNA-seq data](#regional-rna-seq-data). |
 | `FLYBASE_MCP_BULK_SEQUENCE_PATH` | `/data/bulk-sequence.sqlite` | Optional release index for bulk FASTA requests. See [Bulk FASTA data](#bulk-fasta-data). |
 | `FLYBASE_MCP_CURATED_EXPRESSION_PATH` | `/data/curated-expression.sqlite` | Optional release index for the gene report’s `expression` section. See [Curated gene expression](#curated-gene-expression). |
-| `FLYBASE_MCP_QUANTITATIVE_EXPRESSION_PATH` | `/data/quantitative-expression.sqlite` | Optional website expression index for the five per-gene RNA-seq profiles. |
+| `FLYBASE_MCP_QUANTITATIVE_EXPRESSION_PATH` | `/data/quantitative-expression.sqlite` | Release index for classic FlyAtlas microarray, Knoblich and the five FlyAtlas2/modENCODE RNA-seq profiles. |
+| `FLYBASE_MCP_EXPRESSION_BARGRAPHS_PATH` | `/data/expression-bargraphs.sqlite` | Optional release projection for the quantitative Fly Cell Atlas and four microRNA profiles. |
 | `FLYBASE_MCP_EXPRESSION_WIDGETS_PATH` | `/data/expression-widgets.sqlite` | Optional website widget index for expression summary ribbons and developmental proteome. |
 | `CHADO_URL` | `postgres://flybase_mcp:<secret>@chado-mcp:5432/flybase` | Runtime role for `serve`; the owner role for `migrate`. |
 | `CHADO_POOL_SIZE` | `32` | Optional, default 32. Keep it below the role's connection limit. |
@@ -386,3 +387,10 @@ metadata even though the state directory remains mounted. Keep the same state,
 configuration, credentials, limits, and read-only database mounts. Validate MCP
 initialization/tool discovery, a real read-only tool call, wiki access, and an
 end-to-end BLAST search after deployment. Do not restart the main website.
+
+
+### Cell-type and microRNA expression data
+
+Run `python3 scripts/build_expression_bargraphs.py --help` for the release index builder. It reads the matching release’s `ExprBargraphData.bdbhash` through Perl DB_File. Supply a release-verified JSON manifest with `release`, `source_sha256` and `metadata_sha256`, plus the JSON plot definitions keyed by the five expression library paths. Each definition contains the website’s bins, metadata and sample pairings for that library. Mount the resulting standalone SQLite file read-only and set `FLYBASE_MCP_EXPRESSION_BARGRAPHS_PATH`. The server checks its schema, release and completion marker at startup.
+
+Select `flycellatlas` on a gene report for mean expression and the percentage of cells expressing the gene in each cell type. The microRNA sections are `mirna_flyatlas2` (TPM) and `mirna_lai_development`, `mirna_lai_tissues`, and `mirna_lai_cell_lines` (RPMM). A measured zero is included. An absent profile yields an empty list when its release index is configured. Classic FlyAtlas microarray signal and the Knoblich neural-cell RPKM profile use the quantitative expression index.

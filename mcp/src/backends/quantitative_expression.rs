@@ -23,7 +23,21 @@ struct Study {
     stored_library: &'static str,
 }
 
-const STUDIES: [Study; 5] = [
+const STUDIES: [Study; 7] = [
+    Study {
+        section: "flyatlas_classic",
+        dataset: "FlyAtlas",
+        unit: "mean Affymetrix probe set signal",
+        website_library: "FlyAtlas",
+        stored_library: "FlyAtlas",
+    },
+    Study {
+        section: "knoblich_neural_cells",
+        dataset: "Knoblich_Neural_Cell_RNA-Seq",
+        unit: "RPKM",
+        website_library: "Knoblich_Neural_Cell_RNA-Seq",
+        stored_library: "Knoblich_Neural_Cell_RNA-Seq",
+    },
     Study {
         section: "flyatlas2",
         dataset: "FlyAtlas2",
@@ -70,7 +84,7 @@ struct ProfileMetadata {
 
 struct Category {
     sample: String,
-    label: String,
+    label: Option<String>,
 }
 
 struct Catalog {
@@ -119,6 +133,13 @@ impl QuantitativeExpression {
         let mut catalogs = HashMap::new();
         for study in &STUDIES {
             let library = study.website_library;
+            // Older release indexes may predate either additional optional profile.
+            if matches!(study.section, "flyatlas_classic" | "knoblich_neural_cells")
+                && !libraries.contains_key(library)
+                && !ordered.contains_key(library)
+            {
+                continue;
+            }
             let raw_info = libraries
                 .remove(library)
                 .with_context(|| format!("missing metadata for {library}"))?;
@@ -134,11 +155,12 @@ impl QuantitativeExpression {
             let mut categories = Vec::with_capacity(codes.len());
             let mut category_slots = HashMap::with_capacity(codes.len());
             for code in codes {
-                let label = labels
-                    .get(&code)
-                    .filter(|label| !label.is_empty())
-                    .with_context(|| format!("missing label for {code}"))?
-                    .clone();
+                // Classic FlyAtlas includes a display slot without a label in the release.
+                let label = labels.get(&code).filter(|label| !label.is_empty()).cloned();
+                ensure!(
+                    label.is_some() || library == "FlyAtlas",
+                    "missing label for {code}"
+                );
                 let sample = code
                     .strip_prefix("RNA-Seq_Profile_FlyAtlas2_")
                     .or_else(|| code.strip_prefix("mE_mRNA_"))
@@ -316,6 +338,8 @@ mod tests {
             let mut libraries = Map::new();
             let mut ordered = Map::new();
             for (library, sample) in [
+                ("FlyAtlas", "Larval_Trachea"),
+                ("Knoblich_Neural_Cell_RNA-Seq", "Knoblich_neuron"),
                 ("modENCODE_mRNA-Seq_development", "mE_mRNA_em0-2hr"),
                 ("modENCODE_mRNA-Seq_tissues", "mE_mRNA_L3_CNS"),
                 ("modENCODE_mRNA-Seq_treatments", "mE_mRNA_A_4d_Cold1"),
@@ -358,6 +382,8 @@ mod tests {
                 ]),
             );
             let labels = json!({
+                "Larval_Trachea":"Larval Trachea",
+                "Knoblich_neuron":"L3 CNS neuron",
                 "mE_mRNA_em0-2hr":"embryo 00-02hr",
                 "mE_mRNA_L3_CNS":"central nervous system, larvae L3",
                 "mE_mRNA_A_4d_Cold1":"extended cold, 4-day adult",
