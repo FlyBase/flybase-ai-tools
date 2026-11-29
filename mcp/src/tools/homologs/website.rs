@@ -4,7 +4,9 @@ use super::{
 };
 use crate::{backends::website, error::ToolResult};
 use html5gum::{DefaultEmitter, StartTag, Token, Tokenizer};
+use regex::Regex;
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 use url::Url;
 
 const FORM: &str = "https://flybase.org/cgi-bin/orthosearch.pl";
@@ -12,6 +14,8 @@ const BACKEND_PATH: &str = "/cgi-bin/orthosearch.pl";
 const OUTER_TABLE: &str = "table table-condensed table-hover table-bordered small";
 const FOOTER_END: &str = "<!-- end footer.tx -->";
 const MAX_BODY: usize = 8 * 1024 * 1024;
+static SPECIES_PREFIX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\w{4}\\").expect("valid native species prefix"));
 
 pub(super) async fn fetch(release: &str, form: &HomologForm) -> ToolResult<HomologResults> {
     metrics::counter!("flybase_mcp_homologs_website_requests_total").increment(1);
@@ -156,7 +160,11 @@ fn download_form(
         .map(Species::from_code)
         .collect::<Option<_>>()?;
     let targets_match = valid_targets(&targets)
-        && (form.output_species.is_empty() || targets == form.output_species);
+        && (form.output_species.is_empty()
+            || (targets.len() == form.output_species.len()
+                && targets
+                    .iter()
+                    .all(|target| form.output_species.contains(target))));
     (values("homolog") == [form.query.as_str()]
         && values("homologinput") == [form.input_species.code()]
         && values("mode") == ["diopt"]
@@ -197,7 +205,8 @@ fn species_of(label: &str) -> Option<Species> {
 fn query_gene(c: &Cell, form: &HomologForm) -> Option<QueryGene> {
     let context = c.text.strip_prefix("Search Term:")?;
     let (shown, description) = context.split_once(" Species: ")?;
-    if !shown.trim().is_empty() && shown.trim() != form.query {
+    let shown = shown.trim();
+    if !shown.is_empty() && shown != form.query && shown != native_context(form) {
         return None;
     }
     let (species, rest) = description.split_once(" Gene: ")?;
@@ -219,23 +228,17 @@ fn query_gene(c: &Cell, form: &HomologForm) -> Option<QueryGene> {
     })
 }
 
-fn empty_context(c: &Cell, form: &HomologForm) -> bool {
+fn native_context(form: &HomologForm) -> String {
     let submitted = if form.input_species == Species::Hsap && form.query.starts_with("MIM") {
         format!("O{}", form.query)
     } else {
         form.query.clone()
     };
-    let name = submitted
-        .split_once('\\')
-        .map_or(submitted.as_str(), |(prefix, value)| {
-            if prefix.chars().count() == 4
-                && prefix.chars().all(|c| c.is_alphanumeric() || c == '_')
-            {
-                value
-            } else {
-                &submitted
-            }
-        });
+    SPECIES_PREFIX.replace(&submitted, "").into_owned()
+}
+
+fn empty_context(c: &Cell, form: &HomologForm) -> bool {
+    let name = native_context(form);
     ["ortholog", "homolog"].into_iter().any(|noun| {
         c.text == format!(
             "Search Term: {name} - Search has no results; either there is no {noun} in the targeted species, or the input was not a valid gene symbol or ID."
@@ -632,5 +635,24 @@ mod tests {
         let rows = format!("{context}{HEADINGS}{HUMAN}{}", PAIR.repeat(1800));
         let error = parse(&document(&rows), "FB2026_03", &form()).err().unwrap();
         assert_eq!(error.code(), "limit_exceeded");
+    }
+
+    #[test]
+    fn verifies_normalized_query_echo_and_preserves_native_target_order() {
+        let mut params = form();
+        params.query = "Dmel\\wg".into();
+        params.output_species.push(Species::Mmus);
+        let response = document(&format!("{CONTEXT}{HEADINGS}{HUMAN}{PAIR}"))
+            .replace("name='homolog' value='wg'", "name='homolog' value='Dmel\\wg'")
+            .replace("Search Term: <span></span>", "Search Term: <span>wg</span>")
+            .replace(
+                "<input type='hidden' name='homologoutput' value='Hsap'>",
+                "<input type='hidden' name='homologoutput' value='Mmus'><input type='hidden' name='homologoutput' value='Hsap'>",
+            );
+        let result = parse(&response, "FB2026_03", &params).unwrap();
+        assert_eq!(result.output_species, [Species::Mmus, Species::Hsap]);
+        assert_eq!(result.matches.len(), 1);
+        let download = tsv_link(&params, &result.output_species).unwrap();
+        assert!(download.contains("homologoutput=Mmus&homologoutput=Hsap"));
     }
 }
