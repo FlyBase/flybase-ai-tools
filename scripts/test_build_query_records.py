@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from contextlib import closing
 import gzip
 import json
 from pathlib import Path
@@ -12,8 +13,59 @@ from build_query_records import (
     numeric_cell, parse_dictionary, records, row_values, rows, scoped_insert, sha256,
 )
 
+from query_go_catalog import build_go_catalog
+
 
 class QueryRecordSourceTests(unittest.TestCase):
+    def test_go_catalog_build_preserves_membership_and_guards_native_species(self):
+        with tempfile.TemporaryDirectory() as root:
+            associations = Path(root) / "cvassobjects.cat"
+            associations.write_bytes(
+                b"GO:0000001\n FBgg0000001 FBgn0000055\n"
+                b"GO:0000002\n FBgn0003996\n\n"
+                b"fbgn-GO_MOLECULAR_FUNCTION:GO:0000001\n FBgn0003996\n"
+            )
+            hierarchy = Path(root) / "go-basic.obo.gz"
+            hierarchy.write_bytes(gzip.compress(
+                b"[Term]\nid: GO:0000002\n"
+                b"relationship: regulates GO:0000001 ! kept\n"
+                b"relationship: positively_regulates GO:0000003 ! ignored\n"
+            ))
+            for mismatch in (None, "extra", "missing", "wrong_digest"):
+                with self.subTest(mismatch=mismatch), closing(sqlite3.connect(":memory:")) as db:
+                    db.execute("attach database ':memory:' as native_species")
+                    db.executescript("""
+                        CREATE TABLE records(id TEXT PRIMARY KEY,data_class TEXT,species TEXT,species_member INT);
+                        INSERT INTO records VALUES ('FBgn0000055','gene','Dmel',1),
+                                                   ('FBgn0003996','gene','Dmel',1);
+                        CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT);
+                        CREATE TABLE native_species.members(species TEXT,id BLOB,value BLOB);
+                        INSERT INTO native_species.members VALUES ('Dmel',cast('FBgn0000055' AS BLOB),x'31');
+                    """)
+                    args = (db, associations, sha256(associations), hierarchy, sha256(hierarchy))
+                    if mismatch != "missing":
+                        db.execute("INSERT INTO native_species.members VALUES ('Dmel',cast('FBgn0003996' AS BLOB),x'31')")
+                    if mismatch == "extra":
+                        db.execute("INSERT INTO native_species.members VALUES ('Dsim',cast('FBgn0000055' AS BLOB),x'31')")
+                        with self.assertRaisesRegex(ValueError, "outside its catalog species scope"):
+                            build_go_catalog(*args)
+                    elif mismatch == "missing":
+                        with self.assertRaisesRegex(ValueError, "catalog membership absent from native species"):
+                            build_go_catalog(*args)
+                    elif mismatch == "wrong_digest":
+                        with self.assertRaisesRegex(ValueError, "GO association source checksum mismatch"):
+                            build_go_catalog(db, associations, "0" * 64, hierarchy, args[-1])
+                    else:
+                        result = build_go_catalog(*args)
+                        self.assertEqual(result["go_gene_pairs"], "2")
+                        self.assertEqual(result["go_tree_edges"], "1")
+                        self.assertEqual(
+                            db.execute("SELECT * FROM go_genes ORDER BY term,record_id").fetchall(),
+                            [("GO:0000001", "FBgn0000055"), ("GO:0000002", "FBgn0003996")],
+                        )
+                        self.assertEqual(db.execute("SELECT * FROM go_children").fetchall(),
+                                         [("GO:0000001", "GO:0000002")])
+
     def test_dump_release_requires_complete_name(self):
         self.assertEqual(RELEASE.match(b"-- Host: host  Database: FB2026_03\n")[1], b"FB2026_03")
         self.assertIsNone(RELEASE.match(b"-- Host: host  Database: FB2026_03_rc1\n"))

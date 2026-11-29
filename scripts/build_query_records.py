@@ -14,6 +14,8 @@ import tempfile
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
+from query_go_catalog import build_go_catalog
+
 CLASSES = {
     b"genes__all__main": ("gene", "fbgn"),
     b"alleles__all__main": ("allele", "fbal"),
@@ -459,6 +461,14 @@ def apply_species_membership(db, root, release, expected_digest):
 
 
 def build(args):
+    go_sources = (
+        args.go_associations, args.go_associations_sha256,
+        args.go_hierarchy, args.go_hierarchy_sha256,
+    )
+    if any(go_sources) and not all(go_sources):
+        raise ValueError("provide both GO sources and their SHA-256 pins together")
+    if not any(go_sources):
+        go_sources = None
     dump_digest = sha256(args.flymart_dump)
     if dump_digest != args.flymart_sha256:
         raise ValueError("FlyMart dump checksum mismatch")
@@ -482,6 +492,7 @@ def build(args):
                     "species_filter_sha256": species_digest,
                     **{f"{kind}_rows": str(count) for kind, count in class_counts.items()},
                 }.items())
+                go = build_go_catalog(db, *go_sources) if go_sources else None
             db.execute("detach database native_species")
             db.execute("analyze")
             if db.execute("pragma integrity_check").fetchone() != ("ok",):
@@ -495,7 +506,7 @@ def build(args):
     return {"release": args.release, "flymart_sha256": dump_digest, "record_counts": class_counts,
             "species_filter_sha256": species_digest, "species_member_counts": species_counts,
             "fields": field_counts, "dictionaries": dictionary_counts, "sqlite_bytes": size,
-            "sqlite_sha256": digest}
+            "sqlite_sha256": digest, **({"go_catalog": go} if go else {})}
 
 
 def main():
@@ -507,6 +518,10 @@ def main():
     parser.add_argument("--query-fields", required=True, type=Path)
     parser.add_argument("--query-species", required=True, type=Path)
     parser.add_argument("--query-species-sha256", required=True)
+    parser.add_argument("--go-associations", type=Path, help="release cvassobjects.cat")
+    parser.add_argument("--go-associations-sha256")
+    parser.add_argument("--go-hierarchy", type=Path, help="release go-basic.obo.gz")
+    parser.add_argument("--go-hierarchy-sha256")
     parser.add_argument("--output", required=True, type=Path)
     print(json.dumps(build(parser.parse_args()), indent=2, sort_keys=True))
 

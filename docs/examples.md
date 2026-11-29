@@ -1006,6 +1006,31 @@ Find aberrations reported to delete or disrupt *Ubx* in complementation tests or
 }
 ```
 
+### Find genes associated with a GO term or its descendants
+
+When `query_records` lists `go_term` for genes, use it with an exact GO accession. This example finds D. melanogaster genes in the native QueryBuilder catalog for Notch signaling, including its descendants. Set `include_descendants` to `false` to select the exact term. The results can be combined with other clauses and passed to `batch_download`. Use `get_report` with `go_full` to inspect evidence on individual genes.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "gene",
+    "species": "Dmel",
+    "clauses": [
+      {
+        "field": "go_term",
+        "predicate": {
+          "operator": "ontology_term",
+          "value": "GO:0007219",
+          "include_descendants": true
+        }
+      }
+    ],
+    "limit": 10
+  }
+}
+```
+
 ### Filter a selected list by class or species
 
 `filter_hitlist` applies FlyBase's HitList class and species facets to up to

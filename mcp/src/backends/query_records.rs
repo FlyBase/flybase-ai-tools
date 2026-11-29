@@ -1,7 +1,9 @@
 use crate::error::{ToolError, ToolResult};
 use anyhow::{Result, ensure};
 use regex::Regex;
-use rusqlite::{Connection, functions::FunctionFlags, params, params_from_iter, types::Value};
+use rusqlite::{
+    Connection, OptionalExtension, functions::FunctionFlags, params, params_from_iter, types::Value,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -150,6 +152,7 @@ enum Mode {
     Word,
     WordList,
     ControlledText,
+    GoTerm,
 }
 
 impl Mode {
@@ -192,6 +195,7 @@ impl Field {
             }
             Mode::Symbol | Mode::SymbolList => "symbol",
             Mode::Linked => "related_record",
+            Mode::GoTerm => "ontology_term",
             Mode::Label if self.key == "location_arm" => "text",
             Mode::Label | Mode::LineLabel | Mode::ControlledText => "controlled_value",
             Mode::Numeric
@@ -228,6 +232,7 @@ impl Field {
             | Mode::IdList
             | Mode::Label => &["equals", "is_null", "is_not_null"],
             Mode::Linked => &["related_id", "is_null", "is_not_null"],
+            Mode::GoTerm => &["ontology_term"],
             Mode::ControlledText => &["phrase", "contains", "is_null", "is_not_null"],
             Mode::LineLabel | Mode::Word | Mode::WordList => {
                 &["equals", "phrase", "contains", "is_null", "is_not_null"]
@@ -336,6 +341,13 @@ pub enum Predicate {
     RelatedId {
         value: String,
     },
+    /// Match a gene in native QueryBuilder's GO term catalog.
+    OntologyTerm {
+        /// A complete Gene Ontology accession, such as GO:0007219.
+        value: String,
+        /// Include the selected term and its descendants (default true). Set false for the exact term only.
+        include_descendants: Option<bool>,
+    },
     IsNull,
     IsNotNull,
 }
@@ -351,6 +363,7 @@ impl Predicate {
             Self::GreaterThan { .. } => "greater_than",
             Self::Between { .. } => "between",
             Self::RelatedId { .. } => "related_id",
+            Self::OntologyTerm { .. } => "ontology_term",
             Self::IsNull => "is_null",
             Self::IsNotNull => "is_not_null",
         }
@@ -413,6 +426,30 @@ impl Predicate {
                 format!(
                     "instr(char(10) || lower({column}) || char(10), char(10) || ? || char(10)) > 0"
                 )
+            }
+            Self::OntologyTerm {
+                value,
+                include_descendants,
+            } => {
+                let term = value.trim();
+                if !term.strip_prefix("GO:").is_some_and(|digits| {
+                    digits.len() == 7 && digits.bytes().all(|byte| byte.is_ascii_digit())
+                }) {
+                    return Err(invalid(
+                        "clauses",
+                        "give a complete GO accession such as GO:0007219",
+                    ));
+                }
+                values.push(term.to_owned().into());
+                if include_descendants.unwrap_or(true) {
+                    "id IN (WITH RECURSIVE terms(term) AS (
+                        VALUES (?) UNION
+                        SELECT child FROM go_children JOIN terms ON parent=terms.term
+                    ) SELECT record_id FROM terms JOIN go_genes USING(term))"
+                        .to_owned()
+                } else {
+                    "id IN (SELECT record_id FROM go_genes WHERE term=?)".to_owned()
+                }
             }
             Self::IsNull => format!("{column} IS NULL"),
             Self::IsNotNull => format!("{column} IS NOT NULL"),
@@ -627,7 +664,7 @@ impl Query {
         let mut expression = String::new();
         for (index, clause) in clauses.iter().enumerate() {
             let field = catalog.field(class, &clause.field, "clauses")?;
-            let condition = if field.base {
+            let condition = if field.base || field.mode == Mode::GoTerm {
                 clause
                     .predicate
                     .condition(class, field, field.key, &mut values)?
@@ -781,7 +818,17 @@ impl QueryRecords {
                 class.key()
             );
         }
-        let fields = load_fields(&db)?;
+        let mut fields = load_fields(&db)?;
+        if has_go_catalog(&db)? {
+            fields.entry(RecordClass::Gene).or_default().push(Field {
+                key: "go_term",
+                label: "Gene Ontology term membership".into(),
+                website_field: "go-id".into(),
+                mode: Mode::GoTerm,
+                base: false,
+                dictionary: false,
+            });
+        }
         let known = db
             .prepare("SELECT data_class, selector FROM known_fields")?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -1021,6 +1068,29 @@ impl QueryRecords {
         )
         .await
     }
+}
+
+fn has_go_catalog(db: &Connection) -> Result<bool> {
+    let metadata = |key: &str| {
+        db.query_row("SELECT value FROM metadata WHERE key=?", [key], |row| {
+            row.get::<_, String>(0)
+        })
+    };
+    let Some(schema) = metadata("go_query_schema").optional()? else {
+        return Ok(false);
+    };
+    ensure!(schema == "1", "incompatible QueryBuilder GO catalog schema");
+    for (key, sql) in [
+        ("go_gene_pairs", "SELECT count(*) FROM go_genes"),
+        ("go_tree_edges", "SELECT count(*) FROM go_children"),
+    ] {
+        let count: i64 = db.query_row(sql, [], |row| row.get(0))?;
+        ensure!(
+            count > 0 && metadata(key)?.parse::<i64>()? == count,
+            "incomplete QueryBuilder GO catalog"
+        );
+    }
+    Ok(true)
 }
 
 fn configure_record_reader(db: &Connection) -> rusqlite::Result<()> {

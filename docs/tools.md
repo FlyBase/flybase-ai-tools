@@ -1844,7 +1844,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `query_records`
 
-Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file.
+Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file.
 
 ```json
 {
@@ -2176,6 +2176,32 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
               "type": "string"
             },
             "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "operator",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Match a gene in native QueryBuilder's GO term catalog.",
+          "properties": {
+            "include_descendants": {
+              "description": "Include the selected term and its descendants (default true). Set false for the exact term only.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "operator": {
+              "const": "ontology_term",
+              "type": "string"
+            },
+            "value": {
+              "description": "A complete Gene Ontology accession, such as GO:0007219.",
               "type": "string"
             }
           },

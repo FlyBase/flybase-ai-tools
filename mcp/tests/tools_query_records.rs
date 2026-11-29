@@ -1083,3 +1083,73 @@ async fn execute_saved_queries_with_paging_and_selected_ids() {
         assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
     }
 }
+
+#[tokio::test]
+async fn native_go_membership_combines_exact_and_subtree_queries() {
+    let path = CatalogPath(
+        std::env::temp_dir().join(format!("query-go-{:032x}.sqlite", rand::random::<u128>(),)),
+    );
+    catalog(&path.0);
+    Connection::open(&path.0)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE go_genes(term TEXT NOT NULL,record_id TEXT NOT NULL,PRIMARY KEY(term,record_id));
+             CREATE TABLE go_children(parent TEXT NOT NULL,child TEXT NOT NULL,PRIMARY KEY(parent,child));
+             INSERT INTO metadata VALUES ('go_query_schema','1'), ('go_gene_pairs','4'), ('go_tree_edges','2');
+             INSERT INTO go_genes VALUES
+                ('GO:0000001','FBgn0004647'), ('GO:0000002','FBgn0004647'),
+                ('GO:0000003','FBgn0000055'), ('GO:0000003','FBgn0130000');
+             INSERT INTO go_children VALUES
+                ('GO:0000001','GO:0000002'), ('GO:0000002','GO:0000003');",
+        )
+        .unwrap();
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let options = call(
+        &client,
+        "query_records",
+        json!({"list_options":true,"data_class":"gene"}),
+    )
+    .await;
+    let field = options["options"][0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|field| field["field"] == "go_term")
+        .unwrap();
+    assert_eq!(field["operators"], json!(["ontology_term"]));
+    let lookup = |include| {
+        json!({"field":"go_term","predicate":{
+            "operator":"ontology_term","value":"GO:0000001","include_descendants":include
+        }})
+    };
+    let direct = call(
+        &client,
+        "query_records",
+        json!({"data_class":"gene","clauses":[lookup(false)]}),
+    )
+    .await;
+    assert_eq!(direct["total"], 1);
+    assert_eq!(direct["ids"], json!(["FBgn0004647"]));
+    let page = call(
+        &client,
+        "query_records",
+        json!({"data_class":"gene","clauses":[lookup(true)],"offset":1,"limit":1}),
+    )
+    .await;
+    assert_eq!(page["total"], 2);
+    assert_eq!(page["ids"], json!(["FBgn0004647"]));
+    assert_eq!(page["next_offset"], Value::Null);
+    let mut exclusion = lookup(false);
+    exclusion["join"] = json!("but_not");
+    let selected = call(
+        &client,
+        "query_records",
+        json!({"data_class":"gene", "clauses":[lookup(true), exclusion],
+               "within_ids":["FBgn0130000","FBgn0000055","FBgn0004647","FBgn0004647"]}),
+    )
+    .await;
+    assert_eq!(selected["total"], 2);
+    assert_eq!(selected["ids"], json!(["FBgn0000055", "FBgn0130000"]));
+}
