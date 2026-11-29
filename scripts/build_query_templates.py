@@ -7,6 +7,9 @@ import re
 from pathlib import Path
 
 
+MAX_TEMPLATE_ID_BYTES = 32
+
+
 def template_catalog(root):
     manifest = json.loads((root / "query-ui.json").read_bytes())
     if (manifest["scope"] != "complete-query-ui" or manifest["complete"] is not True
@@ -20,6 +23,8 @@ def template_catalog(root):
         if not re.fullmatch(r"templates/[1-9][0-9]*\.template", path):
             raise ValueError(f"unexpected template filename {path!r}")
         name = path.split("/")[1]
+        if len(name) > MAX_TEMPLATE_ID_BYTES:
+            raise ValueError(f"template filename too long {path!r}")
         raw = (root / path).read_bytes()
         if (name in templates or len(raw) != entry["bytes"]
                 or hashlib.sha256(raw).hexdigest() != entry["sha256"]):

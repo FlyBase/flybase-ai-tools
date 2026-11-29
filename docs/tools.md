@@ -2139,6 +2139,8 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
             },
             "target": {
               "description": "Website target code, e.g. fbgn (Genes, the default) or fbst (Stocks).",
+              "maxLength": 4,
+              "minLength": 4,
               "type": [
                 "string",
                 "null"
@@ -2159,6 +2161,7 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
               "type": "string"
             },
             "id": {
+              "maxLength": 32,
               "type": "string"
             }
           },

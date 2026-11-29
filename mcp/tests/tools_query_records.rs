@@ -819,6 +819,9 @@ async fn query_templates_browse_and_retrieve_without_a_query_index() {
     assert_eq!(empty["total"], 0);
     for args in [
         json!({"templates":{"action":"get","id":"../20.template"}}),
+        json!({"templates":{"action":"get","id":"0".repeat(33)}}),
+        json!({"templates":{"action":"list","target":"fbgn".repeat(10)}}),
+        json!({"templates":{"action":"list","target":"fbgé"}}),
         json!({"templates":{"action":"get","id":"20.template"},"limit":3}),
         json!({"templates":{"action":"list"},"data_class":"gene"}),
     ] {

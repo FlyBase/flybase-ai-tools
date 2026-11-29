@@ -30,6 +30,7 @@ class QueryTemplateCatalog(unittest.TestCase):
                 {"complete": False}, {"template_count": 2}, {"files": [entry, entry]},
                 {"files": [dict(entry, sha256="0" * 64)]},
                 {"files": [dict(entry, file="templates/../1.template")]},
+                {"files": [dict(entry, file="templates/" + "1" * 24 + ".template")]},
             ):
                 with self.subTest(change=change):
                     path.write_text(json.dumps(manifest | change))

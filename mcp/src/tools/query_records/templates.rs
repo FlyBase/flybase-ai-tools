@@ -8,12 +8,16 @@ use std::{
     sync::LazyLock,
 };
 
+const TARGET_CODE_BYTES: usize = 4;
+const MAX_TEMPLATE_ID_BYTES: usize = 32;
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TemplateRequest {
     /// Browse templates. Matches all supplied keywords in the selected target.
     List {
         /// Website target code, e.g. fbgn (Genes, the default) or fbst (Stocks).
+        #[schemars(length(min = TARGET_CODE_BYTES, max = TARGET_CODE_BYTES))]
         target: Option<String>,
         /// Case-sensitive keyword values from all_keywords. Spaces may replace underscores.
         #[serde(default)]
@@ -21,7 +25,10 @@ pub enum TemplateRequest {
         keywords: Vec<String>,
     },
     /// Retrieve one original QueryBuilder template by the id returned from list.
-    Get { id: String },
+    Get {
+        #[schemars(length(max = MAX_TEMPLATE_ID_BYTES))]
+        id: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -78,6 +85,12 @@ impl TemplateRequest {
                 if limit.is_some() || offset.is_some() {
                     return Err(invalid("templates", "paging applies to template lists"));
                 }
+                if id.len() > MAX_TEMPLATE_ID_BYTES {
+                    return Err(invalid(
+                        "templates.id",
+                        "choose a template id returned by list",
+                    ));
+                }
                 let item = CATALOG.templates.get(&id).ok_or_else(|| {
                     invalid("templates.id", "choose a template id returned by list")
                 })?;
@@ -91,7 +104,11 @@ impl TemplateRequest {
                     .finish())
             }
             Self::List { target, keywords } => {
-                let target = target.as_deref().unwrap_or("fbgn").to_ascii_lowercase();
+                let target = target.as_deref().unwrap_or("fbgn");
+                if target.len() != TARGET_CODE_BYTES || !target.is_ascii() {
+                    return Err(invalid("templates.target", "choose a listed target code"));
+                }
+                let target = target.to_ascii_lowercase();
                 if !TARGETS.iter().any(|(code, _)| *code == target) {
                     return Err(invalid("templates.target", "choose a listed target code"));
                 }
@@ -153,14 +170,15 @@ impl TemplateRequest {
 
 #[cfg(test)]
 mod tests {
-    use super::{CATALOG, TARGETS};
+    use super::{CATALOG, MAX_TEMPLATE_ID_BYTES, TARGETS};
 
     #[test]
     fn each_bundled_template_has_a_browsable_target() {
         for (id, template) in &CATALOG.templates {
             assert!(
-                TARGETS.iter().any(|(code, _)| *code == template.target),
-                "{id} targets {} which is absent from the template menu",
+                id.len() <= MAX_TEMPLATE_ID_BYTES
+                    && TARGETS.iter().any(|(code, _)| *code == template.target),
+                "{id} is too long or its target {} is absent from the template menu",
                 template.target
             );
         }
