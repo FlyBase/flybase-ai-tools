@@ -103,11 +103,21 @@ impl RecordClass {
     fn of_id(id: &str) -> Option<Self> {
         let split = id.find(|c: char| c == ':' || c.is_ascii_digit())?;
         let (prefix, accession) = id.split_at(split);
-        let accession = accession.strip_prefix(':').unwrap_or(accession);
-        if accession.is_empty() || !accession.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        Self::from_wire(prefix)
+        let class = Self::from_wire(prefix)?;
+        let accession = match class {
+            Self::Chebi
+            | Self::Doid
+            | Self::ImagingMethod
+            | Self::Anatomy
+            | Self::FlyBaseOntology
+            | Self::Development
+            | Self::StockOntology
+            | Self::GeneOntology
+            | Self::MolecularInteractionOntology
+            | Self::SequenceOntology => accession.strip_prefix(':')?,
+            _ => accession,
+        };
+        (!accession.is_empty() && accession.bytes().all(|b| b.is_ascii_digit())).then_some(class)
     }
 
     fn includes(self, record: Self) -> bool {
@@ -877,6 +887,78 @@ mod tests {
             Some(RecordClass::GeneOntology)
         );
         assert_eq!(RecordClass::of_id("FBgn0001085/query"), None);
+    }
+
+    #[test]
+    fn requires_record_specific_separators_in_snapshot_ids() {
+        for (canonical, class) in [
+            ("CHEBI:50906", RecordClass::Chebi),
+            ("DOID:1289", RecordClass::Doid),
+            ("FBab0000001", RecordClass::Aberration),
+            ("FBal0018482", RecordClass::Allele),
+            ("FBba0000025", RecordClass::Balancer),
+            ("FBbi:00000009", RecordClass::ImagingMethod),
+            ("FBbt:00004729", RecordClass::Anatomy),
+            ("FBch0000001", RecordClass::Chemical),
+            ("FBcl0197470", RecordClass::Clone),
+            ("FBco0000119", RecordClass::SplitSystemCombination),
+            ("FBcv:0000013", RecordClass::FlyBaseOntology),
+            ("FBdv:00005289", RecordClass::Development),
+            ("FBgg0000040", RecordClass::GeneGroup),
+            ("FBgn0004647", RecordClass::Gene),
+            ("FBhh0000001", RecordClass::DiseaseModel),
+            ("FBig0000104993", RecordClass::Interaction),
+            ("FBim0000001", RecordClass::Image),
+            ("FBlc0000206", RecordClass::Dataset),
+            ("FBmc0000001", RecordClass::MolecularConstruct),
+            ("FBms0000002", RecordClass::MolecularSegment),
+            ("FBpp0075485", RecordClass::Polypeptide),
+            ("FBrf0049566", RecordClass::Reference),
+            ("FBsf0000000001", RecordClass::SequenceFeature),
+            ("FBsn0000001", RecordClass::Strain),
+            ("FBst0031249", RecordClass::Stock),
+            ("FBsv:0000002", RecordClass::StockOntology),
+            ("FBtc0000001", RecordClass::CellLine),
+            ("FBte0000037", RecordClass::NaturalTransposon),
+            ("FBti0130900", RecordClass::Insertion),
+            ("FBto0000001", RecordClass::ExperimentalTool),
+            ("FBtp0055014", RecordClass::TransgenicConstruct),
+            ("FBtr0079432", RecordClass::Transcript),
+            ("GO:0007219", RecordClass::GeneOntology),
+            ("MI:0018", RecordClass::MolecularInteractionOntology),
+            ("SO:0000704", RecordClass::SequenceOntology),
+        ] {
+            assert_eq!(RecordClass::of_id(canonical), Some(class), "{canonical}");
+            let prefix = class.as_str();
+            let accession = canonical.strip_prefix(prefix).unwrap();
+            let malformed = match accession.strip_prefix(':') {
+                Some(number) => format!("{prefix}{number}"),
+                None => format!("{prefix}:{accession}"),
+            };
+            assert_eq!(RecordClass::of_id(&malformed), None, "{malformed}");
+        }
+
+        let snapshot =
+            parse_snapshot(&snapshot_html(&"a".repeat(64), 1, RELEASE), RELEASE).unwrap();
+        let request = PageRequest {
+            token: &snapshot.token,
+            offset: 0,
+            limit: 1,
+            filters: PageFilters {
+                classes: &[],
+                species: &[],
+            },
+        };
+        for (canonical, malformed) in [("GO:0007219", "GO0007219"), (GENE, "FBgn:0001085")] {
+            let mut page = page_response(canonical, "dmel");
+            let class = RecordClass::of_id(canonical).unwrap().as_str();
+            page["page"]["total"] = json!(1);
+            page["page"]["classes"] = json!({(class): 1});
+            page["page"]["species"] = json!({"dmel": 1});
+            assert!(parse_page(&page.to_string(), &snapshot, &request, None).is_ok());
+            let malformed_page = page.to_string().replace(canonical, malformed);
+            assert!(parse_page(&malformed_page, &snapshot, &request, None).is_err());
+        }
     }
 
     #[test]
