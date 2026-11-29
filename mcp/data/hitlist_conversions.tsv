@@ -1,0 +1,98 @@
+source_class	target_class	label
+FBab	FBal	Alleles
+FBab	FBba	Balancers
+FBab	FBrf	References
+FBab	FBst	Stocks
+FBab	FBti	Insertions
+FBab	FBtp	Recombinant Constructs
+FBal	FBab	Aberrations
+FBal	FBba	Balancers
+FBal	FBco	Split System Combinations
+FBal	FBgn	Genes
+FBal	FBrf	References
+FBal	FBsf	Sequence Features
+FBal	FBst	Stocks
+FBal	FBti	Insertions
+FBal	FBto	Experimental Tools
+FBal	FBtp	Recombinant Constructs
+FBba	FBab	Aberrations
+FBba	FBal	Alleles
+FBba	FBrf	References
+FBba	FBst	Stocks
+FBba	FBti	Insertions
+FBch	FBrf	References
+FBcl	FBgn	Genes
+FBcl	FBlc	Large Dataset Metadata
+FBcl	FBtp	Recombinant Constructs
+FBcl	FBtr	Transcripts
+FBco	FBal	Alleles
+FBco	FBrf	References
+FBco	FBst	Stocks
+FBgg	FBgn	Genes
+FBgn	FBal	Alleles
+FBgn	FBcl	Clones
+FBgn	FBgg	Gene Groups
+FBgn	FBhh	Human Diseases
+FBgn	FBpp	Polypeptides
+FBgn	FBrf	References
+FBgn	FBsf	Sequence Features
+FBgn	FBst	Stocks
+FBgn	FBti	Insertions
+FBgn	FBtr	Transcripts
+FBhh	FBgn	Genes
+FBhh	FBrf	References
+FBpp	FBgn	Genes
+FBpp	FBrf	References
+FBpp	FBtr	Transcripts
+FBrf	FBab	Aberrations
+FBrf	FBal	Alleles
+FBrf	FBba	Balancers
+FBrf	FBch	Chemicals
+FBrf	FBcl	Clones
+FBrf	FBgn	Genes
+FBrf	FBhh	Human Diseases
+FBrf	FBpp	Polypeptides
+FBrf	FBte	Natural Transposons
+FBrf	FBti	Insertions
+FBrf	FBtp	Recombinant Constructs
+FBrf	FBtr	Transcripts
+FBsf	FBal	Alleles
+FBsf	FBgn	Genes
+FBsf	FBlc	Large Dataset Metadata
+FBsf	FBti	Insertions
+FBsf	FBtp	Recombinant Constructs
+FBst	FBab	Aberrations
+FBst	FBal	Alleles
+FBst	FBba	Balancers
+FBst	FBco	Split System Combinations
+FBst	FBgn	Genes
+FBst	FBti	Insertions
+FBtc	FBti	Insertions
+FBtc	FBtp	Recombinant Constructs
+FBte	FBgn	Genes
+FBte	FBrf	References
+FBte	FBti	Insertions
+FBti	FBab	Aberrations
+FBti	FBal	Alleles
+FBti	FBba	Balancers
+FBti	FBgn	Genes
+FBti	FBrf	References
+FBti	FBsf	Sequence Features
+FBti	FBst	Stocks
+FBti	FBte	Natural Transposons
+FBti	FBto	Experimental Tools
+FBti	FBtp	Recombinant Constructs
+FBto	FBal	Alleles
+FBto	FBgn	Genes
+FBto	FBtp	Recombinant Constructs
+FBtp	FBab	Aberrations
+FBtp	FBal	Alleles
+FBtp	FBcl	Clones
+FBtp	FBrf	References
+FBtp	FBsf	Sequence Features
+FBtp	FBti	Insertions
+FBtp	FBto	Experimental Tools
+FBtr	FBcl	Clones
+FBtr	FBgn	Genes
+FBtr	FBpp	Polypeptides
+FBtr	FBrf	References

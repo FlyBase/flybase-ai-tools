@@ -638,6 +638,31 @@ the `get_sequence` region example above, of which only the first 20 bases are qu
 the full 120-residue fragment given in the blastp call above. Treat a `job_token` as a secret: with the job ID it reads that job's
 results, so do not paste it anywhere public.
 
+## Convert and analyze selected records
+
+FlyBase HitList conversion returns distinct, related FlyBase IDs for a selected list of one class.
+For example, this call finds the transcripts linked to Notch and wingless.
+
+```json
+{"name": "convert_records", "arguments": {"ids": ["FBgn0004647", "FBgn0284084"], "target_class": "FBtr"}}
+```
+
+Use `list_options=true` with `source_class="FBgn"` to see the gene conversion directions.
+Copy each page's `ids` into `batch_download` to export fields from the converted records.
+
+For a frequency table, send the selected IDs and a field for their class.
+This example counts the two genes by chromosome arm.
+
+```json
+{"name": "record_frequencies", "arguments": {"ids": ["FBgn0004647", "FBgn0284084"], "field": "LOCATION_ARM"}}
+```
+
+The returned categories are `2L` and `X`, each with count 1 and proportion 0.5.
+Send the same IDs and field with `category="2L"` to get the wingless ID.
+The category key `NULL` selects the empty-field category when it appears.
+Use `list_options=true` with a `record_class` such as `FBgn` or `FBrf` to find field names.
+Pass `next_offset` as `offset` with the same inputs to continue through either tool's results.
+
 ## Wiki
 
 `search_wiki`, `get_wiki_page`
@@ -670,3 +695,9 @@ field of the guide's tables is one line, with the field name and its meaning sep
 page is 15,168 characters, so this call returns the first 2,000 with `text_truncated: true`. Leave out
 `max_chars` to get up to 20,000. A title outside the main, Help, Category and FlyBase namespaces, such as
 `User:Spammer`, is refused with `invalid_input`.
+
+## Find genes by protein domain
+
+“Which fly genes have the Frizzled/Smoothened seven-transmembrane domain?”
+
+`quick_search({"mode":"protein_domain","query":"IPR000539"})` returns five ordered gene IDs in FB2026_03. Passing those IDs to `batch_download` with `fields=["symbol"]` returns fz, smo, fz2, fz4 and fz3 in the same order.

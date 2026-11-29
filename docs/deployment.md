@@ -400,3 +400,7 @@ Select `flycellatlas` on a gene report for mean expression and the percentage of
 The optional `website_fields` mode of `batch_download` sends bounded HTTPS form requests to the public FlyBase Batch Download service at `https://flybase.org/cgi-bin/fbidbatch.pl`. Each request sends only the selected class, column names and that page's FlyBase IDs. It requires outbound HTTPS to flybase.org and a working system certificate store. It uses the release marker in the same export to verify it matches `FLYBASE_RELEASE`.
 
 The public picker catalog is in `mcp/data/website_batch_fields.tsv`. When changing the FlyBase data release, refresh the class, field, label and group from that release's public Batch Download forms, verify them against File exports and update the catalog release in `website_fields.rs`. The mode reports its catalog release and availability through `list_options`.
+
+### HitList website selectors
+
+During a data-release update, compare `mcp/data/hitlist_conversions.tsv` and `mcp/data/hitlist_frequency_fields.tsv` with the website menus. Update the selector release in `mcp/src/tools/hitlist.rs` after checking the deployed forms and category members. Options expose `website_selector_release`. Stock conversion and frequency queries require the configured release to match those website menus and each returned page. Other conversions use the configured release-specific cross-reference catalogs.
