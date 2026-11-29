@@ -36,7 +36,7 @@ pub struct QueryRecordsParams {
 impl FlyBaseServer {
     #[tool(
         name = "query_records",
-        description = "Query FlyBase genes, alleles, insertions, transcripts or polypeptides by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values."
+        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons and sequence features by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values."
     )]
     pub async fn query_records(
         &self,

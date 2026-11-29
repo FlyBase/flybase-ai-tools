@@ -21,8 +21,10 @@ fn catalog(path: &std::path::Path) {
         .unwrap();
     db.execute_batch(
         "INSERT INTO metadata VALUES
-            ('schema', '2'), ('release', 'FB_TEST'), ('gene_rows', '4'), ('allele_rows', '4'),
-            ('insertion_rows', '1'), ('transcript_rows', '2'), ('polypeptide_rows', '1');
+            ('schema', '3'), ('release', 'FB_TEST'), ('gene_rows', '4'), ('allele_rows', '4'),
+            ('insertion_rows', '1'), ('transcript_rows', '3'), ('polypeptide_rows', '1'),
+            ('aberration_rows', '1'), ('balancer_rows', '1'),
+            ('natural_transposon_rows', '1'), ('sequence_feature_rows', '3');
          INSERT INTO records(id, data_class, species, symbol, name, location_min) VALUES
             ('FBgn0000055', 'gene', 'Dmel', 'Adh', 'Alcohol dehydrogenase', 14615552),
             ('FBgn0004647', 'gene', 'Dmel', 'N', 'Notch', 3134870),
@@ -37,14 +39,26 @@ fn catalog(path: &std::path::Path) {
             ('FBti0000010', 'insertion', 'Dmel', 'example insertion'),
             ('FBtr0070000', 'transcript', 'Dmel', 'Nep3-RA'),
             ('FBtr0307554', 'transcript', 'Dmel', 'Nep3-RB'),
-            ('FBpp0070000', 'polypeptide', 'Dmel', 'Nep3-PA');
+            ('FBpp0070000', 'polypeptide', 'Dmel', 'Nep3-PA'),
+            ('FBab0005463', 'aberration', 'Dmel', 'In(3LR)TM3'),
+            ('FBba0000051', 'balancer', 'Dmel', 'TM3-P{Delta2-3}'),
+            ('FBte0001207', 'natural_transposon', 'Dmel', 'TART-B'),
+            ('FBsf0000001963', 'sequence_feature', 'Dmel', 'RE19698'),
+            ('FBsf0000159861', 'sequence_feature', 'Dmel', 'Ance-protein_bind-2');
+         INSERT INTO records(id, data_class, species, symbol, species_member) VALUES
+            ('FBtr0089686', 'transcript', 'Dmel', 'Crmp-RA', 0),
+            ('FBsf0000118447', 'sequence_feature', 'Dmel', 'Ance site', 0);
          INSERT INTO named_values VALUES
             ('FBgn0000055', 'name_synonyms', 'First alias\nSecond alias'),
             ('FBtr0070000', 'associated_gene', 'FBgn0031081'),
             ('FBtr0307554', 'associated_gene', 'FBgn0031081'),
             ('FBtr0070000', 'length', 3537),
             ('FBtr0307554', 'length', 3100),
-            ('FBpp0070000', 'predicted_mw', 89.8);
+            ('FBpp0070000', 'predicted_mw', 89.8),
+            ('FBba0000051', 'parent_aberration', 'FBab0005463'),
+            ('FBsf0000001963', 'sequence_length', 297),
+            ('FBsf0000118447', 'associated_gene', 'FBgn0012037'),
+            ('FBsf0000159861', 'associated_gene', 'FBgn0012037');
          INSERT INTO known_fields VALUES ('gene', 'antibody_information');
          INSERT INTO dictionary_catalog VALUES ('allele', 'mutagen', 2, 3, 'fixture');
          INSERT INTO dictionary VALUES
@@ -80,6 +94,92 @@ fn catalog(path: &std::path::Path) {
 
 fn condition(field: &str, operator: &str, value: Value) -> Value {
     json!({"field": field, "predicate": {"operator": operator, "value": value}})
+}
+
+#[tokio::test]
+async fn structural_catalogs_keep_linked_and_primary_ids_in_scope() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-structural-records-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+
+    let balancers = call(
+        &client,
+        "query_records",
+        json!({"data_class": "balancer", "clauses": [
+            condition("parent_aberration", "related_id", json!("FBab0005463")),
+            {"join": "but_not", "field": "insertions", "predicate": {"operator": "is_not_null"}},
+        ]}),
+    )
+    .await;
+    assert_eq!(balancers["ids"], json!(["FBba0000051"]));
+
+    let features = call(
+        &client,
+        "query_records",
+        json!({"data_class": "sequence_feature", "clauses": [
+            condition("id", "equals", json!("fbsf0000001963")),
+            {"join": "and", "field": "sequence_length", "predicate": {"operator": "between", "min": 296, "max": 297}},
+        ]}),
+    )
+    .await;
+    assert_eq!(features["ids"], json!(["FBsf0000001963"]));
+}
+
+#[tokio::test]
+async fn sequence_feature_links_respect_the_selected_species_scope() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-sequence-features-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let mut args = json!({
+        "data_class": "sequence_feature",
+        "species": "Dmel",
+        "clauses": [condition("associated_gene", "related_id", json!("FBgn0012037"))],
+        "limit": 1,
+    });
+    let selected = call(&client, "query_records", args.clone()).await;
+    assert_eq!(selected["total"], 1);
+    assert_eq!(selected["ids"], json!(["FBsf0000159861"]));
+
+    args["species"] = json!("all");
+    let all_species = call(&client, "query_records", args.clone()).await;
+    assert_eq!(all_species["total"], 2);
+    assert_eq!(all_species["ids"], json!(["FBsf0000118447"]));
+    args["offset"] = all_species["next_offset"].clone();
+    let next = call(&client, "query_records", args).await;
+    assert_eq!(next["ids"], json!(["FBsf0000159861"]));
+    assert!(next["next_offset"].is_null());
+}
+
+#[tokio::test]
+async fn named_queries_apply_the_website_species_membership() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-species-records-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let mut input = json!({
+        "data_class": "transcript",
+        "clauses": [condition("id", "equals", json!("FBtr0089686"))],
+    });
+    let default_species = call(&client, "query_records", input.clone()).await;
+    assert_eq!(default_species["total"], 0);
+
+    input["species"] = json!("all");
+    let all_species = call(&client, "query_records", input).await;
+    assert_eq!(all_species["ids"], json!(["FBtr0089686"]));
 }
 
 #[tokio::test]

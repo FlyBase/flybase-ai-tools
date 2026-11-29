@@ -26,15 +26,23 @@ pub enum RecordClass {
     Insertion,
     Transcript,
     Polypeptide,
+    Aberration,
+    Balancer,
+    NaturalTransposon,
+    SequenceFeature,
 }
 
 impl RecordClass {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Gene,
         Self::Allele,
         Self::Insertion,
         Self::Transcript,
         Self::Polypeptide,
+        Self::Aberration,
+        Self::Balancer,
+        Self::NaturalTransposon,
+        Self::SequenceFeature,
     ];
 
     pub(crate) fn key(self) -> &'static str {
@@ -44,6 +52,10 @@ impl RecordClass {
             Self::Insertion => "insertion",
             Self::Transcript => "transcript",
             Self::Polypeptide => "polypeptide",
+            Self::Aberration => "aberration",
+            Self::Balancer => "balancer",
+            Self::NaturalTransposon => "natural_transposon",
+            Self::SequenceFeature => "sequence_feature",
         }
     }
 
@@ -54,6 +66,10 @@ impl RecordClass {
             Self::Insertion => "FBti",
             Self::Transcript => "FBtr",
             Self::Polypeptide => "FBpp",
+            Self::Aberration => "FBab",
+            Self::Balancer => "FBba",
+            Self::NaturalTransposon => "FBte",
+            Self::SequenceFeature => "FBsf",
         }
     }
 }
@@ -213,7 +229,7 @@ pub enum Operand {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operator", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Predicate {
-    /// Compare a full text value, one Mutagen entry, or an integer.
+    /// Compare a full scalar value, one list entry, or an integer.
     Equals {
         value: Operand,
         case_sensitive: Option<bool>,
@@ -477,7 +493,7 @@ impl Query {
         let mut values = vec![class.key().to_owned().into()];
         let mut filter = "data_class = ?".to_owned();
         if let Some(species) = species {
-            filter.push_str(" AND species = ?");
+            filter.push_str(" AND species = ? AND species_member = 1");
             values.push(species.to_owned().into());
         }
         let mut expression = String::new();
@@ -583,7 +599,7 @@ impl QueryRecords {
             })
         };
         ensure!(
-            metadata("schema")? == "2" && metadata("release")? == release,
+            metadata("schema")? == "3" && metadata("release")? == release,
             "incompatible query records release or schema"
         );
         for class in RecordClass::ALL {
@@ -609,7 +625,7 @@ impl QueryRecords {
             let names = db
                 .prepare(
                     "SELECT DISTINCT species FROM records
-                WHERE data_class = ? ORDER BY species COLLATE NOCASE",
+                WHERE data_class = ? AND species_member = 1 ORDER BY species COLLATE NOCASE",
                 )?
                 .query_map([class.key()], |row| row.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;

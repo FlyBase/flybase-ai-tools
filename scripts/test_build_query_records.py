@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import gzip
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -7,8 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from build_query_records import (
-    CLASSES, RELEASE, check_source_mapping, insert_unique_selector, numeric_cell, parse_dictionary,
-    records, row_values, rows, scoped_insert,
+    CLASSES, RELEASE, apply_species_membership, check_source_mapping, insert_unique_selector,
+    numeric_cell, parse_dictionary, records, row_values, rows, scoped_insert, sha256,
 )
 
 
@@ -115,6 +116,42 @@ class QueryRecordSourceTests(unittest.TestCase):
         specs = {"name": ("name", "NAME", "word", "base", "")}
         with self.assertRaisesRegex(ValueError, "invalid text cell"):
             row_values("gene", "fbgn", (b"'FBgn0000055'", b"'Dmel'", b"'Adh'", b"'  '"), layout, specs)
+
+    def test_species_membership_uses_native_byte_truth_and_keeps_all_records(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "species-filters.sqlite"
+            metadata = {
+                "schema": "1", "scope": "full-release", "complete": "true", "release": "FB2026_03",
+                "species_count": "1", "rows": "3",
+            }
+            with sqlite3.connect(source) as native:
+                native.executescript(
+                    "create table metadata(key, value); create table species(name); "
+                    "insert into species values ('Dmel'); create table members(species, id, value);"
+                )
+                native.executemany("insert into metadata values (?, ?)", metadata.items())
+                native.executemany("insert into members values ('Dmel', ?, ?)", [
+                    (b"FBtr0000001", b"00"), (b"FBtr0000002", b"0"), (b"FBtr0000003", b""),
+                ])
+            manifest = root / "species-filters.json"
+            digest = sha256(source)
+            manifest.write_text(json.dumps({**metadata, "sqlite_sha256": digest}))
+            with sqlite3.connect(":memory:", uri=True) as db:
+                db.execute("create table records(id, data_class, species, species_member default 1)")
+                db.executemany("insert into records(id, data_class, species) values (?, 'transcript', 'Dmel')",
+                               [(f"FBtr{i:07}",) for i in range(1, 5)])
+                self.assertEqual(apply_species_membership(db, root, "FB2026_03"), (digest, {"transcript": 1}))
+                self.assertEqual(db.execute("select species_member from records order by id").fetchall(),
+                                 [(1,), (0,), (0,), (0,)])
+            self.assertEqual(sha256(source), digest)
+
+            with sqlite3.connect(":memory:", uri=True) as db:
+                with self.assertRaisesRegex(ValueError, "incompatible.*source"):
+                    apply_species_membership(db, root, "FB2026_02")
+                manifest.write_text(json.dumps({**metadata, "sqlite_sha256": "wrong digest"}))
+                with self.assertRaisesRegex(ValueError, "incompatible.*source"):
+                    apply_species_membership(db, root, "FB2026_03")
 
     def test_dictionary_values_fit_the_input_contract(self):
         self.assertEqual(parse_dictionary(b"1\t4\n3H\t2\n", "fixture"), (1, 4, {"3H": 2}))

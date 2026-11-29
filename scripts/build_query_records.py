@@ -20,6 +20,10 @@ CLASSES = {
     b"insertions__all__main": ("insertion", "fbti"),
     b"transcripts__all__main": ("transcript", "fbtr"),
     b"polypeptides__all__main": ("polypeptide", "fbpp"),
+    b"aberrations__all__main": ("aberration", "fbab"),
+    b"balancers__all__main": ("balancer", "fbba"),
+    b"natural_transposons__all__main": ("natural_transposon", "fbte"),
+    b"sequence_features__all__main": ("sequence_feature", "fbsf"),
 }
 BASE_COLUMNS = (
     "id", "species", "symbol", "name", "annotation_symbol", "feature_type", "location_arm",
@@ -383,6 +387,41 @@ def dictionaries(db, root, entries, aliases):
     return counts
 
 
+def apply_species_membership(db, root, release):
+    manifest = json.loads((root / "species-filters.json").read_bytes())
+    source = root / "species-filters.sqlite"
+    digest = sha256(source)
+    expected = {"schema": "1", "scope": "full-release", "complete": "true", "release": release}
+    if digest != manifest["sqlite_sha256"] or any(
+        manifest.get(key) != value for key, value in expected.items()
+    ):
+        raise ValueError("incompatible QueryBuilder species filter source")
+    db.execute("attach database ? as native_species",
+               ((source.resolve().as_uri() + "?mode=ro&immutable=1"),))
+    metadata = dict(db.execute("select key,value from native_species.metadata"))
+    if any(metadata.get(key) != value for key, value in expected.items()):
+        raise ValueError("incompatible QueryBuilder species filter metadata")
+    for key, table in (("rows", "members"), ("species_count", "species")):
+        count = db.execute(f"select count(*) from native_species.{table}").fetchone()[0]
+        if count <= 0 or str(count) != metadata.get(key) or str(count) != manifest.get(key):
+            raise ValueError("incomplete QueryBuilder species filter source")
+    # Website QueryBuilder filters FlyMart matches again for a specific species.
+    # The legacy byte values "" and "0" mean absent. Keep every record for "all".
+    db.execute("""
+        update records set species_member=0 where not exists (
+            select 1 from native_species.members
+            where species=records.species and id=cast(records.id as blob)
+              and length(value)>0 and value<>x'30'
+        )
+    """)
+    counts = dict(db.execute(
+        "select data_class,sum(species_member) from records group by data_class"
+    ))
+    if not counts or not all(counts.values()):
+        raise ValueError("incomplete QueryBuilder species membership")
+    return digest, counts
+
+
 def build(args):
     dump_digest = sha256(args.flymart_dump)
     if dump_digest != args.flymart_sha256:
@@ -390,7 +429,7 @@ def build(args):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as scratch:
         path = Path(scratch) / "query-records.sqlite"
-        db = sqlite3.connect(path)
+        db = sqlite3.connect(path, uri=True)
         try:
             db.executescript(SCHEMA.read_text(encoding="utf-8"))
             with db:
@@ -398,13 +437,16 @@ def build(args):
                 metadata, aliases, known = field_layout(args, entries)
                 class_counts, field_counts = records(db, args.flymart_dump, args.release, metadata)
                 dictionary_counts = dictionaries(db, args.query_ui, entries, aliases)
+                species_digest, species_counts = apply_species_membership(db, args.query_species, args.release)
                 db.executemany("insert into known_fields values (?,?)", known)
                 db.executemany("insert into metadata values (?,?)", {
-                    "schema": "2",
+                    "schema": "3",
                     "release": args.release,
                     "flymart_sha256": dump_digest,
+                    "species_filter_sha256": species_digest,
                     **{f"{kind}_rows": str(count) for kind, count in class_counts.items()},
                 }.items())
+            db.execute("detach database native_species")
             db.execute("analyze")
             if db.execute("pragma integrity_check").fetchone() != ("ok",):
                 raise ValueError("invalid SQLite catalog")
@@ -415,6 +457,7 @@ def build(args):
         os.chmod(path, 0o444)
         os.replace(path, args.output)
     return {"release": args.release, "flymart_sha256": dump_digest, "record_counts": class_counts,
+            "species_filter_sha256": species_digest, "species_member_counts": species_counts,
             "fields": field_counts, "dictionaries": dictionary_counts, "sqlite_bytes": size,
             "sqlite_sha256": digest}
 
@@ -426,6 +469,7 @@ def main():
     parser.add_argument("--flymart-sha256", required=True)
     parser.add_argument("--query-ui", required=True, type=Path)
     parser.add_argument("--query-fields", required=True, type=Path)
+    parser.add_argument("--query-species", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     print(json.dumps(build(parser.parse_args()), indent=2, sort_keys=True))
 

@@ -46,6 +46,8 @@ Build the `query_records` catalog from the release's compressed FlyMart MySQL du
 the website QueryBuilder artifacts for that same release. The UI bundle supplies
 `query-ui.json`, `fields.json`, and the requested field dictionaries. The native
 QueryBuilder field manifest supplies the storage columns and source field types.
+Use the release's website species filter, including `species-filters.json` and
+`species-filters.sqlite`, to reproduce the website’s membership by species.
 Use the FlyMart digest recorded when preparing the release.
 
 ```sh
@@ -55,11 +57,12 @@ python3 scripts/build_query_records.py \
   --flymart-sha256 "$FLYMART_SHA256" \
   --query-ui /path/to/query-ui \
   --query-fields /path/to/query-runtime/fields \
+  --query-species /path/to/query-runtime/species \
   --output /path/to/query-records.sqlite
 ```
 
-The builder validates the source checksum, the release identifiers, and the dictionary
-checksums. It prints a receipt with the row counts and the SQLite SHA-256. Stage the
+The builder validates the source checksums, release identifiers, species filter
+membership and dictionary checksums. It prints a receipt with the row counts and the SQLite SHA-256. Stage the
 catalog by content hash with the deployment and mount it read-only. Set
 `FLYBASE_MCP_QUERY_RECORDS_PATH` to the mounted file. The server checks the release
 and catalog schema before use. With the path unset, `query_records` reports

@@ -872,10 +872,27 @@ release links. For example, filter transcripts associated with the gene
 }
 ```
 
-The supported classes are genes, alleles, insertions, transcripts and
-polypeptides. All clauses apply to the same class. Numeric comparisons
+The supported classes are genes, alleles, insertions, transcripts, polypeptides,
+aberrations, balancers, natural transposons and sequence features. All clauses apply to the same class. Numeric comparisons
 take integer thresholds, including on fields whose release values have
 decimals, such as predicted molecular weight and theoretical pI.
+
+Find aberrations reported to delete or disrupt *Ubx* in complementation tests or duplicate
+*white* according to molecular evidence, with spontaneous aberrations excluded.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "aberration",
+    "clauses": [
+      {"field": "complementation_deleted_disrupted", "predicate": {"operator": "related_id", "value": "FBgn0003944"}},
+      {"join": "or", "field": "molecular_duplicated", "predicate": {"operator": "related_id", "value": "FBgn0003996"}},
+      {"join": "but_not", "field": "mutagen", "predicate": {"operator": "phrase", "value": "spontaneous"}}
+    ]
+  }
+}
+```
 
 ## Wiki
 
