@@ -533,7 +533,7 @@ Returns alleles with phenotype statements on that term, led by the driver Scer\G
 
 ## Homepage data: orthologs, interactions, groups, disease, stocks
 
-`get_orthologs`, `get_interactions`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`
+`get_orthologs`, `search_homologs`, `get_interactions`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`
 
 ### "What is the best human ortholog of wingless?"
 
@@ -552,6 +552,24 @@ its OMIM phenotypes. WNT3 scores 3.
 
 Returns 15 orthologs in total, ranked by score, starting with Drer\abcg2a and Mmus\Abcg2 at score 9. The
 `species` argument is a list, even for one species.
+
+### "Find fly and human homologs of mouse Pax6 with DIOPT scores of 3 or more."
+
+```json
+{"name":"search_homologs","arguments":{"query":"Pax6","input_species":"Mmus","output_species":["Dmel","Hsap"],"exclude_weak":true}}
+```
+
+Returns human `PAX6` followed by fly `toy`, `ey`, and `sv` in website order. Rows include the
+DIOPT score and maximum, the supporting algorithms, report links, and available reverse
+search, alignment and FlyBase transgene links. The native TSV download captures the same
+search and can include rows describing species with no matches.
+
+Choose the species that owns the input symbol or identifier. The tool accepts the twelve
+Homologs tab species as inputs and outputs. By default it uses the website's target species
+selection and includes weak matches. The website also displays available paralogs in the
+input species. Resend the same search with `next_offset` to continue, and restart at offset zero
+if the cached result has expired. A result exceeding the website body or row limit requires a
+narrower species selection.
 
 ### "What experiments support the physical interaction between fz and wg?"
 

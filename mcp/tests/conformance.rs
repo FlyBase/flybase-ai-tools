@@ -28,9 +28,10 @@ async fn lists_tools_and_calls_list_species() {
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
     names.sort_unstable();
-    assert_eq!(names.len(), 35, "tool count: {names:?}");
+    assert_eq!(names.len(), 36, "tool count: {names:?}");
     for t in [
         "list_species",
+        "search_homologs",
         "convert_coordinates",
         "rnaseq_by_region",
         "quick_search",
@@ -88,6 +89,26 @@ async fn lists_tools_and_calls_list_species() {
             .unwrap()
             .iter()
             .any(|x| x["has_assembly"] == false)
+    );
+}
+
+#[tokio::test]
+async fn homologs_continuation_requires_an_existing_result() {
+    let connection = client().await;
+    let result = call_raw(
+        &connection,
+        "search_homologs",
+        json!({"query":"uncached_homolog_example","input_species":"Dmel","offset":1}),
+    )
+    .await
+    .unwrap();
+    let result = result.structured_content.unwrap();
+    assert_eq!(result["error"], "invalid_input");
+    assert!(
+        result["message"]
+            .as_str()
+            .unwrap()
+            .contains("restart at offset 0")
     );
 }
 
