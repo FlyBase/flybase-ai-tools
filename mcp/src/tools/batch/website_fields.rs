@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
     time::Duration,
 };
 
@@ -51,6 +51,19 @@ static HTTP: LazyLock<Result<reqwest::Client, reqwest::Error>> = LazyLock::new(|
         .timeout(Duration::from_secs(20))
         .connect_timeout(Duration::from_secs(4))
         .redirect(reqwest::redirect::Policy::none())
+        .build()
+});
+
+// A fragment cursor reads one website cell. Keep its release-checked value
+// briefly so walking a long cell doesn't download the entire export each time.
+type CellCache = moka::future::Cache<(String, String, String), Option<Arc<str>>>;
+static CELLS: LazyLock<CellCache> = LazyLock::new(|| {
+    CellCache::builder()
+        .max_capacity(16 * 1024 * 1024)
+        .weigher(|_key, value: &Option<Arc<str>>| {
+            256 + value.as_ref().map_or(0, |v| v.len() as u32)
+        })
+        .time_to_idle(Duration::from_secs(120))
         .build()
 });
 
@@ -131,6 +144,7 @@ async fn export(class: &str, ids: &[String], fields: &[String]) -> ToolResult<St
     let http = HTTP
         .as_ref()
         .map_err(|_| unavailable("could not initialize website export client"))?;
+    metrics::counter!("flybase_mcp_website_exports_total").increment(1);
     let mut res = http
         .post(SOURCE)
         .form(&params)
@@ -249,11 +263,12 @@ fn cell(raw: &str) -> Option<&str> {
 
 fn fragment(
     base: Envelope,
-    row: &Row<'_>,
+    input: &str,
     field: &str,
+    raw: Option<&str>,
     start: usize,
 ) -> ToolResult<CallToolResult> {
-    let value = cell(row.cells[0]);
+    let value = raw.and_then(cell);
     let text = value.unwrap_or("");
     if start > text.len() || !text.is_char_boundary(start) {
         return Err(invalid(
@@ -266,11 +281,11 @@ fn fragment(
         end -= 1;
     }
     Ok(base
-        .field("input", json!(row.input))
-        .field("id", json!(row.id))
+        .field("input", json!(input))
+        .field("id", json!(raw.map(|_| input)))
         .field(
             "status",
-            json!(if row.id.is_some() {
+            json!(if raw.is_some() {
                 "resolved"
             } else {
                 "unresolved"
@@ -411,17 +426,29 @@ impl FlyBaseServer {
         }
         let end = (offset + limit.min(1000 / p.fields.len())).min(p.ids.len());
         let ids = &p.ids[offset..end];
-        let _permit = self.limits.heavy(TOOL).await?;
-        let body = export(class, ids, &p.fields).await?;
-        let rows = parse(&body, ids, &p.fields, &self.release)?;
         let base = Envelope::new(TOOL, &self.release)
             .field("mode", json!("website_fields"))
             .field("record_class", json!(class))
             .link("source", SOURCE.to_owned());
-        match p.value_offset {
-            Some(start) => fragment(base, &rows[0], &p.fields[0], start),
-            None => page(base, &rows, &p, offset),
+        if let Some(start) = p.value_offset {
+            let input = &ids[0];
+            let field = &p.fields[0];
+            let key = (self.release.clone(), input.clone(), field.clone());
+            let raw = CELLS
+                .try_get_with(key, async {
+                    let _permit = self.limits.heavy(TOOL).await?;
+                    let body = export(class, ids, &p.fields).await?;
+                    let rows = parse(&body, ids, &p.fields, &self.release)?;
+                    Ok::<_, ToolError>(rows[0].id.map(|_| Arc::<str>::from(rows[0].cells[0])))
+                })
+                .await
+                .map_err(|error| (*error).clone())?;
+            return fragment(base, input, field, raw.as_deref(), start);
         }
+        let _permit = self.limits.heavy(TOOL).await?;
+        let body = export(class, ids, &p.fields).await?;
+        let rows = parse(&body, ids, &p.fields, &self.release)?;
+        page(base, &rows, &p, offset)
     }
 }
 
@@ -501,12 +528,15 @@ mod tests {
     #[test]
     fn oversized_unicode_cell_can_resume_without_splitting_a_character() {
         let text = format!("{}βtail", "x".repeat(FRAGMENT_BYTES - 1));
-        let row = Row {
-            input: "FBrf0066905",
-            id: Some("FBrf0066905"),
-            cells: vec![&text],
+        let read = |start| {
+            fragment(
+                Envelope::new(TOOL, RELEASE),
+                "FBrf0066905",
+                "TITLE",
+                Some(&text),
+                start,
+            )
         };
-        let read = |start| fragment(Envelope::new(TOOL, RELEASE), &row, "TITLE", start);
         let first = read(0).unwrap().structured_content.unwrap();
         let next = first["next_value_offset"].as_u64().unwrap() as usize;
         assert_eq!(next, FRAGMENT_BYTES - 1);
