@@ -20,13 +20,13 @@ pub(crate) const MAX_SUGGESTIONS: usize = 22;
 const MAX_DICTIONARY_BYTES: i64 = 8 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 192 * 1024 * 1024;
 const MAX_VALUE_BYTES: usize = 4096;
-const MAX_OFFSET_BYTES: i64 = 1024 * 1024;
+pub(super) const MAX_OFFSET_BYTES: i64 = 1024 * 1024;
 const KEY_BYTES: usize = 12;
 const WIRE_KEY_BYTES: usize = KEY_BYTES + 3;
-const DELIMITERS: &[&str] = &[
+pub(super) const DELIMITERS: &[&str] = &[
     "\\--", "{--", "(--", "[--", ":--", " --", "}--", ")--", "]--",
 ];
-static FIELD_PREFIX: LazyLock<Regex> =
+pub(super) static FIELD_PREFIX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\|\s+\d\s+").expect("valid QuickSearch field prefix"));
 
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
@@ -175,7 +175,12 @@ pub(crate) fn unavailable(message: &str) -> ToolError {
     }
 }
 
-fn offset_list(db: &Connection, id: i64, prefix: &str, context: &str) -> Result<Option<Vec<u8>>> {
+pub(super) fn offset_list(
+    db: &Connection,
+    id: i64,
+    prefix: &str,
+    context: &str,
+) -> Result<Option<Vec<u8>>> {
     let mut key = prefix.as_bytes().to_vec();
     key.extend_from_slice(&context.as_bytes()[..context.len().min(KEY_BYTES)]);
     let mut statement = db.prepare_cached(
@@ -196,13 +201,13 @@ fn offset_list(db: &Connection, id: i64, prefix: &str, context: &str) -> Result<
     Ok(None)
 }
 
-fn columns(line: &str) -> (&str, &str) {
+pub(super) fn columns(line: &str) -> (&str, &str) {
     let mut parts = line.split('\t');
     let value = parts.next().unwrap_or_default();
     (value, parts.next().unwrap_or(value))
 }
 
-fn starts_lowercase(value: &str, lower: &str) -> bool {
+pub(super) fn starts_lowercase(value: &str, lower: &str) -> bool {
     if lower.is_ascii() {
         let prefix = &value.as_bytes()[..value.len().min(lower.len())];
         if prefix.is_ascii() {
@@ -212,7 +217,7 @@ fn starts_lowercase(value: &str, lower: &str) -> bool {
     value.to_lowercase().starts_with(lower)
 }
 
-fn add_candidate(
+pub(super) fn add_candidate(
     value: &str,
     seen: &mut HashSet<String>,
     suggestions: &mut Vec<String>,
@@ -227,7 +232,7 @@ fn add_candidate(
     Ok(())
 }
 
-fn next_unvisited_line<'a>(
+pub(super) fn next_unvisited_line<'a>(
     raw: &'a str,
     visited: &mut [bool],
     start: &mut usize,

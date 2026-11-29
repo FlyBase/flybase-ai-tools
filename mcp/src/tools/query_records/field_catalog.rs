@@ -2,7 +2,10 @@ use super::{
     Envelope, QueryRecords, RecordClass, TOOL, ToolError, ToolResult, clamp_limit, invalid, paged,
     selector_metadata,
 };
-use crate::backends::query_field_values::{FIELD_CATALOG_JSON, QueryFieldValues};
+use crate::backends::{
+    query_field_autocomplete::QueryFieldAutocomplete,
+    query_field_values::{FIELD_CATALOG_JSON, QueryFieldValues},
+};
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -50,6 +53,7 @@ impl FieldCatalogRequest {
         release: &str,
         backend: Option<&QueryRecords>,
         popups: Option<&QueryFieldValues>,
+        autocomplete: Option<&QueryFieldAutocomplete>,
         limit: Option<u32>,
         offset: Option<u32>,
     ) -> ToolResult<CallToolResult> {
@@ -117,6 +121,14 @@ impl FieldCatalogRequest {
                             .is_some_and(|field| store.menu(&source.dataset, field).is_some())
                     );
                 }
+                if let Some(store) = autocomplete {
+                    row["autocomplete_available"] = json!(
+                        entry
+                            .field
+                            .as_deref()
+                            .is_some_and(|field| store.supports(field))
+                    );
+                }
                 rows.push(row);
             }
         }
@@ -132,7 +144,13 @@ impl FieldCatalogRequest {
     }
 }
 
-pub(super) fn popup_dataset(release: &str, dataset: &str, field: &str) -> ToolResult<&'static str> {
+pub(super) fn website_field_dataset(
+    release: &str,
+    dataset: &str,
+    field: &str,
+    dataset_arg: &'static str,
+    field_arg: &'static str,
+) -> ToolResult<&'static str> {
     if release != CATALOG.release {
         return Err(ToolError::BackendUnavailable {
             tool: TOOL,
@@ -143,19 +161,14 @@ pub(super) fn popup_dataset(release: &str, dataset: &str, field: &str) -> ToolRe
         .datasets
         .iter()
         .find(|entry| entry.dataset.eq_ignore_ascii_case(dataset))
-        .ok_or_else(|| {
-            invalid(
-                "field_values.dataset",
-                "choose a website dataset from field_catalog",
-            )
-        })?;
+        .ok_or_else(|| invalid(dataset_arg, "choose a website dataset from field_catalog"))?;
     if !source
         .fields
         .iter()
         .any(|entry| entry.field.as_deref() == Some(field))
     {
         return Err(invalid(
-            "field_values.field",
+            field_arg,
             "choose a qualified website_field for this dataset from field_catalog",
         ));
     }

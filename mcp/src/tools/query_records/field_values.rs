@@ -24,7 +24,13 @@ impl FieldValuesRequest {
         limit: Option<u32>,
         offset: Option<u32>,
     ) -> ToolResult<CallToolResult> {
-        let dataset = field_catalog::popup_dataset(&server.release, &self.dataset, &self.field)?;
+        let dataset = field_catalog::website_field_dataset(
+            &server.release,
+            &self.dataset,
+            &self.field,
+            "field_values.dataset",
+            "field_values.field",
+        )?;
         let store =
             server
                 .query_field_values

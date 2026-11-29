@@ -1749,3 +1749,128 @@ async fn published_gbrowse_exon_counts_require_dmel_scope_and_compose() {
         );
     }
 }
+
+#[tokio::test]
+async fn ordinary_editor_autocomplete_matches_visible_text_and_pages_its_native_window() {
+    use sha2::{Digest, Sha256};
+
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-field-autocomplete-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    let db = Connection::open(&path.0).unwrap();
+    db.execute_batch(include_str!("../data/query_field_autocomplete_schema.sql"))
+        .unwrap();
+    let catalog_hash = format!(
+        "{:x}",
+        Sha256::digest(include_bytes!("../data/query_field_catalog.json"))
+    );
+    let fields: Vec<_> = include_str!("../data/query_field_autocomplete_fields.txt")
+        .lines()
+        .collect();
+    for (key, value) in [
+        ("schema", "1"),
+        ("scope", "website-querybuilder-autocomplete"),
+        ("release", "FB2026_03"),
+        ("complete", "true"),
+        ("lookup_key_bytes", "12"),
+        ("field_catalog_sha256", &catalog_hash),
+        ("dictionary_count", &fields.len().to_string()),
+        ("offset_count", &(fields.len() * 2).to_string()),
+    ] {
+        db.execute("INSERT INTO metadata VALUES (?,?)", (key, value))
+            .unwrap();
+    }
+    let raw: String = (0..24)
+        .map(|i| format!("stored-{i:02}\tAlias {i:02}\n"))
+        .collect();
+    let raw = format!("{raw}Fly\\Partner\n");
+    let delimiter_offset = raw.find("Fly").unwrap().to_string();
+    for (id, field) in fields.into_iter().enumerate() {
+        let id = id as i64;
+        db.execute(
+            "INSERT INTO dictionaries VALUES (?,?,?,2)",
+            (id, field, raw.as_bytes()),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO offsets VALUES (?,?,?)",
+            (id, &b"ali"[..], &b"0"[..]),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO offsets VALUES (?,?,?)",
+            (id, &b"\\--part"[..], delimiter_offset.as_bytes()),
+        )
+        .unwrap();
+    }
+    drop(db);
+    let mut cfg = test_config();
+    cfg.release = "FB2026_03".into();
+    cfg.query_field_autocomplete_path = Some(path.0.clone());
+    let client = client_at(&start(cfg.clone())).await;
+    let catalog = call(
+        &client,
+        "query_records",
+        json!({
+            "field_catalog":{"dataset":"fbgn","text":"fbgn-SYMBOL"}
+        }),
+    )
+    .await;
+    assert_eq!(catalog["fields"][0]["autocomplete_available"], true);
+    assert!(catalog["fields"][0].get("popup_values_available").is_none());
+
+    let request = |context, limit, offset| {
+        json!({
+            "field_autocomplete":{"dataset":"FBgn","field":"fbgn-SYMBOL","context":context},
+            "limit":limit,"offset":offset,
+        })
+    };
+    let page = call(&client, "query_records", request("Ali", 2, 0)).await;
+    assert_eq!(page["suggestions"], json!(["stored-00", "stored-01"]));
+    assert_eq!(page["total"], 22);
+    assert_eq!(page["source_truncated"], true);
+    assert_eq!(page["next_offset"], 2);
+    let last = call(&client, "query_records", request("Ali*", 100, 21)).await;
+    assert_eq!(last["suggestions"], json!(["stored-21"]));
+    assert_eq!(last["limit"], 22);
+    assert!(last["next_offset"].is_null());
+    let delimiter = call(&client, "query_records", request("Part", 22, 0)).await;
+    assert_eq!(delimiter["suggestions"], json!(["Fly\\Partner"]));
+    assert_eq!(delimiter["source_truncated"], false);
+    for context in ["stored", " ", "0", "*Ali", "Alias missing"] {
+        let empty = call(&client, "query_records", request(context, 5, 0)).await;
+        assert_eq!(empty["suggestions"], json!([]));
+        assert_eq!(empty["total"], 0);
+        assert_eq!(empty["source_truncated"], false);
+    }
+    let out_of_range = call(&client, "query_records", request("Ali", 5, u32::MAX)).await;
+    assert_eq!(out_of_range["suggestions"], json!([]));
+    assert_eq!(out_of_range["source_truncated"], true);
+    assert!(out_of_range["next_offset"].is_null());
+
+    let too_long_context = "é".repeat(101);
+    for args in [
+        json!({"field_autocomplete":{"dataset":"fbal","field":"fbgn-SYMBOL","context":"A"}}),
+        json!({"field_autocomplete":{"dataset":"fbgn","field":"fbgn-LOCATION_MAX","context":"1"}}),
+        json!({"field_autocomplete":{"dataset":"expression","field":"expression-id","context":"adult"}}),
+        json!({"field_autocomplete":{"dataset":"fbgn","field":"fbgn-SYMBOL","context":"A"},"species":"Dmel"}),
+        json!({"field_autocomplete":{"dataset":"fbgn","field":"fbgn-SYMBOL","context":"A"},"field_values":{ "dataset":"fbgn", "field":"fbgn-NAME"}}),
+        request("bad\nline", 10, 0),
+        request(&too_long_context, 10, 0),
+    ] {
+        let error = call_raw(&client, "query_records", args).await.unwrap();
+        assert_eq!(error.is_error, Some(true));
+        assert_eq!(error.structured_content.unwrap()["error"], "invalid_input");
+    }
+
+    cfg.query_field_autocomplete_path = None;
+    let disabled = client_at(&start(cfg)).await;
+    let unavailable = call_raw(&disabled, "query_records", request("Ali", 10, 0))
+        .await
+        .unwrap();
+    assert_eq!(
+        unavailable.structured_content.unwrap()["error"],
+        "backend_unavailable"
+    );
+}

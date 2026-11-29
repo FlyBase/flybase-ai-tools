@@ -1184,6 +1184,33 @@ number of choices in the dropdown. Occurrence counts come from the source
 dictionary. Values can be browsed even when the field has no typed MCP search
 predicate. See `query_records_selectors` for supported comparisons.
 
+### Suggest QueryBuilder field values as you type
+
+Use `field_catalog` to find fields marked `autocomplete_available`. This
+example requests ordinary editor suggestions for a partially typed gene symbol.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "field_autocomplete": {
+      "dataset": "fbgn",
+      "field": "fbgn-SYMBOL",
+      "context": "Adh"
+    },
+    "limit": 5
+  }
+}
+```
+
+Suggestions follow the ordinary website editor's general dictionary, including
+symbols with species prefixes. The editor uses that dictionary regardless of
+the record query's species scope. The `total` and `next_offset` refer to the
+native window of at most 22 suggestions. A true `source_truncated` is the
+website's indicator for that window. Use `field_values` to browse a published
+dropdown. Specialized GO, expression and genome-location editors have their
+own inputs.
+
 ### Match curated expression terms on one statement
 
 Use `expression_context` to find genes, alleles, insertions, or constructs
