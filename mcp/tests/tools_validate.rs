@@ -335,6 +335,14 @@ async fn website_mode_rejects_unusable_requests_before_contacting_the_website() 
             "invalid_input",
         ),
         (
+            json!({"mode": "website", "ids": ["wg", "CG10480"], "offset": 1, "report_id": "0123456789abcdef".repeat(2)}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg"], "report_id": "0123456789abcdef".repeat(2)}),
+            "invalid_input",
+        ),
+        (
             json!({"mode": "website", "ids": ["wg"], "limit": 0}),
             "invalid_input",
         ),

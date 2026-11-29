@@ -141,10 +141,33 @@ async fn fetch(server: &FlyBaseServer, query: &Query) -> ToolResult<Arc<Report>>
 
 pub(super) async fn validate(
     server: &FlyBaseServer,
-    p: ValidateParams,
+    mut p: ValidateParams,
 ) -> ToolResult<CallToolResult> {
     let offset = p.offset.unwrap_or(0);
     let limit = p.limit.unwrap_or(100);
+    let report_id = match (offset, p.report_id.take()) {
+        (0, None) => None,
+        (0, Some(_)) => {
+            return Err(invalid(
+                "report_id",
+                "omit report_id when starting at offset 0",
+            ));
+        }
+        (_, Some(id))
+            if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+        {
+            Some(
+                u128::from_str_radix(&id, 16)
+                    .map_err(|_| invalid("report_id", "invalid report ID"))?,
+            )
+        }
+        (_, _) => {
+            return Err(invalid(
+                "report_id",
+                "copy the report_id from the first page",
+            ));
+        }
+    };
     let query = Arc::new(Query::new(server.release.clone(), p)?);
     if offset > query.ids.len() {
         return Err(invalid(
@@ -164,10 +187,10 @@ pub(super) async fn validate(
             .await
             .map_err(|error| (*error).clone())?
     } else {
-        REPORTS.get(&query).await.ok_or_else(|| {
+        REPORTS.get(&query).await.filter(|report| Some(report.id) == report_id).ok_or_else(|| {
             invalid(
-                "offset",
-                "no active website report for these inputs; restart at offset 0",
+                "report_id",
+                "no active website report for this report_id and these inputs; restart at offset 0",
             )
         })?
     };
@@ -181,8 +204,7 @@ pub(super) async fn validate(
                 return Err(ToolError::LimitExceeded {
                     tool: TOOL,
                     message: format!(
-                        "input at offset {offset} has too many matches; narrow the website options or continue at offset {}",
-                        offset + 1
+                        "input at offset {offset} has too many matches; narrow the website options"
                     ),
                 });
             }
@@ -201,6 +223,7 @@ pub(super) async fn validate(
         ))
         .link("id_validator", SOURCE_FORM.into())
         .field("mode", json!("website"))
+        .field("report_id", json!(format!("{:032x}", report.id)))
         .field("include_synonyms", json!(query.synonyms))
         .field("include_non_dmel", json!(query.non_dmel))
         .field("results", json!(items))

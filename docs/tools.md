@@ -3181,7 +3181,7 @@ Search the FlyBase wiki: help pages and field-by-field guides to FlyBase reports
 
 ## `validate_ids`
 
-Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use mode=website for the FlyBase ID Validator’s ordered report, with up to 1,000 ID or symbol tokens and its synonyms and non-melanogaster options. In website mode, begin at offset 0 and continue within two minutes. Use resolve for one fuzzy name.
+Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use mode=website for the FlyBase ID Validator’s ordered report, with up to 1,000 ID or symbol tokens and its synonyms and non-melanogaster options. In website mode, begin at offset 0 and continue with report_id within two minutes. Use resolve for one fuzzy name.
 
 ```json
 {
@@ -3233,14 +3233,14 @@ Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, 
       ]
     },
     "include_synonyms": {
-      "description": "Website mode only. Match synonyms and secondary IDs (default true).",
+      "description": "Website mode only. Set the website’s synonyms and secondary IDs checkbox (default true).",
       "type": [
         "boolean",
         "null"
       ]
     },
     "limit": {
-      "description": "Maximum results per page (1 to 1,000). Large results can reduce the number that fit.",
+      "description": "Maximum results per page (1 to 1,000). Defaults to 1,000 in standard mode or 100 in website mode.\nLarge results can reduce the number that fit.",
       "format": "uint",
       "maximum": 1000,
       "minimum": 1,
@@ -3260,6 +3260,15 @@ Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, 
       "minimum": 0,
       "type": [
         "integer",
+        "null"
+      ]
+    },
+    "report_id": {
+      "description": "Website mode only. Required with a positive offset. Copy report_id from the first page.",
+      "maxLength": 32,
+      "minLength": 32,
+      "type": [
+        "string",
         "null"
       ]
     },

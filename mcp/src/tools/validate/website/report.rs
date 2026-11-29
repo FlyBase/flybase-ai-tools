@@ -49,6 +49,7 @@ pub(super) struct Row {
 }
 
 pub(super) struct Report {
+    pub(super) id: u128,
     pub(super) rows: Vec<Row>,
     pub(super) unique_validated_count: usize,
     pub(super) unknown_count: usize,
@@ -76,6 +77,9 @@ impl Report {
         let mut table = None;
         let mut footer = false;
         let mut release_found = false;
+        let mut footer_closed = false;
+        let mut body_closed = false;
+        let mut html_closed = false;
         while let Some(token) = tokens.next() {
             match token {
                 Token::String(text) => {
@@ -89,7 +93,25 @@ impl Report {
                     }
                 }
                 Token::StartTag(tag) if tag.name.as_slice() == b"footer" => footer = true,
-                Token::EndTag(tag) if tag.name.as_slice() == b"footer" => footer = false,
+                Token::EndTag(tag) if tag.name.as_slice() == b"footer" => {
+                    if !footer || !release_found || footer_closed {
+                        return Err(unexpected());
+                    }
+                    footer = false;
+                    footer_closed = true;
+                }
+                Token::EndTag(tag) if tag.name.as_slice() == b"body" => {
+                    if !footer_closed || body_closed {
+                        return Err(unexpected());
+                    }
+                    body_closed = true;
+                }
+                Token::EndTag(tag) if tag.name.as_slice() == b"html" => {
+                    if !body_closed || html_closed {
+                        return Err(unexpected());
+                    }
+                    html_closed = true;
+                }
                 Token::StartTag(tag)
                     if tag.name.as_slice() == b"strong" && attr(&tag, b"id") == Some("release") =>
                 {
@@ -110,17 +132,17 @@ impl Report {
                 }
                 Token::StartTag(tag) if tag.name.as_slice() == b"table" => {
                     let body = element(&mut tokens, b"table").ok_or_else(unexpected)?;
-                    if let Some(rows) = read_table(body)? {
-                        if counts.is_none() || table.replace(rows).is_some() {
-                            return Err(unexpected());
-                        }
+                    if let Some(rows) = read_table(body)?
+                        && (counts.is_none() || table.replace(rows).is_some())
+                    {
+                        return Err(unexpected());
                     }
                 }
                 _ => {}
             }
         }
         let (submitted, unique_validated_count, unknown_count) = counts.ok_or_else(unexpected)?;
-        if !release_found || submitted != query.ids.len() {
+        if !html_closed || submitted != query.ids.len() {
             return Err(unexpected());
         }
         let rows = bind_rows(
@@ -130,6 +152,7 @@ impl Report {
             unknown_count,
         )?;
         Ok(Self {
+            id: rand::random(),
             rows,
             unique_validated_count,
             unknown_count,
@@ -567,6 +590,8 @@ mod tests {
             good.replace(FOOTER, &format!("<!--{FOOTER}-->")),
             good.replace(FOOTER, &format!("<template>{FOOTER}</template>")),
             good.trim_end_matches("</html>").into(),
+            good.replace("</footer>", ""),
+            good.replace("</body>", ""),
             good.replacen("</table>", "", 1),
             good.replacen("<td> Gene </td>", "<td> Gene </td><td> unexpected </td>", 1),
             good.replacen("/reports/FBgn0284084", "/reports/FBgn0000001", 1),

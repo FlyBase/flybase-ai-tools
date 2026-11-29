@@ -188,12 +188,12 @@ website’s class label, symbol and report link when available, plus its update 
 flags. The result status is `matched`, `updated`, `ambiguous`, `unknown` or `not_displayed`.
 `not_displayed` means the website omitted the input with non-melanogaster matches disabled.
 
-Website mode accepts up to 1,000 individual ID or symbol tokens per request. Synonym and
-secondary ID matching is enabled by default. Set `include_synonyms` to `false` to turn off that
-option, or set `include_non_dmel` to `true` to return non-melanogaster matches. The website
-also checks aliases when the non-melanogaster option is enabled. Use `limit` to choose a page
+Website mode accepts up to 1,000 individual ID or symbol tokens per request. The website’s synonyms and
+secondary IDs checkbox is enabled by default. Set `include_synonyms` to `false` to clear it.
+The website’s fallback lookups still apply. Set `include_non_dmel` to `true` to return
+non-melanogaster matches and enable the website’s alias lookup. Use `limit` to choose a page
 size from 1 to 1,000, with a default of 100. Response size may reduce the page size. Resend the
-same list and options with each `next_offset` within two minutes. `unique_validated_count` and
+same list and options with `report_id` and each `next_offset` within two minutes. `unique_validated_count` and
 `unknown_count` describe the full website report and count unique IDs and inputs respectively.
 The submitted tokens go to the FlyBase website.
 
