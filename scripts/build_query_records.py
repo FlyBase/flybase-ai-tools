@@ -14,6 +14,7 @@ import tempfile
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
+from query_gbrowse_catalog import EXON_FIELD, build_gbrowse_exons
 from query_go_catalog import build_go_catalog
 
 CLASSES = {
@@ -469,6 +470,8 @@ def build(args):
         raise ValueError("provide both GO sources and their SHA-256 pins together")
     if not any(go_sources):
         go_sources = None
+    if bool(args.gbrowse_exon_catalog) != bool(args.gbrowse_exon_catalog_sha256):
+        raise ValueError("provide the GBrowse exon catalog and its manifest SHA-256 together")
     dump_digest = sha256(args.flymart_dump)
     if dump_digest != args.flymart_sha256:
         raise ValueError("FlyMart dump checksum mismatch")
@@ -493,6 +496,12 @@ def build(args):
                     **{f"{kind}_rows": str(count) for kind, count in class_counts.items()},
                 }.items())
                 go = build_go_catalog(db, *go_sources) if go_sources else None
+                gbrowse = None
+                if args.gbrowse_exon_catalog:
+                    gbrowse = build_gbrowse_exons(
+                        db, args.gbrowse_exon_catalog, args.gbrowse_exon_catalog_sha256, args.release
+                    )
+                    field_counts["gene"][EXON_FIELD] = gbrowse["dmel_gene_counts"]
             db.execute("detach database native_species")
             db.execute("analyze")
             if db.execute("pragma integrity_check").fetchone() != ("ok",):
@@ -506,7 +515,8 @@ def build(args):
     return {"release": args.release, "flymart_sha256": dump_digest, "record_counts": class_counts,
             "species_filter_sha256": species_digest, "species_member_counts": species_counts,
             "fields": field_counts, "dictionaries": dictionary_counts, "sqlite_bytes": size,
-            "sqlite_sha256": digest, **({"go_catalog": go} if go else {})}
+            "sqlite_sha256": digest, **({"go_catalog": go} if go else {}),
+            **({"gbrowse_exon_catalog": gbrowse} if gbrowse else {})}
 
 
 def main():
@@ -522,6 +532,8 @@ def main():
     parser.add_argument("--go-associations-sha256")
     parser.add_argument("--go-hierarchy", type=Path, help="release go-basic.obo.gz")
     parser.add_argument("--go-hierarchy-sha256")
+    parser.add_argument("--gbrowse-exon-catalog", type=Path, help="release GBrowse chromosome catalog directory")
+    parser.add_argument("--gbrowse-exon-catalog-sha256", help="pinned SHA-256 of its query-gbrowse.json manifest")
     parser.add_argument("--output", required=True, type=Path)
     print(json.dumps(build(parser.parse_args()), indent=2, sort_keys=True))
 

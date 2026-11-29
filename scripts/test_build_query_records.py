@@ -13,6 +13,7 @@ from build_query_records import (
     numeric_cell, parse_dictionary, records, row_values, rows, scoped_insert, sha256,
 )
 
+from query_gbrowse_catalog import ARMS, build_gbrowse_exons
 from query_go_catalog import build_go_catalog
 
 
@@ -65,6 +66,55 @@ class QueryRecordSourceTests(unittest.TestCase):
                         )
                         self.assertEqual(db.execute("SELECT * FROM go_children").fetchall(),
                                          [("GO:0000001", "GO:0000002")])
+
+    def test_gbrowse_build_pins_scalar_gene_counts_and_active_species(self):
+        with tempfile.TemporaryDirectory() as root, closing(sqlite3.connect(":memory:")) as db:
+            root = Path(root)
+            chromosome = root / "X.tsv"
+            source = (
+                b"gene\tAdh\t-\t3..8\tFBgn0000055\tFlyBase:FBgn0000055;NExons=118;\n"
+                b"gene\tLegacy\t-\t30..80\tFBgn0031099\tFlyBase:FBgn0031099;NExons=6;\n"
+            )
+            for arm in ARMS:
+                (root / f"{arm}.tsv").write_bytes(source if arm == "X" else b"")
+            manifest = root / "query-gbrowse.json"
+
+            def seal():
+                manifest.write_text(json.dumps({"schema": 1, "release": "FB2026_03",
+                    "scope": "full-six-chromosome-catalogs", "files": {
+                        path.name: {"bytes": path.stat().st_size, "sha256": sha256(path)}
+                        for path in root.glob("*.tsv")
+                    }}))
+                return sha256(manifest)
+
+            pin = seal()
+            db.executescript(SCHEMA.read_text())
+            db.executescript("""
+                ATTACH DATABASE ':memory:' AS native_species;
+                CREATE TABLE native_species.members(species TEXT,id BLOB,value BLOB);
+                INSERT INTO native_species.members VALUES
+                    ('Dmel',cast('FBgn0000055' AS BLOB),x'31'),
+                    ('Dmel',cast('FBgn0031099' AS BLOB),x'30');
+                INSERT INTO records(id,data_class,species,symbol,location_arm)
+                    VALUES ('FBgn0000055','gene','Dmel','Adh','2R');
+            """)
+            with self.assertRaisesRegex(ValueError, "does not match QueryBuilder record"):
+                build_gbrowse_exons(db, root, pin, "FB2026_03")
+            db.execute("UPDATE records SET location_arm='X'")
+            with self.assertRaisesRegex(ValueError, "manifest checksum mismatch"):
+                build_gbrowse_exons(db, root, "0" * 64, "FB2026_03")
+            chromosome.write_bytes(source.replace(b"NExons=118", b"NExons=2,3"))
+            with self.assertRaisesRegex(ValueError, "source checksum mismatch"):
+                build_gbrowse_exons(db, root, pin, "FB2026_03")
+            with self.assertRaisesRegex(ValueError, "invalid published scalar"):
+                build_gbrowse_exons(db, root, seal(), "FB2026_03")
+            chromosome.write_bytes(source)
+            result = build_gbrowse_exons(db, root, seal(), "FB2026_03")
+            self.assertEqual((result["raw_gene_counts"], result["dmel_gene_counts"]), (2, 1))
+            self.assertEqual(db.execute("SELECT * FROM named_values").fetchall(),
+                             [("FBgn0000055", "gbrowse_exon_count", 118)])
+            self.assertEqual(db.execute("SELECT website_field,record_count FROM field_catalog").fetchall(),
+                             [("gbrowse-exonn", 1)])
 
     def test_dump_release_requires_complete_name(self):
         self.assertEqual(RELEASE.match(b"-- Host: host  Database: FB2026_03\n")[1], b"FB2026_03")

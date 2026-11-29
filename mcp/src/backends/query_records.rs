@@ -254,6 +254,7 @@ impl Field {
 }
 
 const FIELD_SPECS: &str = include_str!("../../data/query_records_fields.tsv");
+const GBROWSE_EXON_COUNT: &str = "gbrowse_exon_count";
 
 fn load_fields(db: &Connection) -> Result<BTreeMap<RecordClass, Vec<Field>>> {
     let mut fields: BTreeMap<RecordClass, Vec<Field>> = BTreeMap::new();
@@ -686,6 +687,12 @@ impl Query {
         let mut expression = String::new();
         for (index, clause) in clauses.iter().enumerate() {
             let field = catalog.field(class, &clause.field, "clauses")?;
+            if field.key == GBROWSE_EXON_COUNT && species != Some("Dmel") {
+                return Err(invalid(
+                    "species",
+                    "use species Dmel for gbrowse_exon_count, including with within_ids",
+                ));
+            }
             let mut condition = if field.base
                 || matches!(field.mode, Mode::GoTerm | Mode::ExpressionStatement)
             {
@@ -885,6 +892,9 @@ impl QueryRecords {
                     dictionary: false,
                 });
             }
+        }
+        if let Some(field) = gbrowse_exon_count_field(&db)? {
+            fields.entry(RecordClass::Gene).or_default().push(field);
         }
         let known = db
             .prepare("SELECT data_class, selector FROM known_fields")?
@@ -1176,6 +1186,59 @@ impl QueryRecords {
     }
 }
 
+fn gbrowse_exon_count_field(db: &Connection) -> Result<Option<Field>> {
+    let field = db
+        .query_row(
+            "SELECT label, website_field, record_count FROM field_catalog
+             WHERE data_class='gene' AND selector=?",
+            [GBROWSE_EXON_COUNT],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)?)),
+        )
+        .optional()?;
+    let source_pin: Option<String> = db
+        .query_row(
+            "SELECT value FROM metadata WHERE key='gbrowse_exon_catalog_sha256'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let (actual, valid): (i64, i64) = db.query_row(
+        "SELECT count(*), count(CASE WHEN typeof(value)='integer' AND value BETWEEN 1 AND 2147483647 THEN 1 END)
+         FROM named_values WHERE field=?",
+        [GBROWSE_EXON_COUNT],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let Some((label, website_field, expected)) = field else {
+        ensure!(
+            source_pin.is_none() && actual == 0,
+            "incomplete GBrowse gene exon-count field"
+        );
+        return Ok(None);
+    };
+    let pinned = source_pin.is_some_and(|digest| {
+        digest.len() == 64
+            && digest
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    });
+    ensure!(
+        pinned
+            && website_field == "gbrowse-exonn"
+            && actual > 0
+            && actual == expected
+            && actual == valid,
+        "incomplete GBrowse gene exon-count field"
+    );
+    Ok(Some(Field {
+        key: GBROWSE_EXON_COUNT,
+        website_field,
+        label,
+        mode: Mode::Numeric,
+        base: false,
+        dictionary: false,
+    }))
+}
+
 fn has_go_catalog(db: &Connection) -> Result<bool> {
     let metadata = |key: &str| {
         db.query_row("SELECT value FROM metadata WHERE key=?", [key], |row| {
@@ -1298,6 +1361,16 @@ fn backend_error(error: impl std::fmt::Display) -> ToolError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partially_installed_gbrowse_counts_are_rejected() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../data/query_records_schema.sql"))
+            .unwrap();
+        db.execute_batch("INSERT INTO named_values VALUES ('FBgn0000055','gbrowse_exon_count',6);")
+            .unwrap();
+        assert!(gbrowse_exon_count_field(&db).is_err());
+    }
 
     #[tokio::test]
     async fn over_budget_scan_is_interrupted_and_reader_recovers() {

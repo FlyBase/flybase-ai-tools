@@ -1505,3 +1505,151 @@ async fn website_field_catalog_requires_matching_release() {
         "backend_unavailable"
     );
 }
+
+#[tokio::test]
+async fn published_gbrowse_exon_counts_require_dmel_scope_and_compose() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-gbrowse-{:032x}.sqlite",
+        rand::random::<u128>()
+    )));
+    catalog(&path.0);
+    Connection::open(&path.0)
+        .unwrap()
+        .execute_batch(
+            "UPDATE metadata SET value='FB2026_03' WHERE key='release';
+             INSERT INTO metadata VALUES ('gbrowse_exon_catalog_sha256',
+                 '7db2a9544e910d46eab1cafa698c32a5f16966d30077da1e7335f1dda562d258');
+             INSERT INTO field_catalog VALUES ('gene','gbrowse_exon_count','GBrowse count','gbrowse-exonn',2);
+             INSERT INTO named_values VALUES ('FBgn0000055','gbrowse_exon_count',5),
+                                             ('FBgn0004647','gbrowse_exon_count',118);
+             UPDATE records SET location_arm='2L' WHERE id='FBgn0000055';",
+        )
+        .unwrap();
+    let mut cfg = test_config();
+    cfg.release = "FB2026_03".into();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let options = call(&client, "query_records", json!({"list_options":true})).await;
+    let offering: Vec<_> =
+        options["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|class| {
+                class["fields"].as_array().unwrap().iter().any(|field| {
+                    field["field"] == "gbrowse_exon_count" && field["kind"] == "integer"
+                })
+            })
+            .map(|class| &class["data_class"])
+            .collect();
+    assert_eq!(offering, [&json!("gene")]);
+    let original = call(
+        &client,
+        "query_records",
+        json!({"field_catalog":{"dataset":"gbrowse"}}),
+    )
+    .await;
+    assert_eq!(original["total"], 6);
+    let original_fields = original["fields"].as_array().unwrap();
+    let exon = original_fields
+        .iter()
+        .find(|field| field["website_field"] == "gbrowse-exonn")
+        .unwrap();
+    assert_eq!(exon["query_records_selectors"][0]["data_class"], "gene");
+    assert_eq!(
+        exon["query_records_selectors"][0]["field"],
+        "gbrowse_exon_count"
+    );
+    let linked: Vec<_> = original_fields
+        .iter()
+        .filter(|field| field["query_records_selectors"] != json!([]))
+        .collect();
+    assert_eq!(linked, [exon]);
+    let count = |predicate: Value| json!({"field":"gbrowse_exon_count","predicate":predicate});
+    let bounded = json!({"data_class":"gene","clauses":[
+        {"field":"location_arm","predicate":{"operator":"equals","value":"2L"}},
+        {"join":"and","field":"gbrowse_exon_count","predicate":{"operator":"between","min":2,"max":5}}
+    ]});
+    let direct = call(&client, "query_records", bounded.clone()).await;
+    assert_eq!(direct["ids"], json!(["FBgn0000055"]));
+    let high = count(json!({"operator":"greater_than","value":99}));
+    let selected = json!(["FBgn0000055", "FBgn0004647", "FBgn0024618"]);
+    let positive = call(
+        &client,
+        "query_records",
+        json!({"data_class":"gene","species":"Dmel","clauses":[high],"within_ids":selected}),
+    )
+    .await;
+    assert_eq!(positive["ids"], json!(["FBgn0004647"]));
+    let missing = call(
+        &client,
+        "query_records",
+        json!({"data_class":"gene","clauses":[count(json!({"operator":"is_null"}))]}),
+    )
+    .await;
+    assert_eq!(missing["ids"], json!(["FBgn0024618"]));
+    for scope in [
+        json!({"species":"all"}),
+        json!({"species":"Dsim"}),
+        json!({"within_ids":selected}),
+    ] {
+        let mut arguments = bounded.clone();
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(scope.as_object().unwrap().clone());
+        let error = call_raw(&client, "query_records", arguments)
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(error["error"], "invalid_input");
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("use species Dmel")
+        );
+    }
+
+    let original = "target=fbgn\nspecies=Dmel\nAND\tgbrowse\tgbrowse-exonn\tExon count\t>5\tno\n";
+    let opened = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"open","query_text":original}}),
+    )
+    .await;
+    let portable = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"save","document":opened["document"]}}),
+    )
+    .await;
+    assert_eq!(portable["query_text"], original);
+    for (query_text, expected) in [
+        (original.to_owned(), "specialized source"),
+        (
+            original.replace("\tgbrowse\t", "\tfbgn\t"),
+            "same record class",
+        ),
+        (
+            original.replace("\tgbrowse\tgbrowse-exonn", "\tfbgn\tfbgn-gbrowse-exonn"),
+            "invalid segment field",
+        ),
+    ] {
+        let result = call_raw(
+            &client,
+            "query_records",
+            json!({"saved_query":{"action":"run","query_text":query_text}}),
+        )
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+        assert_eq!(result["error"], "invalid_input");
+        assert!(
+            result["message"].as_str().unwrap().contains(expected),
+            "{result}"
+        );
+    }
+}

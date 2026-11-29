@@ -1031,6 +1031,28 @@ When `query_records` lists `go_term` for genes, use it with an exact GO accessio
 }
 ```
 
+### Find D. melanogaster genes by published GBrowse exon count
+
+When `query_records` lists `gbrowse_exon_count`, use `between` with inclusive bounds or another numeric comparison. This example selects genes with published counts from 2 through 5. The released GBrowse catalog stores a gene-level count. Use `is_null` for genes without a published count. Always set `species` to `Dmel` when combining this field with `within_ids`. Other species scopes, including `all`, are unsupported for this field.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "gene",
+    "species": "Dmel",
+    "clauses": [
+      {
+        "field": "gbrowse_exon_count",
+        "predicate": {"operator": "between", "min": 2, "max": 5}
+      }
+    ]
+  }
+}
+```
+
+`greater_than` includes every published count above the threshold. To reproduce the original GBrowse `>5` input, use `between` with 6 through 99 because its shorthand defaults to an upper bound of 99. Add a `location_arm` equality clause to restrict the query to a chromosome arm. Use typed clauses to run this field. Saved GBrowse segments can be opened and saved for use on the website.
+
 ### Filter a selected list by class or species
 
 `filter_hitlist` applies FlyBase's HitList class and species facets to up to
