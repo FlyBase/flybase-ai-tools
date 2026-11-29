@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 
-const API: &str = "https://flybase.org/api/v1.0.7/expression/tools";
+const ENDPOINT: website::SearchEndpoint = website::SearchEndpoint::ExpressionDrivers;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 type Ids = Arc<Vec<String>>;
 static RESULTS: LazyLock<Cache<(String, String), Ids>> = LazyLock::new(|| {
@@ -111,7 +111,7 @@ fn request(p: &QuickParams) -> ToolResult<Url> {
             "expression_driver takes a gene query or expression criteria, plus offset and limit",
         ));
     }
-    let mut url = Url::parse(API).expect("fixed FlyBase API URL");
+    let mut url = Url::parse(ENDPOINT.url()).expect("fixed FlyBase API URL");
     match (&p.query, &p.criteria) {
         (Some(q), None) => {
             let q = term("query", q)?;
@@ -233,8 +233,8 @@ pub(super) async fn search(server: &FlyBaseServer, p: &QuickParams) -> ToolResul
     let ids = RESULTS
         .try_get_with((server.release.clone(), url.to_string()), async {
             let _permit = server.limits.website(TOOL).await?;
-            let response = website::client(TOOL)?
-                .get(url.clone())
+            let response = ENDPOINT
+                .request(TOOL, url.query())?
                 .send()
                 .await
                 .map_err(|_| unavailable("expression-driver lookup unavailable"))?;
@@ -298,12 +298,12 @@ mod tests {
         let p = serde_json::from_value(json!({"mode":"expression_driver", "criteria":{"anatomy":"wing disc","anatomy_qualifier":"dorsal"}})).unwrap();
         assert_eq!(
             request(&p).unwrap().as_str(),
-            format!("{API}?anatomy=wing+disc&anatomyq=dorsal")
+            format!("{}?anatomy=wing+disc&anatomyq=dorsal", ENDPOINT.url())
         );
     }
     #[test]
     fn accepts_only_verified_ordered_driver_ids() {
-        let url = Url::parse(&format!("{API}?gene=elav")).unwrap();
+        let url = Url::parse(&format!("{}?gene=elav", ENDPOINT.url())).unwrap();
         let reply = json!({"resultset":{"api_version":"1.0","data_provider":"FlyBase","data_version":"FB2026_03","query_url":url.as_str(),"result":[{"id":"FBal0000001"},{"id":"FBal0000002"}]}});
         let raw = reply.to_string();
         assert_eq!(membership(&raw, &url, "FB2026_03").unwrap().len(), 2);
