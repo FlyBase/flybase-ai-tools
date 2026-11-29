@@ -1901,11 +1901,70 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
 
 ## `quick_search`
 
-Search using FlyBase website QuickSearch. Select everything for full text, id_symbol_name for IDs, symbols and names, references for publication fields, or protein_domain for D. melanogaster genes by InterPro domain ID, signature name or UniProt protein family. Select disease for disease terms, models and associated genes or alleles. Select gene_group, pathway or complex for the respective annotation types. Select go to find Gene Ontology terms by name, synonym, accession and optional aspect. Search a website data class with record_class in the general text modes. Paged IDs are returned in website order. Website HitList results include counts and support class and species filters.
+Search using FlyBase website QuickSearch. Select everything for full text, id_symbol_name for IDs, symbols and names, references for publication fields, or protein_domain for D. melanogaster genes by InterPro domain ID, signature name or UniProt protein family. Select disease for disease terms, models and associated genes or alleles. Select gene_group, pathway or complex for the respective annotation types. Select go to find Gene Ontology terms by name, synonym, accession and optional aspect. Search a website data class with record_class in the general text modes. Paged IDs are returned in website order. Website HitList results include counts and support class and species filters. Use curated_expression or phenotype for coordinated annotation criteria and expression_driver for driver alleles matching a gene or expression pattern.
 
 ```json
 {
   "$defs": {
+    "Criteria": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Expression"
+        },
+        {
+          "$ref": "#/$defs/Phenotype"
+        }
+      ]
+    },
+    "Expression": {
+      "additionalProperties": false,
+      "description": "Find genes using fields of the same curated expression annotation, across species.",
+      "properties": {
+        "anatomy": {
+          "description": "Anatomy term or cell type name or ID.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "anatomy_qualifier": {
+          "description": "Qualifier on the anatomy or cell type.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cellular_component": {
+          "description": "GO cellular component name or ID.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cellular_component_qualifier": {
+          "description": "Qualifier on the subcellular location.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "description": "Developmental stage name or ontology ID.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage_qualifier": {
+          "description": "Qualifier on the developmental stage.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "GoAspect": {
       "enum": [
         "all",
@@ -1914,6 +1973,55 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
         "cellular_component"
       ],
       "type": "string"
+    },
+    "Phenotype": {
+      "additionalProperties": false,
+      "description": "Find Dmel alleles matching the supplied class and affected-anatomy groups.",
+      "properties": {
+        "affected_anatomy": {
+          "description": "Affected tissue or cell type.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "anatomy_refinement": {
+          "description": "First qualifier for the affected tissue or cell type.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "anatomy_refinement_qualifier": {
+          "description": "Additional qualifier for the affected tissue or cell type.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "class_refinement": {
+          "description": "First class refinement, such as recessive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "class_refinement_qualifier": {
+          "description": "Additional class refinement from the website form.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phenotype_class": {
+          "description": "Phenotypic class, such as lethal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "QuickMode": {
       "enum": [
@@ -1925,7 +2033,10 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
         "gene_group",
         "pathway",
         "complex",
-        "go"
+        "go",
+        "expression_driver",
+        "curated_expression",
+        "phenotype"
       ],
       "type": "string"
     },
@@ -2007,6 +2118,17 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
         "null"
       ]
     },
+    "criteria": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Criteria"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Curated annotation fields for curated_expression, expression_driver or phenotype. Supply term names or ontology IDs. Each value is a literal term of up to 256 bytes. For curated_expression and phenotype, the characters . * [ ^ $ \\ { }, ASCII percent escapes, control characters and numeric field prefixes are unsupported. When a name contains excluded punctuation, supply its ontology ID if available. For expression_driver supply a primary stage (FBdv), anatomy (FBbt) or subcellular term. Driver qualifiers and subcellular IDs use FBbt, FBdv or FBcv. Use the named qualifier fields for refinements."
+    },
     "go_aspect": {
       "anyOf": [
         {
@@ -2036,7 +2158,7 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
     },
     "mode": {
       "$ref": "#/$defs/QuickMode",
-      "description": "protein_domain searches Dmel protein domains and families. everything searches full website text. id_symbol_name uses the website's ID, Symbol, Name fields. references searches publication fields. disease, gene_group, pathway, complex and go use their respective QuickSearch tabs."
+      "description": "protein_domain searches Dmel protein domains and families. everything searches full website text. id_symbol_name uses the website's ID, Symbol, Name fields. references searches publication fields. disease, gene_group, pathway, complex and go search their respective tabs. expression_driver finds driver alleles for a gene or expression pattern. curated_expression finds genes with matching expression annotations. phenotype finds Dmel alleles with matching phenotypic classes or affected anatomy."
     },
     "offset": {
       "description": "Number of IDs to skip. Continue using next_offset.",
@@ -2048,7 +2170,7 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
       ]
     },
     "query": {
-      "description": "Search text. In references mode, query searches any reference field and can be combined with other publication fields. In other modes query is required. Wildcards may accompany text.",
+      "description": "Search text. In expression_driver mode use a FlyBase gene ID or symbol here, or use expression criteria instead. Required for protein_domain, everything and id_symbol_name. In references mode, query searches any reference field and can be combined with other publication fields. Wildcards may accompany regular website searches. Driver mode uses exact gene symbols or complete FBgn identifiers. An empty name-based driver search is ambiguous; retry with complete IDs.",
       "type": [
         "string",
         "null"
@@ -2073,7 +2195,7 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
       ]
     },
     "result_classes": {
-      "description": "Class facet filters over the resulting hit list, independent of record_class. Omit or pass [] to include all matching classes. Unavailable in go and protein_domain.",
+      "description": "Class facet filters over the resulting hit list, independent of record_class. Omit or pass [] to include all matching classes. Available for text, reference, disease, gene group, pathway and complex results.",
       "items": {
         "$ref": "#/$defs/RecordClass"
       },
@@ -2084,7 +2206,7 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
       ]
     },
     "species_categories": {
-      "description": "Website species categories. Omit for the website default selection, pass [] for every category, or list specific categories. Unavailable in go and protein_domain.",
+      "description": "Website species categories. Omit for the website default selection, pass [] for every category, or list specific categories. Available for text, reference, disease, gene group, pathway and complex results.",
       "items": {
         "$ref": "#/$defs/SpeciesCategory"
       },

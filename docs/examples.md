@@ -11,6 +11,34 @@ Every tool's arguments are listed in [tools.md](tools.md).
 Most tools need a FlyBase ID. When you give a symbol or a name, the assistant usually calls `resolve` first and
 then passes the ID on. Those extra `resolve` steps are left out below.
 
+## Find expression drivers
+
+“Which expression-driver alleles are associated with elav?”
+
+```json
+{"name":"quick_search","arguments":{"mode":"expression_driver","query":"elav"}}
+```
+
+FlyBase FB2026_03 returns 12 allele IDs. To look for a driver with an expression pattern, supply `criteria` instead of a gene query. For example, `{"anatomy":"wing disc","anatomy_qualifier":"dorsal"}` finds 15 alleles. The results can be paged and passed to `batch_download` for their symbols.
+
+## Search expression annotations and phenotypes
+
+“Which genes have curated expression in the mushroom body during the third instar larval stage?”
+
+```json
+{"name":"quick_search","arguments":{"mode":"curated_expression","criteria":{"stage":"third instar larval stage","anatomy":"mushroom body"},"limit":20}}
+```
+
+The FB2026_03 result contains 29 gene IDs. Use the returned `next_offset` for the rest. Pass the IDs to `batch_download` for symbols or other fields. Each form value accepts up to 256 bytes. Use a literal term name or its ontology ID. If a name contains regex punctuation (`.`, `*`, `[`, `^`, `$`, `\`, `{`, `}`), use the ID when available. The form also rejects control characters, percent-encoded ASCII and numeric field prefixes.
+
+“Which D. melanogaster alleles have both a lethal phenotype and an affected fat body?”
+
+```json
+{"name":"quick_search","arguments":{"mode":"phenotype","criteria":{"phenotype_class":"lethal","affected_anatomy":"fat body"},"limit":10}}
+```
+
+This query returns 324 allele IDs in FB2026_03. Each group of refinements narrows the corresponding annotation. A record must satisfy both groups when both are supplied.
+
 ## Identify genes, alleles, and other entities
 
 `resolve`, `search`, `quick_search`, `validate_ids`, `list_species`
