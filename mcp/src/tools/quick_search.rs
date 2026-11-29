@@ -1,4 +1,9 @@
-//! Protein-domain and family search using FlyBase's normal, release-checked form.
+//! Search FlyBase using its ordinary, release-checked website forms.
+mod go;
+mod snapshot;
+
+use self::go::GoAspect;
+use self::snapshot::{RecordClass, SpeciesCategory};
 use crate::{
     backends::website,
     error::{ToolError, ToolResult},
@@ -12,7 +17,7 @@ use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
 };
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     collections::BTreeMap,
@@ -41,28 +46,78 @@ static DOMAINS: LazyLock<DomainCache> = LazyLock::new(|| {
         .build()
 });
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum QuickMode {
     ProteinDomain,
+    Everything,
+    IdSymbolName,
+    References,
+    Disease,
+    GeneGroup,
+    Pathway,
+    Complex,
+    Go,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuickParams {
-    /// protein_domain searches annotated domains and protein families in D. melanogaster genes.
+    /// protein_domain searches Dmel protein domains and families. everything searches full website text. id_symbol_name uses the website's ID, Symbol, Name fields. references searches publication fields. disease, gene_group, pathway, complex and go use their respective QuickSearch tabs.
     pub mode: QuickMode,
-    /// InterPro accession, domain signature or UniProt protein family name. A wildcard may accompany text.
-    pub query: String,
+    /// Search text. In references mode, query searches any reference field and can be combined with other publication fields. In other modes query is required. Wildcards may accompany text.
+    pub query: Option<String>,
+    /// GO only. Search all branches by default, or select molecular_function, biological_process, or cellular_component.
+    pub go_aspect: Option<GoAspect>,
+    /// Website Data Class selector for everything/id_symbol_name. FBtp includes FBmc and FBms, as in the website Data Class tab.
+    pub record_class: Option<RecordClass>,
+    /// Class facet filters over the resulting hit list, independent of record_class. Omit or pass [] to include all matching classes. Unavailable in go and protein_domain.
+    #[schemars(length(max = 35))]
+    pub result_classes: Option<Vec<RecordClass>>,
+    /// Website species categories. Omit for the website default selection, pass [] for every category, or list specific categories. Unavailable in go and protein_domain.
+    #[schemars(length(max = 15))]
+    pub species_categories: Option<Vec<SpeciesCategory>>,
+    /// References only. Author text accepts website Boolean operators, e.g. Nusslein-Volhard NOT Wieschaus.
+    pub author: Option<String>,
+    /// References only. Publication year, range, inclusive < or > bound, or exclusion using NOT or !.
+    pub year: Option<String>,
+    /// References only. Text to search in the publication title or abstract.
+    pub r#abstract: Option<String>,
+    /// References only. Publication journal name or abbreviation.
+    pub journal: Option<String>,
+    /// References only. Publication type, e.g. paper or review.
+    pub r#type: Option<String>,
+    /// References only. FlyBase FBrf ID, PMID, PMCID or DOI.
+    pub reference_id: Option<String>,
     /// Hits per page (default 25, maximum 100).
     pub limit: Option<u32>,
     /// Number of IDs to skip. Continue using next_offset.
     pub offset: Option<u32>,
 }
 
+impl QuickParams {
+    fn has_reference_fields(&self) -> bool {
+        self.author.is_some()
+            || self.year.is_some()
+            || self.r#abstract.is_some()
+            || self.journal.is_some()
+            || self.r#type.is_some()
+            || self.reference_id.is_some()
+    }
+}
+
 fn unavailable(msg: &str) -> ToolError {
     website::unavailable(TOOL, msg)
 }
+
+fn invalid(arg: &'static str, message: &str) -> ToolError {
+    ToolError::InvalidInput {
+        tool: TOOL,
+        arg,
+        message: message.into(),
+    }
+}
+
 fn query_text(raw: &str) -> ToolResult<&str> {
     let q = raw.trim();
     if raw.chars().any(char::is_control)
@@ -123,15 +178,7 @@ fn domain_ids(html: &str, release: &str) -> ToolResult<Vec<String>> {
 }
 
 async fn html_body(response: Response) -> ToolResult<String> {
-    if !response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(';').next())
-        .is_some_and(|s| s.trim().eq_ignore_ascii_case("text/html"))
-    {
-        return Err(unavailable("expected an HTML result from FlyBase"));
-    }
+    website::check_content_type(TOOL, &response, "text/html")?;
     website::body(TOOL, response, MAX_BODY).await
 }
 
@@ -187,7 +234,7 @@ async fn load_domains(query: &str, release: &str) -> ToolResult<DomainIds> {
 impl FlyBaseServer {
     #[tool(
         name = "quick_search",
-        description = "Find D. melanogaster genes by InterPro domain ID, signature name or UniProt protein family using FlyBase QuickSearch. Set mode to protein_domain. Returns the exact matching gene IDs in website order with a total and paged results. Pass the IDs to batch_download to export gene fields."
+        description = "Search using FlyBase website QuickSearch. Select everything for full text, id_symbol_name for IDs, symbols and names, references for publication fields, or protein_domain for D. melanogaster genes by InterPro domain ID, signature name or UniProt protein family. Select disease for disease terms, models and associated genes or alleles. Select gene_group, pathway or complex for the respective annotation types. Select go to find Gene Ontology terms by name, synonym, accession and optional aspect. Search a website data class with record_class in the general text modes. Paged IDs are returned in website order. Website HitList results include counts and support class and species filters."
     )]
     pub async fn quick_search(
         &self,
@@ -195,16 +242,33 @@ impl FlyBaseServer {
     ) -> Result<CallToolResult, ErrorData> {
         let started = Instant::now();
         let result = async {
-            let query = query_text(&p.query)?;
-            let ids = match p.mode {
-                QuickMode::ProteinDomain => DOMAINS
-                    .try_get_with((self.release.clone(), query.to_owned()), async {
-                        let _permit = self.limits.website(TOOL).await?;
-                        load_domains(query, &self.release).await
-                    })
-                    .await
-                    .map_err(|e| (*e).clone())?,
-            };
+            if p.mode == QuickMode::Go {
+                return go::search(self, &p).await;
+            }
+            if p.go_aspect.is_some() {
+                return Err(invalid("go_aspect", "use go mode to select a GO aspect"));
+            }
+            if p.mode != QuickMode::ProteinDomain {
+                return snapshot::search(self, &p).await;
+            }
+            if p.record_class.is_some()
+                || p.result_classes.is_some()
+                || p.species_categories.is_some()
+                || p.has_reference_fields()
+            {
+                return Err(invalid(
+                    "mode",
+                    "protein_domain searches Dmel genes with no additional filters",
+                ));
+            }
+            let query = query_text(p.query.as_deref().unwrap_or_default())?;
+            let ids = DOMAINS
+                .try_get_with((self.release.clone(), query.to_owned()), async {
+                    let _permit = self.limits.website(TOOL).await?;
+                    load_domains(query, &self.release).await
+                })
+                .await
+                .map_err(|e| (*e).clone())?;
             let offset = p.offset.unwrap_or(0) as usize;
             let limit = clamp_limit(p.limit) as usize;
             let start = offset.min(ids.len());

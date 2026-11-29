@@ -2,8 +2,7 @@
 
 These are questions a biologist might type to an assistant connected to the FlyBase MCP server
 (`https://mcp.flybase.org/mcp`). Each one shows the tool call the assistant makes and what comes back.
-Every call below was run against the live server on 2026-10-13 (FlyBase release FB2026_03). The IDs and
-counts quoted are from those responses. They will drift as FlyBase releases change.
+The examples use FlyBase release FB2026_03. IDs and counts can change between releases.
 
 You never have to write these calls yourself. Ask the question in plain language and the assistant picks the
 tool. The calls are here so you can see what the server can answer, and so client developers can test it.
@@ -14,7 +13,7 @@ then passes the ID on. Those extra `resolve` steps are left out below.
 
 ## Identify genes, alleles, and other entities
 
-`resolve`, `search`, `validate_ids`, `list_species`
+`resolve`, `search`, `quick_search`, `validate_ids`, `list_species`
 
 ### "What is the FlyBase ID for wingless?"
 
@@ -49,6 +48,75 @@ and `has_more` set for the next page.
 ```
 
 Returns FBst0005905 as the exact match, followed by prefix matches such as 59050.
+
+### "Run the website's Everything search for insulin-like peptide and show only fruit fly genes."
+
+```json
+{"name":"quick_search","arguments":{"mode":"everything","query":"insulin-like peptide","result_classes":["FBgn"],"species_categories":["dmel"],"limit":5}}
+```
+
+Returns 341 matching genes after both filters, out of 787 records in the original search. The
+`class_counts` reflect the species filter and the `species_counts` reflect the class filter. Use
+`id_symbol_name` to search the website's ID, Symbol, Name fields. Set `record_class` to apply the
+website Data Class selector before counting results. The FBtp selector also includes molecular
+constructs and molecular segments. `result_classes` filters the hit list after the search.
+
+Omit `species_categories` for the website's default groups. Pass an empty list for all species or
+choose named categories such as `dmel`, `hsap`, and `other_dros`. Results are in QuickSearch order.
+Keep the same query and filters and send each `next_offset` as `offset` until it is null. The page
+limit is 100 and the search limit is 50,000 matching records. Narrow the query or set a search-time
+data class if the result exceeds this limit. Pass the returned IDs to `batch_download` for export.
+
+### "Find Nusslein-Volhard's 1980 paper in Nature about segment number and polarity."
+
+```json
+{"name":"quick_search","arguments":{"mode":"references","author":"Nusslein-Volhard","year":"1980","abstract":"segment number and polarity","journal":"Nature","type":"paper"}}
+```
+
+Returns `FBrf0035438`. Use `reference_id` for FBrf IDs, PMID, PMCID or DOI. In references mode,
+`query` searches any report field and `abstract` searches title and abstract. You can combine fields
+and use the website's author Boolean operators and year ranges, bounds or exclusions.
+
+### "Find the FlyBase human disease models matched by retinitis pigmentosa."
+
+```json
+{"name":"quick_search","arguments":{"mode":"disease","query":"retinitis pigmentosa","result_classes":["FBhh"]}}
+```
+
+Returns 12 `FBhh` model records. Without the class filter, the website disease result also includes
+disease ontology terms, genes and alleles, for 372 records total. The search accepts disease names
+or DOIDs and can match associated fly and human gene names, symbols or identifiers. Use a disease
+model or gene ID with `get_disease_models` to read its relationships and evidence.
+
+### "Find the QuickSearch pathway entry for wg."
+
+```json
+{"name":"quick_search","arguments":{"mode":"pathway","query":"wg"}}
+```
+
+Returns `FBgg0000889`. Use `gene_group`, `pathway`, or `complex` to match the corresponding website
+tab. The same term can return different results on these tabs. For example, searching
+`proteasome` with `complex` returns 11 complex records.
+
+### "Find Gene Ontology biological-process terms for Notch signaling."
+
+```json
+{"name":"quick_search","arguments":{"mode":"go","query":"Notch signaling pathway","go_aspect":"biological_process"}}
+```
+
+Returns 16 terms in QuickSearch order, beginning with `GO:0007219`. Use `go_aspect` to choose
+molecular function, biological process, or cellular component. Omitting it searches all GO
+branches. Search using names, synonyms, GO accessions or wildcard text. Open a returned term
+with `get_term` or use `entities_for_term` to list its FlyBase annotations.
+
+### "Which fly genes encode proteins with InterPro domain IPR000539?"
+
+```json
+{"name":"quick_search","arguments":{"mode":"protein_domain","query":"IPR000539"}}
+```
+
+Returns five D. melanogaster genes beginning with `FBgn0001085` and `FBgn0003444`. Protein
+domain search accepts InterPro accessions and signature text as well as UniProt family names.
 
 ### "Are these IDs still current: FBgn0000490, FBgn0004644, FBgn0000001, FBgn9999999?"
 
