@@ -1,0 +1,161 @@
+record_class	field	label	sortable
+FBxx	id	FlyBase ID	false
+FBxx	symbol	Symbol	false
+FBxx	name	Name	false
+FBab	id	FlyBase ID	false
+FBab	symbol	Symbol	true
+FBab	class	Class	true
+FBab	deleted_segments	Affected Segments	false
+FBab	num_stocks	# Stocks	true
+FBal	id	FlyBase ID	false
+FBal	symbol	Symbol	true
+FBal	class	Class	true
+FBal	associated_insertions	Inserted Elements	false
+FBal	num_stocks	# Stocks	true
+FBal	mutagens	Mutagens	false
+FBal	known_lesion	Known Lesion?	true
+FBba	id	FlyBase ID	false
+FBba	symbol	Symbol	true
+FBba	short_genotype	Short Genotype	true
+FBba	species_abbrev	Species	true
+FBba	num_stocks	# Stocks	true
+FBba	num_publications	# Refs	true
+FBcl	id	FlyBase ID	false
+FBcl	name	Name	true
+FBcl	species_abbrev	Species	true
+FBcl	type	Type	true
+FBcl	computed_genes	Computed Gene(s)	false
+FBcl	libraries	Library	false
+FBcl	tissues	Tissue Source	false
+FBcl	stages	Stage(s)	false
+FBco	id	FlyBase ID	false
+FBco	symbol	Symbol	false
+FBco	component_alleles	Component Alleles	false
+FBco	num_stocks	# Stocks	true
+FBco	num_publications	# Refs	true
+FBco	expression	Expression Data	false
+FBgg	id	FlyBase ID	false
+FBgg	name	Name	true
+FBgg	symbol	Symbol	true
+FBgg	num_members	# of Members	false
+FBgg	parents	Parent Group(s)	false
+FBgg	components	Componenent Group(s)	false
+FBgn	id	FlyBase ID	false
+FBgn	symbol	Symbol	true
+FBgn	name	Name	true
+FBgn	annotation_id	Annotation ID	true
+FBgn	cytology	Cytology	true
+FBgn	location	Scaffold	true
+FBgn	num_alleles	# Alleles	true
+FBgn	num_stocks	# Stocks	true
+FBgn	num_publications	# Refs	true
+FBhh	id	FlyBase ID	false
+FBhh	name	Name	true
+FBhh	do	DO Term	true
+FBhh	omim	OMIM ID	false
+FBhh	genes	gene	false
+FBhh	transgenes	Transgene in Fly (human or other)	false
+FBhh	hgnc	Human Genes Implicated (HGNC)	false
+FBhh	num_subtypes	# Subtype Group Members	true
+FBhh	num_related	# Related Disease Terms	true
+FBhh	num_publications	# Refs	true
+FBig	id	FlyBase ID	false
+FBig	genes	Interacting Genes	false
+FBig	types	Type(s)	false
+FBig	descriptions	Description(s)	false
+FBig	num_interactions	# of Experiments	true
+FBig	num_publications	# Refs	true
+FBim	id	FlyBase ID	false
+FBim	thumbnail	Image	false
+FBim	caption	Short Description	false
+FBim	num_anatomy	# Anatomy Terms	true
+FBim	num_stage	# Stage Terms	true
+FBim	num_biological_process	# Process Terms	true
+FBlc	id	FlyBase ID	false
+FBlc	symbol	Symbol	true
+FBlc	class	Class	true
+FBlc	type	Type	true
+FBlc	title	Title	true
+FBlc	species_abbrev	Species	true
+FBpp	id	FlyBase ID	false
+FBpp	symbol	Symbol	true
+FBpp	length	Length (aa)	true
+FBpp	predicted_mw	Predicted MW	true
+FBpp	domains	Domains	false
+FBpp	num_publications	# Refs	true
+FBpp	location	Genome View	false
+FBrf	id	FlyBase ID	false
+FBrf	authors	Authors	true
+FBrf	year	Year	true
+FBrf	title	Title	true
+FBrf	journal	Journal	true
+FBrf	volume	Vol	true
+FBrf	pages	Pages	false
+FBrf	type	Pub Type	true
+FBsf	id	FlyBase ID	false
+FBsf	symbol	Symbol	true
+FBsf	type	Type	true
+FBsf	associated_genes	Assoc. Genes	false
+FBsf	associated_datasets	Datasets/Collections	false
+FBsn	id	FlyBase ID	false
+FBsn	symbol	Symbol	true
+FBsn	name	Name	true
+FBsn	species_abbrev	Species	true
+FBsn	num_stocks	# Stocks	true
+FBsn	num_publications	# Refs	true
+FBst	id	FlyBase ID	true
+FBst	collection	Collection	true
+FBst	stock_num	Stock #	true
+FBst	genotype	Genotype	true
+FBst	species_abbrev	Species	true
+FBtc	id	FlyBase ID	false
+FBtc	symbol	Symbol	true
+FBtc	species_abbrev	Species	true
+FBtc	source_strains	Source Strain	false
+FBtc	tissue_sources	Tissue Source(s)	false
+FBtc	developmental_stages	Dev. Stage(s)	false
+FBtc	dgrc_stock	DGRC Stock	true
+FBte	id	FlyBase ID	false
+FBte	symbol	Symbol	true
+FBte	species_abbrev	Species	true
+FBte	size	Size	false
+FBte	copy_number	Copy # In Sequenced Strain	false
+FBte	num_accessions	# Accessions	true
+FBte	num_publications	# Refs	true
+FBti	id	FlyBase ID	false
+FBti	symbol	Symbol	true
+FBti	chromosome	Arm	true
+FBti	cytology	Cytology	true
+FBti	num_stocks	# Stocks	true
+FBti	num_alleles	Assoc. Alleles	true
+FBti	locations	Genome View	false
+FBto	id	FlyBase ID	false
+FBto	symbol	Symbol	true
+FBto	uses	Uses	false
+FBto	num_alleles	# Alleles	true
+FBto	num_constructs	# Constructs	true
+FBto	num_compatible_tools	Compatible	false
+FBto	num_common_gene_origin_related_tools	Related (Gene of Origin)	false
+FBto	num_other_related_tools	Other Related	false
+FBtp	id	FlyBase ID	false
+FBtp	symbol	Symbol	true
+FBtp	associated_alleles	Associated Alleles	false
+FBtp	num_insertions	Associated Insertions	true
+FBtp	num_stocks	# Stocks	true
+FBtp	num_publications	# Refs	true
+FBtp	expression	Expression Data	false
+FBtp	images	Image(s)	false
+FBtr	id	FlyBase ID	false
+FBtr	symbol	Symbol	true
+FBtr	type	Feature type	true
+FBtr	length	Length (nt)	true
+FBtr	cds_length	Associated CDS (aa)	true
+FBtr	num_clones	Supporting Clones	true
+FBtr	location	Genome View	false
+CVterm	id	FlyBase ID	false
+CVterm	name	Name	true
+CVterm	definition	Definition	true
+FBch	id	FlyBase ID	false
+FBch	name	Name	true
+FBch	roles	ChEBI Application and Biological Roles	false
+FBch	num_publications	# Refs	true

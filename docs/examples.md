@@ -731,6 +731,47 @@ The category key `NULL` selects the empty-field category when it appears.
 Use `list_options=true` with a `record_class` such as `FBgn` or `FBrf` to find field names.
 Pass `next_offset` as `offset` with the same inputs to continue through either tool's results.
 
+### "Show the chromosome locations and stock counts for these genes"
+
+```json
+{
+  "name": "hitlist_table",
+  "arguments": {
+    "ids": ["FBgn0004647", "FBgn0284084"],
+    "fields": ["symbol", "location", "num_stocks"],
+    "sort_field": "num_stocks",
+    "sort_order": "DESC"
+  }
+}
+```
+
+The table uses FlyBase's HitList values and puts wingless above Notch by stock count.
+Use `list_options=true` with `record_class="FBgn"` to see the gene columns and their sort options.
+Alleles and references have their own columns. Mixed FlyBase IDs use the generic table.
+Use `next_offset` with the same selection and sort to request the next page.
+
+For protein domains and associated records from the expanded view, call
+`hitlist_table` with `view="expanded"`, `record_class="FBpp"`, and
+`fields=["domains","associated_gene","associated_transcript"]`.
+Use `list_options=true` with the desired view and class to see the available fields.
+
+### "Export these references for Zotero or EndNote"
+
+```json
+{
+  "name": "export_reference_citations",
+  "arguments": {
+    "ids": ["FBrf0259457", "FBrf0262355"]
+  }
+}
+```
+
+Save the returned `ris` string to `flybase.ris`. If there is a `next_offset`, continue
+with the same IDs and append the RIS text from each page in order.
+For an oversized citation, use its ID alone with `ris_offset=0`. Append the returned
+`ris_fragment` strings in order, passing `next_ris_offset` as `ris_offset` and the first
+fragment's `ris_sha256` with each continuation.
+
 ## Wiki
 
 `search_wiki`, `get_wiki_page`
