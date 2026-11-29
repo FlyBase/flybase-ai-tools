@@ -15,6 +15,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
 
 pub(crate) const TOOL: &str = "query_records";
 pub(crate) const MAX_CLAUSES: usize = 8;
+pub(crate) const MAX_WITHIN_IDS: usize = 10_000;
 const MAX_TEXT_BYTES: usize = 200;
 const EXECUTION_BUDGET: Duration = Duration::from_secs(4);
 
@@ -336,7 +337,7 @@ impl Predicate {
             }
             Self::RelatedId { value } => {
                 let id = value.trim();
-                validate_id(id, None)?;
+                validate_id(id, None, "clauses")?;
                 values.push(id.to_ascii_lowercase().into());
                 format!(
                     "instr(char(10) || lower({column}) || char(10), char(10) || ? || char(10)) > 0"
@@ -374,9 +375,11 @@ impl Predicate {
                     ));
                 }
                 match field.mode {
-                    Mode::Id => validate_id(value, Some(data_class.id_prefix()))?,
-                    Mode::GeneId => validate_id(value, Some(RecordClass::Gene.id_prefix()))?,
-                    Mode::IdList => validate_id(value, None)?,
+                    Mode::Id => validate_id(value, Some(data_class.id_prefix()), "clauses")?,
+                    Mode::GeneId => {
+                        validate_id(value, Some(RecordClass::Gene.id_prefix()), "clauses")?
+                    }
+                    Mode::IdList => validate_id(value, None, "clauses")?,
                     _ => {}
                 }
                 if matches!(self, Self::Phrase { .. }) {
@@ -456,7 +459,7 @@ pub(crate) fn invalid(arg: &'static str, message: impl Into<String>) -> ToolErro
     }
 }
 
-fn validate_id(value: &str, prefix: Option<&str>) -> ToolResult<()> {
+fn validate_id(value: &str, prefix: Option<&str>, argument: &'static str) -> ToolResult<()> {
     let id = value.as_bytes();
     if !(11..=14).contains(&id.len())
         || !id[..2].eq_ignore_ascii_case(b"FB")
@@ -465,7 +468,7 @@ fn validate_id(value: &str, prefix: Option<&str>) -> ToolResult<()> {
         || prefix.is_some_and(|prefix| !id[..4].eq_ignore_ascii_case(prefix.as_bytes()))
     {
         return Err(invalid(
-            "clauses",
+            argument,
             format!("expected a {} identifier", prefix.unwrap_or("FlyBase")),
         ));
     }
@@ -482,19 +485,42 @@ impl Query {
         catalog: &QueryRecords,
         class: RecordClass,
         species: Option<&str>,
-        clauses: &[Clause],
+        clauses: Option<&[Clause]>,
+        within_ids: Option<&[String]>,
     ) -> ToolResult<Self> {
-        if !(1..=MAX_CLAUSES).contains(&clauses.len()) {
-            return Err(invalid(
-                "clauses",
-                format!("provide 1–{MAX_CLAUSES} conditions"),
-            ));
-        }
+        let clauses = match clauses {
+            Some(clauses) if (1..=MAX_CLAUSES).contains(&clauses.len()) => clauses,
+            None if within_ids.is_some() => &[],
+            _ => {
+                return Err(invalid(
+                    "clauses",
+                    format!("provide 1–{MAX_CLAUSES} conditions or a selected ID list"),
+                ));
+            }
+        };
         let mut values = vec![class.key().to_owned().into()];
         let mut filter = "data_class = ?".to_owned();
         if let Some(species) = species {
             filter.push_str(" AND species = ? AND species_member = 1");
             values.push(species.to_owned().into());
+        }
+        if let Some(ids) = within_ids {
+            if !(1..=MAX_WITHIN_IDS).contains(&ids.len()) {
+                return Err(invalid(
+                    "within_ids",
+                    format!("provide 1–{MAX_WITHIN_IDS} selected identifiers"),
+                ));
+            }
+            let prefix = class.id_prefix();
+            let mut selected = BTreeSet::new();
+            for id in ids {
+                let id = id.trim();
+                validate_id(id, Some(prefix), "within_ids")?;
+                selected.insert(format!("{prefix}{}", &id[4..]));
+            }
+            let parameters = vec!["?"; selected.len()].join(", ");
+            filter.push_str(&format!(" AND id IN ({parameters})"));
+            values.extend(selected.into_iter().map(Value::Text));
         }
         // With no union, a positive primary-ID equality bounds every surviving
         // record. Use that same key in secondary field lookups as well.
@@ -527,23 +553,37 @@ impl Query {
                     .condition(class, field, field.key, &mut values)?
             } else {
                 values.push(field.key.to_owned().into());
-                let matches = if let Some(id) = pinned_id {
+                let (present, absent, matches) = if let Some(id) = pinned_id {
                     values.push(id.to_owned().into());
-                    "SELECT record_id FROM named_values WHERE field=? AND record_id=?"
+                    (
+                        "id IN",
+                        "id NOT IN",
+                        "SELECT record_id FROM named_values WHERE field=? AND record_id=?",
+                    )
+                } else if within_ids.is_some() {
+                    (
+                        "EXISTS",
+                        "NOT EXISTS",
+                        "SELECT 1 FROM named_values WHERE field=? AND record_id=records.id",
+                    )
                 } else {
                     let prefix = class.id_prefix();
                     values.extend([prefix.to_owned().into(), format!("{prefix}:").into()]);
-                    "SELECT record_id FROM named_values WHERE field=? AND record_id>=? AND record_id<?"
+                    (
+                        "id IN",
+                        "id NOT IN",
+                        "SELECT record_id FROM named_values WHERE field=? AND record_id>=? AND record_id<?",
+                    )
                 };
                 match clause.predicate {
-                    Predicate::IsNull => format!("id NOT IN ({matches})"),
-                    Predicate::IsNotNull => format!("id IN ({matches})"),
+                    Predicate::IsNull => format!("{absent} ({matches})"),
+                    Predicate::IsNotNull => format!("{present} ({matches})"),
                     _ => {
                         let predicate =
                             clause
                                 .predicate
                                 .condition(class, field, "value", &mut values)?;
-                        format!("id IN ({matches} AND ({predicate}))")
+                        format!("{present} ({matches} AND ({predicate}))")
                     }
                 }
             };
@@ -565,8 +605,11 @@ impl Query {
             // SQL nulls represent records outside this clause's membership.
             expression = format!("({expression}) {combine} COALESCE(({condition}), 0)");
         }
+        if !expression.is_empty() {
+            filter.push_str(&format!(" AND ({expression})"));
+        }
         Ok(Self {
-            expression: format!("{filter} AND ({expression})"),
+            expression: filter,
             values,
         })
     }
@@ -762,9 +805,10 @@ impl QueryRecords {
         &self,
         class: RecordClass,
         species: Option<&str>,
-        clauses: &[Clause],
+        clauses: Option<&[Clause]>,
+        within_ids: Option<&[String]>,
     ) -> ToolResult<Query> {
-        Query::new(self, class, species, clauses)
+        Query::new(self, class, species, clauses, within_ids)
     }
 
     pub(crate) fn dictionary_info(

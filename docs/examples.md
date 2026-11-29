@@ -966,6 +966,34 @@ species. The website's `dmel` facet includes synthetic records and records with
 no assigned organism. `without_organism` counts returned IDs with no organism
 assignment. Pass the returned IDs into a table, conversion, or batch download.
 
+### Refine selected record IDs
+
+Pass up to 10,000 selected FlyBase IDs of one class in `within_ids`. The
+selection limits the entire Boolean expression, including the results of an
+`or` clause. Omit `clauses` to return the selected records with their matching
+count and pages. Duplicate IDs count once, and IDs absent from the release do
+not match. Results are in FlyBase ID order.
+
+Selected-ID searches default to `species: "all"`, as in HitList's QueryBuilder
+handoff. Specify a species to filter the selection. Queries without
+`within_ids` still default to `Dmel`.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "gene",
+    "within_ids": ["FBgn0004647", "FBgn0000055"],
+    "clauses": [
+      {"field": "name", "predicate": {"operator": "phrase", "value": "dehydrogenase"}}
+    ]
+  }
+}
+```
+
+The result is `FBgn0000055` (Adh). Pass the returned IDs to `batch_download`
+to export the matching records.
+
 ## Wiki
 
 `search_wiki`, `get_wiki_page`

@@ -1,5 +1,7 @@
 use crate::{
-    backends::query_records::{Clause, MAX_CLAUSES, QueryRecords, RecordClass, TOOL, invalid},
+    backends::query_records::{
+        Clause, MAX_CLAUSES, MAX_WITHIN_IDS, QueryRecords, RecordClass, TOOL, invalid,
+    },
     error::{ToolError, ToolResult},
     limits::clamp_limit,
     output::{Envelope, complete},
@@ -17,12 +19,15 @@ use serde_json::{Value, json};
 pub struct QueryRecordsParams {
     /// The single input and output record class.
     pub data_class: Option<RecordClass>,
-    /// One to eight field predicates. Specify join on every clause after the first.
+    /// One to eight field predicates. Specify join on every clause after the first. Omit to return only selected records when within_ids is provided.
     #[schemars(length(min = 1, max = 8))]
     pub clauses: Option<Vec<Clause>>,
-    /// Filter the record search to a species abbreviation. Default Dmel. Use all for any species.
+    /// Restrict the complete query to these selected FlyBase IDs of the requested class. Duplicates count once and absent IDs do not match.
+    #[schemars(length(min = 1, max = 10000))]
+    pub within_ids: Option<Vec<String>>,
+    /// Filter by species abbreviation. Defaults to all with within_ids and Dmel otherwise.
     pub species: Option<String>,
-    /// Browse the website's dictionary for this field. Use without clauses or species.
+    /// Browse the website's dictionary for this field. Use with data_class and optional paging.
     pub dictionary: Option<String>,
     /// Return supported fields, comparisons, dictionary availability and species.
     pub list_options: Option<bool>,
@@ -36,7 +41,7 @@ pub struct QueryRecordsParams {
 impl FlyBaseServer {
     #[tool(
         name = "query_records",
-        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons and sequence features by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values."
+        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons and sequence features by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values."
     )]
     pub async fn query_records(
         &self,
@@ -57,6 +62,7 @@ impl FlyBaseServer {
         let envelope = Envelope::new(TOOL, &self.release);
         if p.list_options.unwrap_or_default() {
             if p.clauses.is_some()
+                || p.within_ids.is_some()
                 || p.dictionary.is_some()
                 || p.species.is_some()
                 || p.limit.is_some()
@@ -68,7 +74,9 @@ impl FlyBaseServer {
                 .summary("Supported fields and comparisons for named FlyBase record searches.")
                 .field("options", query_options(backend, p.data_class))
                 .field("max_clauses", json!(MAX_CLAUSES))
+                .field("max_within_ids", json!(MAX_WITHIN_IDS))
                 .field("default_species", json!("Dmel"))
+                .field("default_species_within_ids", json!("all"))
                 .finish());
         }
 
@@ -82,7 +90,7 @@ impl FlyBaseServer {
             .field("limit", json!(limit))
             .field("offset", json!(offset));
         if let Some(field) = p.dictionary {
-            if p.clauses.is_some() || p.species.is_some() {
+            if p.clauses.is_some() || p.within_ids.is_some() || p.species.is_some() {
                 return Err(invalid(
                     "dictionary",
                     "use with data_class and optional paging",
@@ -121,10 +129,12 @@ impl FlyBaseServer {
             ));
         }
 
-        let clauses = p
-            .clauses
-            .ok_or_else(|| invalid("clauses", "provide named field predicates"))?;
-        let species = p.species.as_deref().unwrap_or("Dmel").trim();
+        let default_species = if p.within_ids.is_some() {
+            "all"
+        } else {
+            "Dmel"
+        };
+        let species = p.species.as_deref().unwrap_or(default_species).trim();
         let selected = if species.eq_ignore_ascii_case("all") {
             None
         } else {
@@ -137,7 +147,12 @@ impl FlyBaseServer {
                     .ok_or_else(|| invalid("species", "use a species from list_options, or all"))?,
             )
         };
-        let query = backend.compile(class, selected, &clauses)?;
+        let query = backend.compile(
+            class,
+            selected,
+            p.clauses.as_deref(),
+            p.within_ids.as_deref(),
+        )?;
         let _permit = self.limits.heavy(TOOL).await?;
         let (total, ids) = backend.records_page(query, limit, offset).await?;
         Ok(paged(

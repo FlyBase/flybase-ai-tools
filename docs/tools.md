@@ -1685,7 +1685,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `query_records`
 
-Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons and sequence features by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values.
+Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons and sequence features by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values.
 
 ```json
 {
@@ -1960,7 +1960,7 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
   "additionalProperties": false,
   "properties": {
     "clauses": {
-      "description": "One to eight field predicates. Specify join on every clause after the first.",
+      "description": "One to eight field predicates. Specify join on every clause after the first. Omit to return only selected records when within_ids is provided.",
       "items": {
         "$ref": "#/$defs/Clause"
       },
@@ -1983,7 +1983,7 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
       "description": "The single input and output record class."
     },
     "dictionary": {
-      "description": "Browse the website's dictionary for this field. Use without clauses or species.",
+      "description": "Browse the website's dictionary for this field. Use with data_class and optional paging.",
       "type": [
         "string",
         "null"
@@ -2015,9 +2015,21 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
       ]
     },
     "species": {
-      "description": "Filter the record search to a species abbreviation. Default Dmel. Use all for any species.",
+      "description": "Filter by species abbreviation. Defaults to all with within_ids and Dmel otherwise.",
       "type": [
         "string",
+        "null"
+      ]
+    },
+    "within_ids": {
+      "description": "Restrict the complete query to these selected FlyBase IDs of the requested class. Duplicates count once and absent IDs do not match.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10000,
+      "minItems": 1,
+      "type": [
+        "array",
         "null"
       ]
     }
