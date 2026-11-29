@@ -989,6 +989,17 @@ async fn execute_saved_queries_with_paging_and_selected_ids() {
     let mut cfg = test_config();
     cfg.query_records_path = Some(path.0.clone());
     let client = client_at(&start(cfg)).await;
+    let constructs = "target=fbtp\nspecies=all\nAND\tfbtp\tfbtp-FBID_KEY\tID\tFBms0000232\tno\nOR\tfbtp\tfbtp-FBID_KEY\tID\tFBtp0000078\tno\nOR\tfbtp\tfbtp-FBID_KEY\tID\tFBmc0002959\tno";
+    let selected = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"run","query_text":constructs}}),
+    )
+    .await;
+    assert_eq!(
+        selected["ids"],
+        json!(["FBmc0002959", "FBms0000232", "FBtp0000078"])
+    );
     let years = "target=fbrf\nspecies=all\nAND\tfbrf\tfbrf-YEAR\tYear\t1980 .. 1981\tyes\n";
     let first = call(
         &client,
