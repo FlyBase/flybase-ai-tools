@@ -179,6 +179,10 @@ mod tests {
             .unwrap();
         assert_eq!(empty["items"], json!([]));
         assert_eq!(empty["value_type"], "RPMM");
+        assert_eq!(
+            empty["source_url"],
+            "https://flybase.org/api/bargraph/expression/mirna-lai-cells/FBgn0000002"
+        );
         drop(plots);
         std::fs::remove_file(path).unwrap();
     }

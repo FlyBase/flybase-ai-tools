@@ -18,7 +18,7 @@ DUMP = r"""
 use DB_File; use Fcntl qw(O_RDONLY);
 tie my %h, "DB_File", $ARGV[0], O_RDONLY, 0, $DB_HASH or die "open: $!";
 while (my ($key,$value) = each %h) {
-    next unless $key =~ m{/FBgn[0-9]{7}$};
+    next unless $key =~ m{/FBgn[0-9]{7}\z};
     $value =~ s/[\r\n]/ /g;
     print "$key\t$value\n" or die "write: $!";
 }
@@ -75,7 +75,9 @@ def build(db, source, definitions, release, digest):
             for line in proc.stdout:
                 path, raw = line.split("\t", 1)
                 key, gene = path.rsplit("/", 1)
-                section = STUDIES[key]
+                section = STUDIES.get(key)
+                if section is None:
+                    continue
                 profile = json.loads(raw)
                 if profile["FBgn"] != gene:
                     raise ValueError(f"Gene mismatch for {path}")

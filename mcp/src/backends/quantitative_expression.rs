@@ -158,7 +158,7 @@ impl QuantitativeExpression {
                 // Classic FlyAtlas includes a display slot without a label in the release.
                 let label = labels.get(&code).filter(|label| !label.is_empty()).cloned();
                 ensure!(
-                    label.is_some() || library == "FlyAtlas",
+                    label.is_some() || (library == "FlyAtlas" && code == "Larval_Garland_Organ"),
                     "missing label for {code}"
                 );
                 let sample = code
@@ -415,6 +415,25 @@ mod tests {
         fn load(&self) -> QuantitativeExpression {
             QuantitativeExpression::load(&self.path(), "FB2026_03").unwrap()
         }
+    }
+
+    #[tokio::test]
+    async fn older_release_metadata_keeps_existing_profiles_available() {
+        let fixture = Fixture::create();
+        let db = Connection::open(fixture.path()).unwrap();
+        db.execute_batch("UPDATE metadata SET value=json_remove(value,'$.FlyAtlas','$.Knoblich_Neural_Cell_RNA-Seq') WHERE key IN ('ordered','libraries')").unwrap();
+        drop(db);
+        let source = fixture.load();
+        let existing = source
+            .page("FBgn0000001".into(), "flyatlas2", 1, 0)
+            .await
+            .unwrap();
+        assert_eq!(existing["items"][0]["value"], 1.25);
+        let err = source
+            .page("FBgn0000001".into(), "knoblich_neural_cells", 1, 0)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "backend_unavailable");
     }
 
     #[tokio::test]
