@@ -1,3 +1,5 @@
+mod website_download;
+
 use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{
@@ -79,14 +81,22 @@ pub struct Region {
     pub strand: Option<i8>,
 }
 
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SequenceSource {
+    SequenceDownloader,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SequenceParams {
-    /// Single FlyBase ID: FBgn, FBtr, FBpp, FBti, FBsf.
+    /// Optional sequence_downloader source for native FASTA headers, published accessions, and per-ID availability. Use only id or ids with this source.
+    pub source: Option<SequenceSource>,
+    /// Single FlyBase ID: FBgn, FBtr, FBpp, FBti, FBsf, or a supported sequence_downloader record.
     pub id: Option<String>,
     /// Single genomic region on a chromosome arm, 1-based inclusive, max 500 kb.
     pub region: Option<Region>,
-    /// Bulk Dmel FASTA for 1 to 50 IDs of one class: FBgn, FBtr, or FBpp.
+    /// IDs of one class. Default bulk supports 1–50 FBgn, FBtr, or FBpp IDs. With source=sequence_downloader, submit 1–8 FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp IDs.
     pub ids: Option<Vec<String>>,
     /// Bulk Dmel FASTA for 1 to 50 genomic regions, in input order.
     pub regions: Option<Vec<Region>>,
@@ -272,7 +282,7 @@ async fn run_bulk(
 impl FlyBaseServer {
     #[tool(
         name = "get_sequence",
-        description = "Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol."
+        description = "Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp records (up to 8 submitted IDs of one class). The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol."
     )]
     pub async fn get_sequence(
         &self,
@@ -285,7 +295,9 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
-                    if p.ids.is_some() || p.regions.is_some() {
+                    if p.source == Some(SequenceSource::SequenceDownloader) {
+                        self.sequence_downloader(p).await
+                    } else if p.ids.is_some() || p.regions.is_some() {
                         self.bulk_sequence_impl(BulkRequest::parse(p)?).await
                     } else {
                         if p.strand.is_some() {

@@ -1062,7 +1062,7 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
 
 ## `get_sequence`
 
-Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol.
+Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp records (up to 8 submitted IDs of one class). The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol.
 
 ```json
 {
@@ -1117,20 +1117,26 @@ Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UT
         "downstream"
       ],
       "type": "string"
+    },
+    "SequenceSource": {
+      "enum": [
+        "sequence_downloader"
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
     "id": {
-      "description": "Single FlyBase ID: FBgn, FBtr, FBpp, FBti, FBsf.",
+      "description": "Single FlyBase ID: FBgn, FBtr, FBpp, FBti, FBsf, or a supported sequence_downloader record.",
       "type": [
         "string",
         "null"
       ]
     },
     "ids": {
-      "description": "Bulk Dmel FASTA for 1 to 50 IDs of one class: FBgn, FBtr, or FBpp.",
+      "description": "IDs of one class. Default bulk supports 1–50 FBgn, FBtr, or FBpp IDs. With source=sequence_downloader, submit 1–8 FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp IDs.",
       "items": {
         "type": "string"
       },
@@ -1179,6 +1185,17 @@ Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UT
         "array",
         "null"
       ]
+    },
+    "source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SequenceSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional sequence_downloader source for native FASTA headers, published accessions, and per-ID availability. Use only id or ids with this source."
     },
     "species": {
       "description": "Species abbreviation for region requests (default Dmel). Bulk mode supports Dmel.",

@@ -390,6 +390,22 @@ An out-of-range start or unknown chromosome yields a missing entry. Use up to 50
 regions, each up to 500 kb after padding. If the combined FASTA exceeds the response
 limit, the tool returns `limit_exceeded` so you can submit smaller batches.
 
+### Save the native FASTA for selected records
+
+Use `get_sequence` with `source="sequence_downloader"` for the published
+Sequence Downloader accessions, descriptions, and residues. This example
+exports two clones from a selected HitList.
+
+```json
+{"name": "get_sequence", "arguments": {"source": "sequence_downloader", "ids": ["FBcl0741407", "FBcl0383108"]}}
+```
+
+Save `fasta` as a `.fasta` file. `records` identifies accessions for each input
+in submission order, including repeats.
+The values `record_absent` and `sequence_unavailable` distinguish an ID absent
+from the release HitList index from a present report with no published sequence.
+Submit up to eight IDs of one class. For large FASTA results, request fewer IDs.
+
 ## The genome: features, cytology, and coordinates
 
 `map_features`, `cytosearch`, `convert_coordinates`

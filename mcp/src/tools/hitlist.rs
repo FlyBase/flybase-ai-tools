@@ -3,6 +3,8 @@ mod filter;
 mod table;
 mod website;
 
+pub(crate) use table::published_ids;
+
 use crate::{
     backends::record_xrefs::{MAX_SCAN_BYTES, RecordXrefs, id_prefix},
     error::{ToolError, ToolResult},
