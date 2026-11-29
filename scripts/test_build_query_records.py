@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from build_query_records import (
-    CLASSES, RELEASE, apply_species_membership, check_source_mapping, insert_unique_selector,
+    CLASSES, RELEASE, SCHEMA, apply_species_membership, check_source_mapping, insert_unique_selector,
     numeric_cell, parse_dictionary, records, row_values, rows, scoped_insert, sha256,
 )
 
@@ -117,6 +117,20 @@ class QueryRecordSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid text cell"):
             row_values("gene", "fbgn", (b"'FBgn0000055'", b"'Dmel'", b"'Adh'", b"'  '"), layout, specs)
 
+    def test_stock_and_reference_use_only_present_identity_columns(self):
+        specs = {"id": ("fbid_key", "FBID_KEY", "id", "base", "")}
+        reference, _, fields = row_values("reference", "fbrf", (b"'FBrf0035550'",),
+                                          {"fbid_key": 0}, specs)
+        self.assertEqual(reference[:4], ("reference", "FBrf0035550", None, None))
+        self.assertEqual(fields, ["id"])
+        stock, _, fields = row_values("stock", "fbst", (b"'FBst0000002'", b"'Dmel'"),
+                                      {"fbid_key": 0, "species_abbreviation": 1}, specs)
+        self.assertEqual(stock[:4], ("stock", "FBst0000002", "Dmel", None))
+        self.assertEqual(fields, ["id"])
+        with self.assertRaisesRegex(ValueError, "invalid species"):
+            row_values("stock", "fbst", (b"'FBst0000002'", b"NULL"),
+                       {"fbid_key": 0, "species_abbreviation": 1}, specs)
+
     def test_species_membership_uses_native_byte_truth_and_keeps_all_records(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
@@ -138,14 +152,22 @@ class QueryRecordSourceTests(unittest.TestCase):
             digest = sha256(source)
             manifest.write_text(json.dumps({**metadata, "sqlite_sha256": digest}))
             with sqlite3.connect(":memory:", uri=True) as db:
-                db.execute("create table records(id, data_class, species, species_member default 1)")
-                db.executemany("insert into records(id, data_class, species) values (?, 'transcript', 'Dmel')",
-                               [(f"FBtr{i:07}",) for i in range(1, 5)])
+                db.executescript(SCHEMA.read_text())
+                db.executemany(
+                    "insert into records(id, data_class, species, symbol) values (?, 'transcript', 'Dmel', 'example')",
+                    [(f"FBtr{i:07}",) for i in range(1, 5)],
+                )
+                db.executemany("insert into records(id, data_class, species) values (?,?,?)",
+                               [("FBst0000002", "stock", "Dmel"), ("FBrf0035550", "reference", None)])
                 with self.assertRaisesRegex(ValueError, "species filter checksum mismatch"):
                     apply_species_membership(db, root, "FB2026_03", "0" * 64)
-                self.assertEqual(apply_species_membership(db, root, "FB2026_03", digest), (digest, {"transcript": 1}))
+                self.assertEqual(apply_species_membership(db, root, "FB2026_03", digest),
+                                 (digest, {"transcript": 1, "stock": 0, "reference": 1}))
                 self.assertEqual(db.execute("select species_member from records order by id").fetchall(),
-                                 [(1,), (0,), (0,), (0,)])
+                                 [(1,), (0,), (1,), (0,), (0,), (0,)])
+                self.assertEqual(db.execute(
+                    "select name, has_index from website_species where name in ('Dmel', 'Aech') order by name"
+                ).fetchall(), [("Aech", 0), ("Dmel", 1)])
             self.assertEqual(sha256(source), digest)
 
             with sqlite3.connect(":memory:", uri=True) as db:

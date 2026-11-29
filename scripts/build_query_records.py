@@ -24,6 +24,8 @@ CLASSES = {
     b"balancers__all__main": ("balancer", "fbba"),
     b"natural_transposons__all__main": ("natural_transposon", "fbte"),
     b"sequence_features__all__main": ("sequence_feature", "fbsf"),
+    b"pubs__all__main": ("reference", "fbrf"),
+    b"stocks__all__main": ("stock", "fbst"),
 }
 BASE_COLUMNS = (
     "id", "species", "symbol", "name", "annotation_symbol", "feature_type", "location_arm",
@@ -48,6 +50,7 @@ RELATED_IDS = re.compile(r"<fbsym>(FB[a-z]{2}[0-9]{7,10}) == (?:(?!</?fbsym>)[\s
 RELEASE = re.compile(rb"-- Host: [^\r\n]+[ \t]+Database: (FB[0-9]{4}_[0-9]{2})\r?$")
 
 SCHEMA = DATA / "query_records_schema.sql"
+WEBSITE_SPECIES = DATA / "query_records_website_species.txt"
 
 
 def sha256(path):
@@ -225,15 +228,17 @@ def numeric_cell(value, selector, identifier):
 
 
 def row_values(record_class, prefix, raw, layout, specs):
-    identifier, species, symbol = (cell(raw[layout[name]]) for name in
-                                   ("fbid_key", "species_abbreviation", "symbol"))
+    identifier = cell(raw[layout["fbid_key"]])
+    species = None if record_class == "reference" else cell(raw[layout["species_abbreviation"]])
+    symbol = None if record_class in ("reference", "stock") else cell(raw[layout["symbol"]])
     if not isinstance(identifier, str) or not re.fullmatch("FB" + prefix[2:] + r"[0-9]{7,10}", identifier):
         raise ValueError(f"invalid {record_class} identifier {identifier}")
-    if not isinstance(species, str) or not species.isascii() or not species or (
-        species != species.strip() or species.lower() == "all"
+    if record_class != "reference" and (
+        not isinstance(species, str) or not species.isascii() or not species
+        or species != species.strip() or species.lower() == "all"
     ):
         raise ValueError(f"invalid species for {identifier}")
-    if not isinstance(symbol, str) or not symbol.strip():
+    if record_class not in ("reference", "stock") and (not isinstance(symbol, str) or not symbol.strip()):
         raise ValueError(f"invalid symbol for {identifier}")
 
     base = {"id": identifier, "species": species, "symbol": symbol}
@@ -242,7 +247,8 @@ def row_values(record_class, prefix, raw, layout, specs):
     relation = None
     for selector, (column, _, mode, storage, _) in specs.items():
         if storage == "base" and selector in base:
-            populated.append(selector)
+            if base[selector] is not None:
+                populated.append(selector)
             continue
         value = cell(raw[layout[column]])
         if column == "associated_gene" and storage == "base":
@@ -407,10 +413,19 @@ def apply_species_membership(db, root, release, expected_digest):
         count = db.execute(f"select count(*) from native_species.{table}").fetchone()[0]
         if count <= 0 or str(count) != metadata.get(key) or str(count) != manifest.get(key):
             raise ValueError("incomplete QueryBuilder species filter source")
+    # The browser shows the same fixed list even when a release index is absent.
+    offered = WEBSITE_SPECIES.read_text(encoding="ascii").splitlines()
+    if "Dmel" not in offered or len(offered) != len(set(offered)) or not all(
+        re.fullmatch(r"[A-Z][a-z]{3}", name) for name in offered
+    ):
+        raise ValueError("invalid QueryBuilder website species options")
+    indexed = {name for name, in db.execute("select name from native_species.species")}
+    db.executemany("insert into website_species values (?,?)",
+                   [(name, name in indexed) for name in offered])
     # Website QueryBuilder filters FlyMart matches again for a specific species.
     # The legacy byte values "" and "0" mean absent. Keep every record for "all".
     db.execute("""
-        update records set species_member=0 where not exists (
+        update records set species_member=0 where species is not null and not exists (
             select 1 from native_species.members
             where species=records.species and id=cast(records.id as blob)
               and length(value)>0 and value<>x'30'
@@ -419,7 +434,7 @@ def apply_species_membership(db, root, release, expected_digest):
     counts = dict(db.execute(
         "select data_class,sum(species_member) from records group by data_class"
     ))
-    if not counts or not all(counts.values()):
+    if not counts or any(count == 0 for name, count in counts.items() if name != "stock"):
         raise ValueError("incomplete QueryBuilder species membership")
     return digest, counts
 
@@ -442,7 +457,7 @@ def build(args):
                 species_digest, species_counts = apply_species_membership(db, args.query_species, args.release, args.query_species_sha256)
                 db.executemany("insert into known_fields values (?,?)", known)
                 db.executemany("insert into metadata values (?,?)", {
-                    "schema": "3",
+                    "schema": "4",
                     "release": args.release,
                     "flymart_sha256": dump_digest,
                     "species_filter_sha256": species_digest,

@@ -21,10 +21,11 @@ fn catalog(path: &std::path::Path) {
         .unwrap();
     db.execute_batch(
         "INSERT INTO metadata VALUES
-            ('schema', '3'), ('release', 'FB_TEST'), ('gene_rows', '4'), ('allele_rows', '4'),
+            ('schema', '4'), ('release', 'FB_TEST'), ('gene_rows', '4'), ('allele_rows', '4'),
             ('insertion_rows', '1'), ('transcript_rows', '3'), ('polypeptide_rows', '1'),
             ('aberration_rows', '1'), ('balancer_rows', '1'),
-            ('natural_transposon_rows', '1'), ('sequence_feature_rows', '3');
+            ('natural_transposon_rows', '1'), ('sequence_feature_rows', '3'),
+            ('reference_rows', '2'), ('stock_rows', '2');
          INSERT INTO records(id, data_class, species, symbol, name, location_min) VALUES
             ('FBgn0000055', 'gene', 'Dmel', 'Adh', 'Alcohol dehydrogenase', 14615552),
             ('FBgn0004647', 'gene', 'Dmel', 'N', 'Notch', 3134870),
@@ -48,7 +49,23 @@ fn catalog(path: &std::path::Path) {
          INSERT INTO records(id, data_class, species, symbol, species_member) VALUES
             ('FBtr0089686', 'transcript', 'Dmel', 'Crmp-RA', 0),
             ('FBsf0000118447', 'sequence_feature', 'Dmel', 'Ance site', 0);
+         INSERT INTO records(id, data_class, species, species_member) VALUES
+            ('FBrf0035550', 'reference', null, 1),
+            ('FBrf0036286', 'reference', null, 1),
+            ('FBst0000002', 'stock', 'Dmel', 0),
+            ('FBst0200009', 'stock', 'Dbus', 0);
          INSERT INTO named_values VALUES
+            ('FBrf0035550', 'doi', '10.1073/pnas.77.12.7362'),
+            ('FBrf0035550', 'pubmed_id', '6784121'),
+            ('FBrf0035550', 'year', 1980),
+            ('FBrf0036286', 'year', 1981),
+            ('FBrf0035550', 'authors', 'M.A. Muskavitch
+D.S. Hogness'),
+            ('FBrf0036286', 'authors', 'M.A. Muskavitch'),
+            ('FBst0000002', 'stock_number', '2'),
+            ('FBst0200009', 'stock_number', '13000-0081.00'),
+            ('FBst0000002', 'species_abbreviation', 'Dmel'),
+            ('FBst0200009', 'species_abbreviation', 'Dbus'),
             ('FBgn0000055', 'name_synonyms', 'First alias\nSecond alias'),
             ('FBtr0070000', 'associated_gene', 'FBgn0031081'),
             ('FBtr0307554', 'associated_gene', 'FBgn0031081'),
@@ -59,13 +76,21 @@ fn catalog(path: &std::path::Path) {
             ('FBsf0000001963', 'sequence_length', 297),
             ('FBsf0000118447', 'associated_gene', 'FBgn0012037'),
             ('FBsf0000159861', 'associated_gene', 'FBgn0012037');
-         INSERT INTO known_fields VALUES ('gene', 'antibody_information');
+         INSERT INTO known_fields VALUES ('gene', 'antibody_information'), ('stock', 'email'),
+            ('reference', 'pubmed_abstract');
          INSERT INTO dictionary_catalog VALUES ('allele', 'mutagen', 2, 3, 'fixture');
          INSERT INTO dictionary VALUES
             ('allele', 'mutagen', 0, 'ethyl methanesulfonate', 1),
             ('allele', 'mutagen', 1, 'spontaneous', 1);",
     )
     .unwrap();
+    for species in include_str!("../data/query_records_website_species.txt").lines() {
+        db.execute(
+            "INSERT INTO website_species VALUES (?, ?)",
+            rusqlite::params![species, !matches!(species, "Aech" | "Pbar")],
+        )
+        .unwrap();
+    }
     let profile = include_str!("../data/query_records_fields.tsv");
     for line in profile.lines().filter(|line| !line.starts_with('#')) {
         let cells: Vec<_> = line.split('\t').collect();
@@ -440,6 +465,171 @@ async fn named_queries_run_and_page_through_the_mcp_tool() {
         let result = call_raw(&client, "query_records", payload).await.unwrap();
         assert_eq!(result.is_error, Some(true));
         assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+    }
+}
+
+#[tokio::test]
+async fn references_search_identifiers_and_page_across_indexed_species() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-reference-records-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+
+    let options = call(
+        &client,
+        "query_records",
+        json!({"data_class": "reference", "list_options": true}),
+    )
+    .await;
+    let species = options["options"][0]["species"].as_array().unwrap();
+    assert_eq!(species.len(), 77);
+    assert_eq!(species[0], "all");
+    assert_eq!(options["options"][0]["species_scope"]["all"], "all_records");
+
+    let mut input = json!({
+        "data_class": "reference",
+        "clauses": [condition("doi", "equals", json!("10.1073/PNAS.77.12.7362"))],
+    });
+    for (species, total, scope) in [
+        ("Dmel", 1, "reference_exempt"),
+        ("Dsim", 1, "reference_exempt"),
+        ("all", 1, "all_records"),
+        ("Aech", 0, "no_release_index"),
+    ] {
+        input["species"] = json!(species);
+        let result = call(&client, "query_records", input.clone()).await;
+        assert_eq!(result["total"], total);
+        assert_eq!(result["species_scope"], scope);
+        if total == 1 {
+            assert_eq!(result["ids"], json!(["FBrf0035550"]));
+        }
+    }
+
+    let selected_reference = call(
+        &client,
+        "query_records",
+        json!({
+            "data_class": "reference", "species": "Dsim",
+            "within_ids": ["FBrf0036286", "fbrf0035550", "FBrf9999999"],
+            "clauses": [condition("pubmed_id", "equals", json!("6784121"))],
+        }),
+    )
+    .await;
+    assert_eq!(selected_reference["ids"], json!(["FBrf0035550"]));
+    assert_eq!(selected_reference["species_scope"], "reference_exempt");
+
+    let mut pages = json!({
+        "data_class": "reference",
+        "limit": 1,
+        "clauses": [
+            condition("authors", "phrase", json!("Muskavitch")),
+            {"join": "and", "field": "year", "predicate": {"operator": "between", "min": 1980, "max": 1981}},
+        ],
+    });
+    let first = call(&client, "query_records", pages.clone()).await;
+    assert_eq!(first["total"], 2);
+    assert_eq!(first["ids"], json!(["FBrf0035550"]));
+    pages["offset"] = first["next_offset"].clone();
+    let second = call(&client, "query_records", pages).await;
+    assert_eq!(second["ids"], json!(["FBrf0036286"]));
+    assert_eq!(second["has_more"], false);
+}
+
+#[tokio::test]
+async fn stock_scope_distinguishes_membership_from_the_organism_field() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-stock-records-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let options = call(
+        &client,
+        "query_records",
+        json!({"data_class": "stock", "list_options": true}),
+    )
+    .await;
+    assert_eq!(options["default_species"], "Dmel");
+    let species = options["options"][0]["species"].as_array().unwrap();
+    assert_eq!(species.len(), 77);
+    assert_eq!(species[0], "all");
+    assert_eq!(options["options"][0]["species_scope"]["all"], "all_records");
+    assert_eq!(
+        options["options"][0]["species_scope"]["Dmel"],
+        "no_class_members"
+    );
+    assert_eq!(
+        options["options"][0]["species_scope"]["Pbar"],
+        "no_release_index"
+    );
+
+    let mut input = json!({
+        "data_class": "stock",
+        "clauses": [
+            condition("stock_number", "equals", json!("13000-0081.00")),
+            {"join": "and", "field": "species_abbreviation", "predicate": {"operator": "equals", "value": "Dbus"}},
+        ],
+    });
+    let default = call(&client, "query_records", input.clone()).await;
+    assert_eq!(default["species"], "Dmel");
+    assert_eq!(default["species_scope"], "no_class_members");
+    assert_eq!(default["total"], 0);
+
+    input["species"] = json!("Dbus");
+    let named = call(&client, "query_records", input.clone()).await;
+    assert_eq!(named["species_scope"], "no_class_members");
+    assert_eq!(named["ids"], json!([]));
+
+    input["species"] = json!("all");
+    let found = call(&client, "query_records", input.clone()).await;
+    assert_eq!(found["species_scope"], "all_records");
+    assert_eq!(found["ids"], json!(["FBst0200009"]));
+    input["clauses"][0]["predicate"]["value"] = json!("13000-0081");
+    let no_match = call(&client, "query_records", input.clone()).await;
+    assert_eq!(no_match["species_scope"], "all_records");
+    assert_eq!(no_match["total"], 0);
+
+    let mut within = json!({
+        "data_class": "stock", "within_ids": ["FBst0000002", "FBst0200009", "fbst0200009"],
+        "clauses": [condition("species_abbreviation", "equals", json!("Dbus"))],
+    });
+    let reduced = call(&client, "query_records", within.clone()).await;
+    assert_eq!(reduced["species_scope"], "all_records");
+    assert_eq!(reduced["ids"], json!(["FBst0200009"]));
+    within["species"] = json!("Dbus");
+    let absent = call(&client, "query_records", within.clone()).await;
+    assert_eq!(absent["species_scope"], "no_class_members");
+    assert_eq!(absent["total"], 0);
+
+    for (species, field, message) in [
+        (
+            "Unlisted",
+            "stock_number",
+            "use a species from list_options",
+        ),
+        ("Dmel", "email", "without a supported"),
+        ("Pbar", "unknown_field", "unknown"),
+    ] {
+        let result = call_raw(
+            &client,
+            "query_records",
+            json!({"data_class": "stock", "species": species,
+                "clauses": [condition(field, "equals", json!("13000-0081.00"))]}),
+        )
+        .await
+        .unwrap();
+        let body = result.structured_content.unwrap();
+        assert_eq!(body["error"], "invalid_input");
+        assert!(
+            body["message"].as_str().unwrap().contains(message),
+            "{body}"
+        );
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::{
     backends::query_records::{
-        Clause, MAX_CLAUSES, MAX_WITHIN_IDS, QueryRecords, RecordClass, TOOL, invalid,
+        Clause, MAX_CLAUSES, MAX_WITHIN_IDS, QueryRecords, RecordClass, SpeciesScope, TOOL, invalid,
     },
     error::{ToolError, ToolResult},
     limits::clamp_limit,
@@ -25,7 +25,7 @@ pub struct QueryRecordsParams {
     /// Restrict the complete query to these selected FlyBase IDs of the requested class. Duplicates count once and absent IDs do not match.
     #[schemars(length(min = 1, max = 10000))]
     pub within_ids: Option<Vec<String>>,
-    /// Filter by species abbreviation. Defaults to all with within_ids and Dmel otherwise.
+    /// Website species filter. Defaults to all with within_ids and Dmel otherwise. For stock organism searches, use all with the named species_abbreviation field.
     pub species: Option<String>,
     /// Browse the website's dictionary for this field. Use with data_class and optional paging.
     pub dictionary: Option<String>,
@@ -41,7 +41,7 @@ pub struct QueryRecordsParams {
 impl FlyBaseServer {
     #[tool(
         name = "query_records",
-        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons and sequence features by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values."
+        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references and stocks by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers and collections. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values."
     )]
     pub async fn query_records(
         &self,
@@ -147,6 +147,7 @@ impl FlyBaseServer {
                     .ok_or_else(|| invalid("species", "use a species from list_options, or all"))?,
             )
         };
+        let scope = backend.species_scope(class, selected.unwrap_or("all"));
         let query = backend.compile(
             class,
             selected,
@@ -155,10 +156,23 @@ impl FlyBaseServer {
         )?;
         let _permit = self.limits.heavy(TOOL).await?;
         let (total, ids) = backend.records_page(query, limit, offset).await?;
+        let summary = match scope {
+            SpeciesScope::NoClassMembers => format!(
+                "The release species filter has no {} records for {}. For stock organism searches, use all and the species_abbreviation field.",
+                class.key(),
+                selected.unwrap_or_default()
+            ),
+            SpeciesScope::NoReleaseIndex => format!(
+                "The website offers {}, and this release has no corresponding species index. Use all for an unfiltered search.",
+                selected.unwrap_or_default()
+            ),
+            _ => format!("{total} matching {} records.", class.key()),
+        };
         Ok(paged(
             envelope
-                .summary(format!("{total} matching {} records.", class.key()))
+                .summary(summary)
                 .field("species", json!(selected.unwrap_or("all")))
+                .field("species_scope", json!(scope))
                 .field("ids", json!(ids)),
             total,
             offset,
@@ -199,11 +213,27 @@ fn query_options(backend: &QueryRecords, selected: Option<RecordClass>) -> Value
                     })
                 })
                 .collect();
-            json!({
+            let mut species = Vec::new();
+            if class.uses_website_species_choices() {
+                species.push("all");
+            }
+            species.extend(backend.species(class).iter().map(String::as_str));
+            let species_scope = species
+                .iter()
+                .filter_map(|name| match backend.species_scope(class, name) {
+                    SpeciesScope::ReleaseMembership => None,
+                    scope => Some((name, scope)),
+                })
+                .collect::<std::collections::BTreeMap<_, _>>();
+            let mut option = json!({
                 "data_class": class,
                 "fields": fields,
-                "species": backend.species(class),
-            })
+                "species": species,
+            });
+            if !species_scope.is_empty() {
+                option["species_scope"] = json!(species_scope);
+            }
+            option
         })
         .collect::<Vec<_>>();
     json!(options)

@@ -68,7 +68,8 @@ The builder validates the source checksums, release identifiers, species filter
 membership and dictionary checksums. It prints a receipt with the row counts and the SQLite SHA-256. Stage the
 catalog by content hash with the deployment and mount it read-only. Set
 `FLYBASE_MCP_QUERY_RECORDS_PATH` to the mounted file. The server checks the release
-and catalog schema before use. With the path unset, `query_records` reports
+and catalog schema before use. Deploy a schema 4 catalog with a server that
+supports reference and stock searches. With the path unset, `query_records` reports
 `backend_unavailable`.
 
 ## Record cross-reference catalogs

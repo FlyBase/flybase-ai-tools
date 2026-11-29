@@ -1,10 +1,15 @@
 create table metadata(key text primary key, value text not null) without rowid;
 create table records(
-    id text primary key, data_class text not null, species text not null,
-    symbol text not null, name text, annotation_symbol text, feature_type text,
+    id text primary key, data_class text not null, species text,
+    symbol text, name text, annotation_symbol text, feature_type text,
     location_arm text, location_min integer, location_max integer, location_strand integer,
     associated_gene text, associated_gene_id text, mutagen text,
-    species_member integer not null default 1 check (species_member in (0, 1))
+    species_member integer not null default 1 check (species_member in (0, 1)),
+    check ((data_class = 'reference') = (species is null)),
+    check ((data_class in ('reference', 'stock')) = (symbol is null))
+) without rowid;
+create table website_species(
+    name text primary key, has_index integer not null check (has_index in (0, 1))
 ) without rowid;
 create index record_class_species on records(data_class, species, species_member, id);
 create index record_symbol on records(data_class, symbol collate nocase);
