@@ -120,7 +120,7 @@ fn table_options(catalog: &'static ViewCatalog, class: &str) -> ToolResult<&'sta
     })
 }
 
-fn source_class(id: &str) -> Option<&str> {
+pub(super) fn source_class(id: &str) -> Option<&str> {
     if let Some(class) = record_id_class(id) {
         return Some(class);
     }
@@ -197,16 +197,20 @@ struct WebResultSet<T> {
     result: Vec<T>,
 }
 
-fn parse_result<T: DeserializeOwned>(body: &str, release: &str) -> ToolResult<Vec<T>> {
+fn parse_result<T: DeserializeOwned>(
+    tool: &'static str,
+    body: &str,
+    release: &str,
+) -> ToolResult<Vec<T>> {
     let report: WebResult<T> = serde_json::from_str(body)
-        .map_err(|_| unavailable(TOOL, "website returned an unexpected HitList API result"))?;
+        .map_err(|_| unavailable(tool, "website returned an unexpected HitList API result"))?;
     let result = report.resultset;
     if result.api_version != "1.0"
         || result.data_provider != "FlyBase"
         || result.data_version != release
     {
         return Err(unavailable(
-            TOOL,
+            tool,
             "could not verify the FlyBase HitList API release",
         ));
     }
@@ -214,19 +218,20 @@ fn parse_result<T: DeserializeOwned>(body: &str, release: &str) -> ToolResult<Ve
 }
 
 async fn native<T: DeserializeOwned>(
+    tool: &'static str,
     url: &str,
     release: &str,
     fields: &[(&str, &str)],
 ) -> ToolResult<Vec<T>> {
-    let response = website::client(TOOL)?
+    let response = website::client(tool)?
         .post(url)
         .form(fields)
         .send()
         .await
-        .map_err(|_| unavailable(TOOL, "website HitList request failed; try again shortly"))?;
+        .map_err(|_| unavailable(tool, "website HitList request failed; try again shortly"))?;
     if response.status() == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
         return Err(limit_error(
-            TOOL,
+            tool,
             "website HitList response is too large; request fewer records",
         ));
     }
@@ -237,12 +242,12 @@ async fn native<T: DeserializeOwned>(
         .is_some_and(|value| value.split(';').next() == Some("application/json"))
     {
         return Err(unavailable(
-            TOOL,
+            tool,
             "website did not return a HitList API result",
         ));
     }
-    let body = website::body(TOOL, response, UPSTREAM_BYTES).await?;
-    parse_result(&body, release)
+    let body = website::body(tool, response, UPSTREAM_BYTES).await?;
+    parse_result(tool, &body, release)
 }
 
 #[derive(Deserialize)]
@@ -265,6 +270,7 @@ async fn sort(
 ) -> ToolResult<SortedSelection> {
     let input = ids.join(",");
     let response: Vec<SortResult> = native(
+        TOOL,
         SORT,
         release,
         &[("ids", &input), ("field", field), ("order", order.as_str())],
@@ -309,23 +315,33 @@ fn validate_sort(
 }
 
 async fn fetch(
+    tool: &'static str,
     release: &str,
     ids: &[String],
     fields: &[&str],
 ) -> ToolResult<BTreeMap<String, Map<String, Value>>> {
     let input = ids.join(",");
-    let response = native(FETCH, release, &[("ids", &input)]).await?;
-    project_rows(response, ids, fields)
+    let response = native(tool, FETCH, release, &[("ids", &input)]).await?;
+    project_rows(tool, response, ids, fields)
+}
+
+pub(crate) async fn published_ids(
+    tool: &'static str,
+    release: &str,
+    ids: &[String],
+) -> ToolResult<HashSet<String>> {
+    Ok(fetch(tool, release, ids, &[]).await?.into_keys().collect())
 }
 
 fn project_rows(
+    tool: &'static str,
     response: Vec<Map<String, Value>>,
     ids: &[String],
     fields: &[&str],
 ) -> ToolResult<BTreeMap<String, Map<String, Value>>> {
     let allowed: HashSet<_> = ids.iter().map(String::as_str).collect();
     let mut rows = BTreeMap::new();
-    let bad = || unavailable(TOOL, "website returned unexpected HitList row identifiers");
+    let bad = || unavailable(tool, "website returned unexpected HitList row identifiers");
     for mut row in response {
         let id = row
             .get("id")
@@ -481,7 +497,7 @@ impl FlyBaseServer {
         let requested = &ids[offset..(offset + limit).min(total)];
         let page = table_page(
             requested,
-            fetch(release, requested, &fields).await?,
+            fetch(TOOL, release, requested, &fields).await?,
             found_prefix,
         )?;
         let env = env
@@ -512,10 +528,11 @@ mod tests {
           "api_version":"1.0","data_provider":"FlyBase","data_version":"FB2026_03",
           "result":[{"id":"FBgn0004647","symbol":"N","location":"","num_stocks":172,"extra":[{"secret":false}]}]
         }}"#;
-        assert!(parse_result::<Map<String, Value>>(response, "FB2026_04").is_err());
-        let data = parse_result(response, CATALOG_RELEASE).unwrap();
+        assert!(parse_result::<Map<String, Value>>(TOOL, response, "FB2026_04").is_err());
+        let data = parse_result(TOOL, response, CATALOG_RELEASE).unwrap();
         let chosen = vec!["FBgn0004647".into(), "FBgn9999999".into()];
-        let data = project_rows(data, &chosen, &["location", "num_stocks", "cytology"]).unwrap();
+        let data =
+            project_rows(TOOL, data, &chosen, &["location", "num_stocks", "cytology"]).unwrap();
         let page = table_page(&chosen, data, Some(1)).unwrap();
         assert_eq!(
             page,

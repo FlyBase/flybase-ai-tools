@@ -161,6 +161,110 @@ async fn sequence_feature_links_respect_the_selected_species_scope() {
 }
 
 #[tokio::test]
+async fn selected_ids_bound_all_clauses_and_preserve_the_species_scope() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-selected-records-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+
+    let mut args = json!({
+        "data_class": "gene",
+        "within_ids": ["FBgn0004647", "fbGN0000055", "FBgn0000055", "FBgn9999999"],
+        "limit": 1,
+    });
+    let first = call(&client, "query_records", args.clone()).await;
+    assert_eq!(first["species"], "all");
+    assert_eq!(first["total"], 2);
+    assert_eq!(first["ids"], json!(["FBgn0000055"]));
+    args["offset"] = first["next_offset"].clone();
+    let second = call(&client, "query_records", args.clone()).await;
+    assert_eq!(second["ids"], json!(["FBgn0004647"]));
+    assert!(second["next_offset"].is_null());
+
+    args["offset"] = json!(0);
+    args["clauses"] = json!([
+        condition("symbol", "equals", json!("Adh")),
+        {"join": "or", "field": "symbol", "predicate": {"operator": "equals", "value": "ms(1)S21"}},
+        {"join": "but_not", "field": "symbol", "predicate": {"operator": "equals", "value": "N"}},
+    ]);
+    let refined = call(&client, "query_records", args).await;
+    assert_eq!(refined["total"], 1);
+    assert_eq!(refined["ids"], json!(["FBgn0000055"]));
+
+    let args = json!({
+        "data_class": "gene",
+        "within_ids": ["FBgn0004647", "FBgn0000055"],
+        "clauses": [
+            condition("id", "equals", json!("FBgn0000055")),
+            {"join": "and", "field": "name_synonyms", "predicate": {"operator": "phrase", "value": "First alias"}},
+        ],
+    });
+    let pinned = call(&client, "query_records", args).await;
+    assert_eq!(pinned["ids"], json!(["FBgn0000055"]));
+
+    let mut args = json!({"data_class": "transcript", "within_ids": ["FBtr0089686"]});
+    let all = call(&client, "query_records", args.clone()).await;
+    assert_eq!(all["ids"], json!(["FBtr0089686"]));
+    args["species"] = json!("Dmel");
+    let dmel = call(&client, "query_records", args).await;
+    assert_eq!(dmel["total"], 0);
+}
+
+#[tokio::test]
+async fn selected_ids_validate_transport_conflicts_and_website_input_limit() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-selected-record-limits-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let inputs = [
+        json!({"data_class": "gene", "within_ids": []}),
+        json!({"data_class": "gene", "within_ids": ["FBal0000332"]}),
+        json!({"data_class": "gene", "within_ids": ["Adh"]}),
+        json!({"data_class": "gene", "within_ids": ["FBgn0000055"], "list_options": true}),
+        json!({"data_class": "gene", "within_ids": ["FBgn0000055"], "dictionary": "symbol"}),
+    ];
+    for args in inputs {
+        let result = call_raw(&client, "query_records", args).await.unwrap();
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+    }
+
+    let mut ids: Vec<_> = (9_970_001..9_980_000)
+        .map(|id| format!("FBgn{id}"))
+        .collect();
+    ids.push("FBgn0000055".to_owned());
+    assert_eq!(ids.len(), 10_000);
+    let at_limit = call(
+        &client,
+        "query_records",
+        json!({"data_class": "gene", "within_ids": ids}),
+    )
+    .await;
+    assert_eq!(at_limit["ids"], json!(["FBgn0000055"]));
+    ids.push("FBgn0000055".to_owned());
+    let over_limit = call_raw(
+        &client,
+        "query_records",
+        json!({"data_class": "gene", "within_ids": ids}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(over_limit.is_error, Some(true));
+    assert_eq!(
+        over_limit.structured_content.unwrap()["error"],
+        "invalid_input"
+    );
+}
+
+#[tokio::test]
 async fn named_queries_apply_the_website_species_membership() {
     let path = CatalogPath(std::env::temp_dir().join(format!(
         "query-species-records-{:032x}.sqlite",

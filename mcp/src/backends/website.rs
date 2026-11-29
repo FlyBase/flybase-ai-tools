@@ -121,10 +121,20 @@ pub(crate) fn check_content_type(
 /// Read a successful response inside the caller's decoded byte budget.
 pub(crate) async fn body(
     tool: &'static str,
-    mut response: Response,
+    response: Response,
     max_bytes: usize,
 ) -> ToolResult<String> {
-    if response.status() != reqwest::StatusCode::OK {
+    body_with_status(tool, response, max_bytes, reqwest::StatusCode::OK).await
+}
+
+/// Read a response with the exact status expected by the caller.
+pub(crate) async fn body_with_status(
+    tool: &'static str,
+    mut response: Response,
+    max_bytes: usize,
+    expected: reqwest::StatusCode,
+) -> ToolResult<String> {
+    if response.status() != expected {
         return Err(unavailable(
             tool,
             "FlyBase website did not return a successful response",

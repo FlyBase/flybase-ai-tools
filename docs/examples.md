@@ -390,6 +390,22 @@ An out-of-range start or unknown chromosome yields a missing entry. Use up to 50
 regions, each up to 500 kb after padding. If the combined FASTA exceeds the response
 limit, the tool returns `limit_exceeded` so you can submit smaller batches.
 
+### Save the native FASTA for selected records
+
+Use `get_sequence` with `source="sequence_downloader"` for the published
+Sequence Downloader accessions, descriptions, and residues. This example
+exports two clones from a selected HitList.
+
+```json
+{"name": "get_sequence", "arguments": {"source": "sequence_downloader", "ids": ["FBcl0741407", "FBcl0383108"]}}
+```
+
+Save `fasta` as a `.fasta` file. `records` identifies accessions for each input
+in submission order, including repeats.
+The values `record_absent` and `sequence_unavailable` distinguish an ID absent
+from the release HitList index from a present report with no published sequence.
+Submit up to eight IDs of one class. For large FASTA results, request fewer IDs.
+
 ## The genome: features, cytology, and coordinates
 
 `map_features`, `cytosearch`, `convert_coordinates`
@@ -829,6 +845,22 @@ For an oversized citation, use its ID alone with `ris_offset=0`. Append the retu
 `ris_fragment` strings in order, passing `next_ris_offset` as `ris_offset` and the first
 fragment's `ris_sha256` with each continuation.
 
+### Compare GO ribbon annotations for selected genes
+
+`go_ribbon` returns the FlyBase GO Ribbon Stack data for up to 100 selected
+FlyBase genes with ribbon data. This example compares `dpp` and `N`.
+
+```json
+{"name": "go_ribbon", "arguments": {"ids": ["FBgn0000490", "FBgn0004647"]}}
+```
+
+The ordered `categories` name the molecular function, biological process and
+cellular component bins. Each cell's `nb_annotations` is its annotation count,
+including zero for empty bins. The `terms` and `termnames` arrays keep native
+order and may start with a count summary. Repeat the same selection with
+`offset` set to `next_offset` for the next page. Use `get_report` with
+`sections=["go_full"]` to inspect evidence on individual annotations.
+
 ## Wiki
 
 `search_wiki`, `get_wiki_page`
@@ -950,6 +982,51 @@ Find aberrations reported to delete or disrupt *Ubx* in complementation tests or
   }
 }
 ```
+
+### Filter a selected list by class or species
+
+`filter_hitlist` applies FlyBase's HitList class and species facets to up to
+5,000 submitted IDs, including repeats. Each ID keeps its first position. Find
+the exact filter choices with `list_options=true`.
+This example selects the genes in the non-melanogaster *Drosophila* group.
+
+```json
+{"name": "filter_hitlist", "arguments": {"ids": ["FBgn0000490", "FBgn0005662", "FBrf0259457"], "classes": ["FBgn"], "species": ["dros"]}}
+```
+
+`ids` contains the entire filtered selection in its original order. The species
+counts summarize the selected classes and the class counts summarize the selected
+species. The website's `dmel` facet includes synthetic records and records with
+no assigned organism. `without_organism` counts returned IDs with no organism
+assignment. Pass the returned IDs into a table, conversion, or batch download.
+
+### Refine selected record IDs
+
+Pass up to 10,000 selected FlyBase IDs of one class in `within_ids`. The
+selection limits the entire Boolean expression, including the results of an
+`or` clause. Omit `clauses` to return the selected records with their matching
+count and pages. Duplicate IDs count once, and IDs absent from the release do
+not match. Results are in FlyBase ID order.
+
+Selected-ID searches default to `species: "all"`, as in HitList's QueryBuilder
+handoff. Specify a species to filter the selection. Queries without
+`within_ids` still default to `Dmel`.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "gene",
+    "within_ids": ["FBgn0004647", "FBgn0000055"],
+    "clauses": [
+      {"field": "name", "predicate": {"operator": "phrase", "value": "dehydrogenase"}}
+    ]
+  }
+}
+```
+
+The result is `FBgn0000055` (Adh). Pass the returned IDs to `batch_download`
+to export the matching records.
 
 ## Wiki
 
