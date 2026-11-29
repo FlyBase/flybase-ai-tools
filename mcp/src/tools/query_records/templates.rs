@@ -59,6 +59,10 @@ const TARGETS: [(&str, &str); 13] = [
     ("fbtr", "Transcripts"),
 ];
 
+pub(super) fn is_menu_target(target: &str) -> bool {
+    TARGETS.iter().any(|(code, _)| *code == target)
+}
+
 impl TemplateRequest {
     pub(super) fn respond(
         self,
@@ -92,7 +96,7 @@ impl TemplateRequest {
             }
             Self::List { target, keywords } => {
                 let target = target.as_deref().unwrap_or("fbgn").to_ascii_lowercase();
-                if !TARGETS.iter().any(|(code, _)| *code == target) {
+                if !is_menu_target(&target) {
                     return Err(invalid("templates.target", "choose a listed target code"));
                 }
                 if keywords.len() > 32

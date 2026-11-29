@@ -205,3 +205,15 @@ Use the website QueryBuilder to open the original syntax.
 
 Regenerate the bundled release catalog with
 `python3 scripts/build_query_templates.py --query-ui /path/to/query-ui --output mcp/data/query_templates.json`.
+
+### Saved QueryBuilder files
+
+Within `query_records`, pass `{"saved_query":{"action":"open","query_text":"..."}}`
+to reopen a website query as an ordered, editable `document`. Each segment retains
+its join, source, field, label, value, and case flag. Edit or reorder its lines, then
+pass `{"saved_query":{"action":"save","document": ...}}` for UTF-8 `query_text`
+that can be imported into website QueryBuilder. The file uses LF line endings and
+preserves comments, metadata and segment order. Use `{"saved_query":{"action":"new"}}`
+for a fresh gene query, or supply a target code and species. Each document supports
+up to 128 lines and 16 KiB. Segments that refer to an uploaded list depend on the
+original website session. File operations return query definitions for later use.

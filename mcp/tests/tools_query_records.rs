@@ -841,3 +841,64 @@ async fn query_templates_require_matching_release() {
         "backend_unavailable"
     );
 }
+
+#[tokio::test]
+async fn portable_query_files_reopen_edit_and_save_through_the_tool() {
+    let client = client().await;
+    let blank = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"save","document":{"lines":[{"kind":"blank"}]}}}),
+    )
+    .await;
+    assert_eq!(blank["query_text"], "\n");
+    let unknown = call_raw(&client, "query_records", json!({"saved_query":{"action":"save","document":{"lines":[{"kind":"blank","text":"keep me"}]}}})).await;
+    assert!(unknown.is_err() || unknown.unwrap().is_error == Some(true));
+    let open = json!({"saved_query":{"action":"open","query_text":"# note\r\ntarget=fbrf\rAND\tfbrf\tfbrf-YEAR\tYear\t2006\tno"}});
+    let original = call(&client, "query_records", open).await;
+    assert_eq!(
+        original["query_text"],
+        "# note\ntarget=fbrf\nAND\tfbrf\tfbrf-YEAR\tYear\t2006\tno\n"
+    );
+    let mut doc = original["document"].clone();
+    doc["lines"][2]["value"] = json!("2007");
+    let saved = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"save","document":doc}}),
+    )
+    .await;
+    assert!(
+        saved["query_text"]
+            .as_str()
+            .unwrap()
+            .contains("Year\t2007\tno\n")
+    );
+    let reopened = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"open","query_text":saved["query_text"]}}),
+    )
+    .await;
+    assert_eq!(doc, reopened["document"]);
+    let new = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"new"}}),
+    )
+    .await;
+    assert_eq!(
+        new["query_text"],
+        "target=fbgn\noutput=HitList\nformat=-\nspecies=Dmel\nguistyle=1\n"
+    );
+    for args in [
+        json!({"saved_query":{"action":"open","query_text":"AND\tupload\tlocal\tIDs\tids_from_file\tno"}}),
+        json!({"saved_query":{"action":"save","document":{"lines":[{"kind":"comment","text":"old\ntarget=fbrf"}]}}}),
+        json!({"saved_query":{"action":"open","query_text":"x".repeat(16385)}}),
+        json!({"saved_query":{"action":"new"},"templates":{"action":"list"}}),
+        json!({"saved_query":{"action":"new"},"limit":1}),
+    ] {
+        let r = call_raw(&client, "query_records", args).await.unwrap();
+        assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    }
+}

@@ -1844,7 +1844,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `query_records`
 
-Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones and libraries by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates.
+Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones and libraries by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file.
 
 ```json
 {
@@ -1877,6 +1877,23 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
       ],
       "type": "object"
     },
+    "Document": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "description": "Ordered lines. Preserve comments and settings when editing the segment list.",
+          "items": {
+            "$ref": "#/$defs/Line"
+          },
+          "maxItems": 128,
+          "type": "array"
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    },
     "Join": {
       "enum": [
         "and",
@@ -1884,6 +1901,100 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
         "but_not"
       ],
       "type": "string"
+    },
+    "Line": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "blank",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Text following the # marker.",
+          "properties": {
+            "kind": {
+              "const": "comment",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "setting",
+              "type": "string"
+            },
+            "name": {
+              "$ref": "#/$defs/Setting"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Six native columns in file order. Keep the field prefix when supplied by the website.",
+          "properties": {
+            "case_flag": {
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "join": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "segment",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "join",
+            "source",
+            "field",
+            "label",
+            "value",
+            "case_flag"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Operand": {
       "anyOf": [
@@ -2118,6 +2229,86 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
       ],
       "type": "string"
     },
+    "SavedQuery": {
+      "description": "Work with the portable UTF-8 file used by website QueryBuilder.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Open a saved query for inspection or editing. Browser upload references require their original session.",
+          "properties": {
+            "action": {
+              "const": "open",
+              "type": "string"
+            },
+            "query_text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "query_text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Make a website-importable file from the ordered lines returned by open or new.",
+          "properties": {
+            "action": {
+              "const": "save",
+              "type": "string"
+            },
+            "document": {
+              "$ref": "#/$defs/Document"
+            }
+          },
+          "required": [
+            "action",
+            "document"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Start a fresh empty document. Defaults to the website target fbgn and species Dmel.",
+          "properties": {
+            "action": {
+              "const": "new",
+              "type": "string"
+            },
+            "species": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Setting": {
+      "enum": [
+        "target",
+        "output",
+        "format",
+        "species",
+        "guistyle",
+        "description",
+        "keyword",
+        "keywords"
+      ],
+      "type": "string"
+    },
     "TemplateRequest": {
       "oneOf": [
         {
@@ -2228,6 +2419,17 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
         "integer",
         "null"
       ]
+    },
+    "saved_query": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SavedQuery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Open, edit or start a portable website query file. Use by itself."
     },
     "species": {
       "description": "Website species filter. Defaults to all with within_ids and Dmel otherwise. For stock or library organism searches, use all with the named species_abbreviation field.",
