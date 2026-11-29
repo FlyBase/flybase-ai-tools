@@ -20,7 +20,9 @@ use std::{
 
 const CONVERT: &str = "convert_records";
 const FREQUENCIES: &str = "record_frequencies";
-const WEBSITE_RELEASE: &str = "FB2026_03";
+// These website menu choices were extracted for this release. A matching
+// HTML release footer verifies the response; it cannot verify a new menu.
+const WEBSITE_SELECTOR_RELEASE: &str = "FB2026_03";
 const MAX_CONVERTED_IDS: usize = 100_000;
 const MAX_CONVERSION_PAGE: usize = 500;
 const MAX_FREQUENCY_PAGE: usize = 100;
@@ -285,7 +287,7 @@ impl FlyBaseServer {
                 })
                 .map(|d| {
                     let available = if d.target_class == "FBst" {
-                        release == WEBSITE_RELEASE
+                        release == WEBSITE_SELECTOR_RELEASE
                     } else {
                         self.record_xrefs.is_some()
                     };
@@ -306,6 +308,7 @@ impl FlyBaseServer {
             }
             return Ok(env
                 .summary("Available HitList conversion directions.")
+                .field("website_selector_release", json!(WEBSITE_SELECTOR_RELEASE))
                 .field("directions", json!(dirs))
                 .finish());
         }
@@ -342,7 +345,7 @@ impl FlyBaseServer {
         let offset = p.offset.unwrap_or(0);
         let target_class = target.to_owned();
         let converted = if target == "FBst" {
-            if release != WEBSITE_RELEASE {
+            if release != WEBSITE_SELECTOR_RELEASE {
                 return Err(unavailable(
                     CONVERT,
                     "website stock conversion is unavailable for this release",
@@ -408,7 +411,8 @@ impl FlyBaseServer {
             }
             return Ok(env
                 .summary("Choose a frequency field for your selected record class.")
-                .field("available", json!(release == WEBSITE_RELEASE))
+                .field("available", json!(release == WEBSITE_SELECTOR_RELEASE))
+                .field("website_selector_release", json!(WEBSITE_SELECTOR_RELEASE))
                 .field("fields", json!(fields))
                 .finish());
         }
@@ -433,7 +437,7 @@ impl FlyBaseServer {
                 "category key is too large",
             ));
         }
-        if release != WEBSITE_RELEASE {
+        if release != WEBSITE_SELECTOR_RELEASE {
             return Err(unavailable(
                 FREQUENCIES,
                 "website frequency fields are unavailable for this release",
@@ -483,6 +487,12 @@ impl FlyBaseServer {
                 bytes <= MAX_JSON_BYTES
             })
             .collect();
+        if page.is_empty() && offset < total {
+            return Err(limit_error(
+                FREQUENCIES,
+                "category exceeds the response size limit",
+            ));
+        }
         let summary = if frequencies.total_categories == total {
             format!("Found {total} category or categories.")
         } else {

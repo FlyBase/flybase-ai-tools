@@ -3,7 +3,7 @@ use super::{
     record_id_class, unavailable,
 };
 use crate::{backends::website, error::ToolResult, limits::Limits};
-use scraper::{Html, Selector};
+use html5gum::{Error as HtmlError, StartTag, Token};
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
@@ -57,24 +57,35 @@ struct HitList {
     ids: Vec<String>,
 }
 
-fn parse_hitlist(tool: &'static str, doc: &Html) -> ToolResult<Vec<String>> {
-    static SCRIPTS: LazyLock<Selector> =
-        LazyLock::new(|| Selector::parse("script:not([src])").unwrap());
+fn parse_hitlist(tool: &'static str, doc: &str) -> ToolResult<Vec<String>> {
     let bad = || unavailable(tool, "website returned an unexpected HitList result");
-    let mut scripts = doc
-        .select(&SCRIPTS)
-        .flat_map(|node| node.text())
-        .flat_map(str::lines)
-        .filter_map(|line| line.trim().strip_prefix("var FlyBaseHitList = "));
-    let assignment = scripts
-        .next()
-        .and_then(|line| line.strip_suffix(';'))
-        .ok_or_else(bad)?;
-    let data: HitList = serde_json::from_str(assignment).map_err(|_| bad())?;
-    if scripts.next().is_some() {
-        return Err(bad());
+    let mut tokens = html_tokens(doc);
+    let mut result = None;
+    while let Some(token) = tokens.next() {
+        let Token::StartTag(tag) = token else {
+            continue;
+        };
+        if tag.name.as_slice() != b"script" || attr(&tag, b"src").is_some() {
+            continue;
+        }
+        let script = element(&mut tokens, b"script").ok_or_else(bad)?;
+        let text = element_text(&script).ok_or_else(bad)?;
+        for assignment in text
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("var FlyBaseHitList = "))
+        {
+            if result.is_some() {
+                return Err(bad());
+            }
+            let json = assignment.strip_suffix(';').ok_or_else(bad)?;
+            result = Some(
+                serde_json::from_str::<HitList>(json)
+                    .map_err(|_| bad())?
+                    .ids,
+            );
+        }
     }
-    Ok(data.ids)
+    result.ok_or_else(bad)
 }
 
 type StockConversions = moka::future::Cache<(String, String), Arc<Vec<String>>>;
@@ -123,7 +134,7 @@ async fn fetch_stocks(release: &str, ids: &str) -> ToolResult<Vec<String>> {
         ],
     )
     .await?;
-    let result = parse_hitlist(CONVERT, &Html::parse_document(&body))?;
+    let result = parse_hitlist(CONVERT, &body)?;
     if result.iter().any(|id| record_id_class(id) != Some("FBst")) {
         return Err(unavailable(
             CONVERT,
@@ -184,7 +195,7 @@ pub(super) async fn frequency_members(
     )
     .await?;
     let mut selected: BTreeSet<_> = ids.iter().map(String::as_str).collect();
-    let members = parse_hitlist(FREQUENCIES, &Html::parse_document(&body))?;
+    let members = parse_hitlist(FREQUENCIES, &body)?;
     if members.iter().any(|id| !selected.remove(id.as_str())) {
         return Err(unavailable(
             FREQUENCIES,
@@ -211,7 +222,7 @@ pub(super) async fn frequencies(
 ) -> ToolResult<Frequencies> {
     let input = ids.join(" ");
     let body = analysis_form(release, &input, field.record_class, field.field, None).await?;
-    parse_frequencies(&Html::parse_document(&body), &input, field)
+    parse_frequencies(&body, &input, field)
 }
 
 fn frequency_heading(heading: &str) -> Option<usize> {
@@ -221,31 +232,89 @@ fn frequency_heading(heading: &str) -> Option<usize> {
     rest.strip_suffix(')')?.parse().ok()
 }
 
-fn parse_frequencies(doc: &Html, input: &str, field: &FrequencyField) -> ToolResult<Frequencies> {
-    static FORM: LazyLock<Selector> = LazyLock::new(|| {
-        Selector::parse("form[name=refineform][action='/cgi-bin/get_analysis.pl']").unwrap()
-    });
-    static HEADINGS: LazyLock<Selector> = LazyLock::new(|| Selector::parse("h3").unwrap());
-    static INPUTS: LazyLock<Selector> =
-        LazyLock::new(|| Selector::parse("input[type=hidden][name][value]").unwrap());
-    static VALUES_HEADING: LazyLock<Selector> =
-        LazyLock::new(|| Selector::parse("table tr th:nth-child(2)").unwrap());
-    static ROWS: LazyLock<Selector> =
-        LazyLock::new(|| Selector::parse("table tr:has(td)").unwrap());
-    static CATEGORY: LazyLock<Selector> =
-        LazyLock::new(|| Selector::parse("a[data-refine]").unwrap());
+// The website emits complete, explicit elements in these responses. Use HTML5
+// tokens for character references and raw-text elements, and require closure
+// and nesting for each selected result element.
+fn html_tokens(html: &str) -> impl Iterator<Item = Token> + '_ {
+    let mut emitter = html5gum::DefaultEmitter::default();
+    emitter.naively_switch_states(true);
+    let mut templates = 0usize;
+    html5gum::Tokenizer::new_with_emitter(html, emitter).filter_map(move |token| {
+        let token = token.ok()?;
+        match &token {
+            Token::StartTag(tag) if tag.name.as_slice() == b"template" => {
+                templates += 1;
+                None
+            }
+            Token::EndTag(tag) if tag.name.as_slice() == b"template" => {
+                templates = templates.saturating_sub(1);
+                None
+            }
+            _ => (templates == 0).then_some(token),
+        }
+    })
+}
+
+fn attr<'a>(tag: &'a StartTag<()>, name: &[u8]) -> Option<&'a str> {
+    std::str::from_utf8(tag.attributes.get(name)?.value.as_slice()).ok()
+}
+
+fn element(tokens: &mut impl Iterator<Item = Token>, name: &[u8]) -> Option<Vec<Token>> {
+    let mut children = Vec::new();
+    for token in tokens {
+        match &token {
+            Token::EndTag(tag) if tag.name.as_slice() == name => return Some(children),
+            Token::StartTag(tag) if tag.name.as_slice() == name => return None,
+            Token::Error(error) if error.value == HtmlError::DuplicateAttribute => return None,
+            _ => children.push(token),
+        }
+    }
+    None
+}
+
+fn element_text(tokens: &[Token]) -> Option<String> {
+    let mut text = String::new();
+    for token in tokens {
+        if let Token::String(value) = token {
+            text.push_str(std::str::from_utf8(value.value.as_slice()).ok()?);
+        }
+    }
+    Some(text)
+}
+
+fn parse_frequencies(doc: &str, input: &str, field: &FrequencyField) -> ToolResult<Frequencies> {
     let bad = || {
         unavailable(
             FREQUENCIES,
             "website returned an unexpected frequency table",
         )
     };
-    let mut forms = doc.select(&FORM);
-    let Some(form) = forms.next() else {
-        if doc
-            .select(&HEADINGS)
-            .any(|heading| heading.text().collect::<String>().trim() == NO_VALUES)
-        {
+    let mut tokens = html_tokens(doc);
+    let mut form = None;
+    let mut no_values = false;
+    while let Some(token) = tokens.next() {
+        let Token::StartTag(tag) = token else {
+            continue;
+        };
+        match tag.name.as_slice() {
+            b"form" => {
+                let body = element(&mut tokens, b"form").ok_or_else(bad)?;
+                if attr(&tag, b"name") == Some("refineform")
+                    && attr(&tag, b"action") == Some("/cgi-bin/get_analysis.pl")
+                    && form.replace(body).is_some()
+                {
+                    return Err(bad());
+                }
+            }
+            b"h3" => {
+                let body = element(&mut tokens, b"h3").ok_or_else(bad)?;
+                no_values |= element_text(&body).ok_or_else(bad)?.trim() == NO_VALUES;
+            }
+            _ => {}
+        }
+    }
+    let Some(form) = form else {
+        if no_values {
             return Ok(Frequencies {
                 total_categories: 0,
                 categories: Vec::new(),
@@ -253,68 +322,144 @@ fn parse_frequencies(doc: &Html, input: &str, field: &FrequencyField) -> ToolRes
         }
         return Err(bad());
     };
-    if forms.next().is_some() {
-        return Err(bad());
-    }
-    // Expression choices are sent by HitList as FBgn / FBex:<field>, which
-    // the website form resolves to the FBex dataset and the field suffix.
+
+    // The website form resolves expression choices to FBex and the field suffix.
     let (class, key) = field
         .field
         .strip_prefix("FBex:")
         .map_or((field.record_class, field.field), |key| ("FBex", key));
-    for (name, value) in [
+    let mut expected = vec![
         ("db", class),
         ("mode", "RefineQuery"),
         ("convert", key),
         ("items", input),
-    ] {
-        let mut matches = form
-            .select(&INPUTS)
-            .filter(|node| node.attr("name") == Some(name));
-        if matches.next().and_then(|node| node.attr("value")) != Some(value)
-            || matches.next().is_some()
-        {
-            return Err(bad());
+    ];
+    let mut tokens = form.into_iter();
+    let mut table = None;
+    while let Some(token) = tokens.next() {
+        let Token::StartTag(tag) = token else {
+            continue;
+        };
+        match tag.name.as_slice() {
+            b"input" if attr(&tag, b"type") == Some("hidden") => {
+                if let Some(name @ ("db" | "mode" | "convert" | "items")) = attr(&tag, b"name") {
+                    let index = expected
+                        .iter()
+                        .position(|(key, _)| *key == name)
+                        .ok_or_else(bad)?;
+                    let (_, value) = expected.swap_remove(index);
+                    if attr(&tag, b"value") != Some(value) {
+                        return Err(bad());
+                    }
+                }
+            }
+            b"table" => {
+                let body = element(&mut tokens, b"table").ok_or_else(bad)?;
+                if table.replace(body).is_some() {
+                    return Err(bad());
+                }
+            }
+            _ => {}
         }
     }
-    let mut headings = form.select(&VALUES_HEADING);
-    let heading = headings.next().ok_or_else(bad)?.text().collect::<String>();
-    if headings.next().is_some() {
+    if !expected.is_empty() {
         return Err(bad());
     }
-    let mut keys = BTreeSet::new();
-    let mut categories = Vec::new();
+
     let unique_selected = input
         .split_ascii_whitespace()
         .collect::<BTreeSet<_>>()
         .len();
-    for row in form.select(&ROWS) {
-        let mut links = row.select(&CATEGORY);
-        let link = links.next().ok_or_else(bad)?;
-        let key = link.attr("data-refine").ok_or_else(bad)?;
-        let count: usize = link
-            .text()
-            .collect::<String>()
-            .trim()
-            .parse()
-            .map_err(|_| bad())?;
-        if links.next().is_some() || !keys.insert(key) || count == 0 || count > unique_selected {
-            return Err(bad());
+    parse_frequency_table(table.ok_or_else(bad)?, unique_selected)
+}
+
+fn parse_frequency_table(table: Vec<Token>, unique_selected: usize) -> ToolResult<Frequencies> {
+    let bad = || {
+        unavailable(
+            FREQUENCIES,
+            "website returned an unexpected frequency table",
+        )
+    };
+    let mut tokens = table.into_iter();
+    let mut heading = None;
+    let mut categories = Vec::new();
+    let mut keys = BTreeSet::new();
+    while let Some(token) = tokens.next() {
+        let Token::StartTag(tag) = token else {
+            continue;
+        };
+        if tag.name.as_slice() != b"tr" {
+            continue;
         }
-        if key.len() > MAX_CATEGORY_BYTES {
-            return Err(limit_error(
-                FREQUENCIES,
-                "website returned a category label beyond the output limit",
-            ));
+        let mut cells = element(&mut tokens, b"tr").ok_or_else(bad)?.into_iter();
+        let mut headers = Vec::new();
+        let mut category = None;
+        let mut data_cells = false;
+        while let Some(token) = cells.next() {
+            let Token::StartTag(tag) = token else {
+                continue;
+            };
+            match tag.name.as_slice() {
+                b"th" => {
+                    let body = element(&mut cells, b"th").ok_or_else(bad)?;
+                    headers.push(element_text(&body).ok_or_else(bad)?);
+                }
+                b"td" => {
+                    data_cells = true;
+                    let mut cell = element(&mut cells, b"td").ok_or_else(bad)?.into_iter();
+                    while let Some(token) = cell.next() {
+                        let Token::StartTag(link) = token else {
+                            continue;
+                        };
+                        if link.name.as_slice() != b"a" {
+                            continue;
+                        }
+                        let content = element(&mut cell, b"a").ok_or_else(bad)?;
+                        let Some(key) = attr(&link, b"data-refine") else {
+                            continue;
+                        };
+                        let count: usize = element_text(&content)
+                            .ok_or_else(bad)?
+                            .trim()
+                            .parse()
+                            .map_err(|_| bad())?;
+                        if category.is_some()
+                            || count == 0
+                            || count > unique_selected
+                            || !keys.insert(key.to_owned())
+                        {
+                            return Err(bad());
+                        }
+                        if key.len() > MAX_CATEGORY_BYTES {
+                            return Err(limit_error(
+                                FREQUENCIES,
+                                "website returned a category label beyond the output limit",
+                            ));
+                        }
+                        category = Some(Category {
+                            key: key.into(),
+                            count,
+                        });
+                    }
+                }
+                _ => {}
+            }
         }
-        categories.push(Category {
-            key: key.into(),
-            count,
-        });
+        if data_cells {
+            if !headers.is_empty()
+                || heading.is_none()
+                || categories.len() >= VISIBLE_CATEGORY_LIMIT
+            {
+                return Err(bad());
+            }
+            categories.push(category.ok_or_else(bad)?);
+        } else {
+            if headers.len() < 2 || heading.replace(headers.remove(1)).is_some() {
+                return Err(bad());
+            }
+        }
     }
-    if categories.len() > VISIBLE_CATEGORY_LIMIT {
-        return Err(bad());
-    }
+    let heading = heading.ok_or_else(bad)?;
     let total_categories = match heading.trim() {
         "CV Terms" | "Field Values" if !categories.is_empty() => categories.len(),
         heading => frequency_heading(heading)
@@ -338,8 +483,8 @@ mod tests {
         label: "Expression: Developmental Stage",
     };
 
-    fn analysis(heading: &str, rows: &str) -> Html {
-        Html::parse_document(&format!(
+    fn analysis(heading: &str, rows: &str) -> String {
+        format!(
             r#"
             <form name="refineform" method="post" action="/cgi-bin/get_analysis.pl">
               <input type="hidden" name="mode" value="RefineQuery">
@@ -349,7 +494,7 @@ mod tests {
               <table><tr><th>#</th><th>{heading}</th></tr>{rows}</table>
             </form>
         "#
-        ))
+        )
     }
 
     #[test]
@@ -378,7 +523,7 @@ mod tests {
         let result = parse_frequencies(&doc, INPUT, &FIELD).unwrap();
         assert_eq!(result.total_categories, 301);
         assert!(result.categories.is_empty());
-        let empty = Html::parse_document(&format!("<h3>{NO_VALUES}</h3>"));
+        let empty = format!("<h3>{NO_VALUES}</h3>");
         assert_eq!(
             parse_frequencies(&empty, INPUT, &FIELD)
                 .unwrap()
@@ -391,18 +536,38 @@ mod tests {
 
     #[test]
     fn parse_explicit_hitlist_payload_ignores_unrelated_script() {
-        let doc = Html::parse_document(
-            r#"
+        let doc = r#"
+            <template><script>var FlyBaseHitList = {"ids":["FBgn9999999"]};</script></template>
+            <script src="example.js">var FlyBaseHitList = {"ids":["FBgn9999999"]};</script>
             <script>var example = "FBgn0000055";</script>
             <script type="text/javascript">
-                var FlyBaseHitList = {"ids":["FBgn0004647"],"counts":{}};
+                var FlyBaseHitList = {"ids":["FBgn0004647"],"label":"<a data-refine='&alpha;'>ignored</a>"};
                 injectFilesFromAssetManifest("/hitlist/asset-manifest.json");
             </script>
-        "#,
+        "#;
+        assert_eq!(parse_hitlist(FREQUENCIES, doc).unwrap(), ["FBgn0004647"]);
+        let empty = r#"<script>var FlyBaseHitList = {"ids":[]};</script>"#;
+        assert!(parse_hitlist(FREQUENCIES, empty).unwrap().is_empty());
+        assert!(parse_hitlist(FREQUENCIES, "OK").is_err());
+    }
+
+    #[test]
+    fn frequency_scope_preserves_decoded_keys_and_rejects_incomplete_data_rows() {
+        let valid = analysis(
+            "Field Values",
+            r#"<tr><td><a data-refine="&alpha;&amp;&#60;">2</a></td></tr>"#,
         );
-        assert_eq!(parse_hitlist(FREQUENCIES, &doc).unwrap(), ["FBgn0004647"]);
-        let empty = Html::parse_document(r#"<script>var FlyBaseHitList = {"ids":[]};</script>"#);
-        assert!(parse_hitlist(FREQUENCIES, &empty).unwrap().is_empty());
-        assert!(parse_hitlist(FREQUENCIES, &Html::parse_document("OK")).is_err());
+        let decoy =
+            r#"<form action="/unrelated"><input type="hidden" name="items" value="wrong"></form>"#;
+        let valid = format!("{decoy}{valid}");
+        let result = parse_frequencies(&valid, INPUT, &FIELD).unwrap();
+        assert_eq!(result.categories[0].key, "α&<");
+        for malformed in [
+            valid.replace("2</a>", "2"),
+            valid.replace("</tr></table>", "</table>"),
+            valid.replace("value=\"FBex\"", "value=\"FBex\" name=\"items\""),
+        ] {
+            assert!(parse_frequencies(&malformed, INPUT, &FIELD).is_err());
+        }
     }
 }
