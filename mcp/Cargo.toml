@@ -37,7 +37,7 @@ url = "2"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"
 moka = { version = "0.12", features = ["future", "sync"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "multipart", "rustls"] }
 sha2 = "0.10"
 regex = "1"
 percent-encoding = "2"

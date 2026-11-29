@@ -1,3 +1,5 @@
+mod website;
+
 use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{chado::Chado, species::normalize_species},
@@ -21,18 +23,34 @@ const MAX_VALIDATE_IDS: usize = 50_000;
 const MAX_PAGE_ROWS: usize = 1_000;
 const MAX_CANDIDATE_ROWS: i64 = 25_000;
 
+#[derive(Deserialize, Serialize, JsonSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ValidationMode {
+    #[default]
+    Standard,
+    Website,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValidateParams {
-    /// Up to 50,000 inputs in output order. Resend the same list for each page (the HTTP request limit is 1 MiB).
-    /// Supports FlyBase IDs, exact symbols or full names, and external IDs.
+    /// Standard validation (default) or the FlyBase website ID Validator.
+    #[serde(default)]
+    pub mode: ValidationMode,
+    /// Website mode only. Match synonyms and secondary IDs (default true).
+    pub include_synonyms: Option<bool>,
+    /// Website mode only. Return non-melanogaster matches (default false).
+    pub include_non_dmel: Option<bool>,
+    /// Up to 50,000 standard inputs or 1,000 website tokens in output order. Resend the same list for each page (the HTTP request limit is 1 MiB).
+    /// Standard mode supports FlyBase IDs, exact symbols or full names, and external IDs.
+    /// Website mode accepts single ID or symbol tokens of up to 200 UTF-8 bytes.
     #[schemars(length(min = 1, max = 50000))]
     pub ids: Vec<String>,
-    /// Keep only matches of this data class (for example gene when a UniProt accession also maps to polypeptides).
+    /// Standard mode only. Keep only matches of this data class (for example gene when a UniProt accession also maps to polypeptides).
     pub target_class: Option<DataClass>,
-    /// Species for symbol matching (default any).
+    /// Standard mode only. Species for symbol matching (default any).
     pub species: Option<String>,
-    /// Zero-based index of the first input to return. Use next_offset from the previous response.
+    /// Zero-based index of the first input to return. In website mode, start at 0 then page within two minutes.
     pub offset: Option<usize>,
     /// Maximum results per page (1 to 1,000). Large results can reduce the number that fit.
     #[schemars(range(min = 1, max = 1000))]
@@ -156,7 +174,7 @@ async fn lookup_candidates(
 impl FlyBaseServer {
     #[tool(
         name = "validate_ids",
-        description = "Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use resolve for one fuzzy name."
+        description = "Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use mode=website for the FlyBase ID Validator’s ordered report, with up to 1,000 ID or symbol tokens and its synonyms and non-melanogaster options. In website mode, begin at offset 0 and continue within two minutes. Use resolve for one fuzzy name."
     )]
     pub async fn validate_ids(
         &self,
@@ -165,6 +183,16 @@ impl FlyBaseServer {
         const T: &str = "validate_ids";
         let started = std::time::Instant::now();
         let res = async {
+            if matches!(p.mode, ValidationMode::Website) {
+                return website::validate(self, p).await;
+            }
+            if p.include_synonyms.is_some() || p.include_non_dmel.is_some() {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "include_synonyms/include_non_dmel",
+                    message: "these options require mode=website".into(),
+                });
+            }
             let page = p.page(T)?;
             let key = ResponseCache::key(T, &page);
             self.caches
