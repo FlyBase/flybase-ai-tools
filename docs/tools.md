@@ -1961,12 +1961,14 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
           "description": "Six native columns in file order. Keep the field prefix when supplied by the website.",
           "properties": {
             "case_flag": {
+              "description": "Website case flag: yes or no. Empty and dash are allowed in unfinished queries.",
               "type": "string"
             },
             "field": {
               "type": "string"
             },
             "join": {
+              "description": "AND, OR, or BUT NOT. Empty and dash are preserved for unfinished website queries.",
               "type": "string"
             },
             "kind": {
@@ -2241,6 +2243,7 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
               "type": "string"
             },
             "query_text": {
+              "description": "UTF-8 QueryBuilder text, up to 16 KiB and 128 lines after newline normalization.",
               "type": "string"
             }
           },

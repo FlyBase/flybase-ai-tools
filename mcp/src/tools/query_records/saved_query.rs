@@ -12,7 +12,10 @@ const MAX_LINES: usize = 128;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SavedQuery {
     /// Open a saved query for inspection or editing. Browser upload references require their original session.
-    Open { query_text: String },
+    Open {
+        /// UTF-8 QueryBuilder text, up to 16 KiB and 128 lines after newline normalization.
+        query_text: String,
+    },
     /// Make a website-importable file from the ordered lines returned by open or new.
     Save { document: Document },
     /// Start a fresh empty document. Defaults to the website target fbgn and species Dmel.
@@ -44,11 +47,13 @@ enum Line {
     },
     /// Six native columns in file order. Keep the field prefix when supplied by the website.
     Segment {
+        /// AND, OR, or BUT NOT. Empty and dash are preserved for unfinished website queries.
         join: String,
         source: String,
         field: String,
         label: String,
         value: String,
+        /// Website case flag: yes or no. Empty and dash are allowed in unfinished queries.
         case_flag: String,
     },
 }
@@ -112,7 +117,9 @@ fn validate_segment(
     if !matches!(join, "AND" | "OR" | "BUT NOT" | "-" | "")
         || !matches!(case_flag, "yes" | "no" | "-" | "")
     {
-        return Err("invalid segment join or case flag");
+        return Err(
+            "join must be AND, OR or BUT NOT, and case_flag must be yes or no; empty or dash are allowed in unfinished segments",
+        );
     }
     if source == "upload" {
         return Err("uploaded ID lists require the original website session");
@@ -234,10 +241,21 @@ impl Line {
 
 impl Document {
     fn open(text: &str) -> ToolResult<Self> {
-        if text.len() > MAX_BYTES {
-            return Err(invalid("saved_query", "maximum query file size is 16 KiB"));
+        // A CRLF costs at most one extra transport byte for each accepted line.
+        if text.len() > MAX_BYTES + MAX_LINES {
+            return Err(invalid(
+                "saved_query",
+                "maximum normalized query file size is 16 KiB",
+            ));
         }
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        let needs_final_lf = !normalized.is_empty() && !normalized.ends_with('\n');
+        if normalized.len() + usize::from(needs_final_lf) > MAX_BYTES {
+            return Err(invalid(
+                "saved_query",
+                "maximum normalized query file size is 16 KiB",
+            ));
+        }
         let mut lines = vec![];
         for (index, line) in normalized.split_terminator('\n').enumerate() {
             if index >= MAX_LINES {
@@ -308,5 +326,90 @@ impl SavedQuery {
             .field("query_text", json!(text))
             .field("bytes", json!(text.len()))
             .finish())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open(text: &str) -> ToolResult<CallToolResult> {
+        SavedQuery::Open {
+            query_text: text.into(),
+        }
+        .respond("FB_TEST")
+    }
+
+    #[test]
+    fn file_limits_cover_normalized_bytes_and_lines() {
+        let last_line = format!("#{}", "a".repeat(MAX_BYTES - 2));
+        assert!(open(&(last_line.clone() + "\r\n")).is_ok());
+        assert!(open(&(last_line.clone() + "\n")).is_ok());
+        assert!(open(&(last_line.clone() + "x\r\n")).is_err());
+        for (count, ok) in [(MAX_LINES, true), (MAX_LINES + 1, false)] {
+            let document = Document {
+                lines: (0..count).map(|_| Line::Blank {}).collect(),
+            };
+            assert_eq!(SavedQuery::Save { document }.respond("FB_TEST").is_ok(), ok);
+        }
+        assert!(open(&last_line).is_ok());
+        assert!(open(&(last_line + "a")).is_err());
+        assert!(open(&"\n".repeat(MAX_LINES)).is_ok());
+        assert!(open(&"\n".repeat(MAX_LINES + 1)).is_err());
+        assert!(open(&"\r\n".repeat(MAX_LINES)).is_ok());
+        assert_eq!(Document::open("\n").unwrap().text().unwrap(), "\n");
+    }
+
+    #[test]
+    fn saved_settings_and_segment_context_follow_website_grammar() {
+        for accepted in [
+            "target=fblc",
+            "species=Dmel-test",
+            "description=a\0b",
+            "# a\0b",
+            "AND\tgo\tid\tCV term\tGO:0007219\tno",
+            "OR\tgbrowse\tundefined\tmap\tX\t-",
+            "BUT NOT\texpression\tExpression-stage\tstage\tlarva\tyes",
+        ] {
+            assert!(open(accepted).is_ok(), "{accepted:?}");
+        }
+        for rejected in [
+            "AND\tfbgn\tupload-local\tIDs\tids_from_file\tno",
+            "target=xx",
+            "output=Other",
+            "species=2Dmel",
+            "format=a\0b",
+            "and\tfbgn\tfbgn-SYMBOL\tGene\tAdh\tno",
+            "AND\tfbgn\tfbgn-SYMBOL\tGene\tAdh\tfalse",
+            "AND\tfbgn\tfbgn-SYMBOL\tGene\tAd\0h\tyes",
+        ] {
+            assert!(open(rejected).is_err(), "{rejected:?}");
+        }
+        for (target, species, ok) in [
+            ("fbst", "all", true),
+            ("xx", "Dmel", false),
+            ("fbgn", "bad species", false),
+        ] {
+            let result = SavedQuery::New {
+                target: Some(target.into()),
+                species: Some(species.into()),
+            }
+            .respond("FB_TEST");
+            assert_eq!(result.is_ok(), ok);
+        }
+    }
+
+    #[test]
+    fn submitted_lines_cannot_change_type_or_column_boundaries() {
+        for line in [
+            json!({"kind":"segment","join":"#","source":"fbgn","field":"SYMBOL","label":"Gene","value":"Adh","case_flag":"no"}),
+            json!({"kind":"setting","name":"description","value":"value\twith tab"}),
+            json!({"kind":"segment","join":"AND","source":"fbgn","field":"SYMBOL","label":"Gene","value":"Adh\tN","case_flag":"no"}),
+        ] {
+            let save: SavedQuery =
+                serde_json::from_value(json!({"action":"save","document":{"lines":[line]}}))
+                    .unwrap();
+            assert!(save.respond("FB_TEST").is_err());
+        }
     }
 }
