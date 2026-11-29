@@ -150,3 +150,19 @@ impl TemplateRequest {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CATALOG, TARGETS};
+
+    #[test]
+    fn each_bundled_template_has_a_browsable_target() {
+        for (id, template) in &CATALOG.templates {
+            assert!(
+                TARGETS.iter().any(|(code, _)| *code == template.target),
+                "{id} targets {} which is absent from the template menu",
+                template.target
+            );
+        }
+    }
+}

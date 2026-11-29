@@ -35,3 +35,7 @@ class QueryTemplateCatalog(unittest.TestCase):
                     path.write_text(json.dumps(manifest | change))
                     with self.assertRaises(ValueError):
                         template_catalog(root)
+
+
+if __name__ == "__main__":
+    unittest.main()
