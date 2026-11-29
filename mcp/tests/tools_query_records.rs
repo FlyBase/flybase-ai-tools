@@ -1874,3 +1874,47 @@ async fn ordinary_editor_autocomplete_matches_visible_text_and_pages_its_native_
         "backend_unavailable"
     );
 }
+
+#[tokio::test]
+async fn projected_query_requires_the_sealed_relationship_catalog_and_standalone_arguments() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-projection-unavailable-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let query = json!({"projected_query":{
+        "target_class":"allele",
+        "segments":[{"data_class":"gene","field":"symbol","predicate":{"operator":"equals","value":"Adh"}}],
+    }});
+    let result = call_raw(&client, "query_records", query.clone())
+        .await
+        .unwrap();
+    let error = result.structured_content.unwrap();
+    assert_eq!(error["error"], "backend_unavailable");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("relationship catalog")
+    );
+    let options = call(&client, "query_records", json!({"list_options":true})).await;
+    assert!(options.get("projected_query").is_none());
+
+    let mut mixed = query.clone();
+    mixed["species"] = json!("all");
+    let mut first_join = query.clone();
+    first_join["projected_query"]["segments"][0]["join"] = json!("or");
+    let mut bad_field = query.clone();
+    bad_field["projected_query"]["segments"][0]["field"] = json!("unknown_query_field");
+    let mut different_source = query.clone();
+    different_source["projected_query"]["segments"][0]["data_class"] = json!("reference");
+    let mut same_class = query;
+    same_class["projected_query"]["target_class"] = json!("gene");
+    for invalid in [mixed, same_class, first_join, bad_field, different_source] {
+        let result = call_raw(&client, "query_records", invalid).await.unwrap();
+        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+    }
+}

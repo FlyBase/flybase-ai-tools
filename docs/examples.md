@@ -1158,6 +1158,41 @@ records are exempt from the website's species membership filter when the
 selected index exists. To query their reported organisms, use `species: "all"`
 with the named `species_abbreviation` field.
 
+### Combine QueryBuilder segments in an output record class
+
+Use `projected_query` to search gene or allele fields and ask for related
+gene, allele, or reference IDs. This example projects the genes `Adh` and `Abl`
+to their related alleles and returns the union.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "projected_query": {
+      "target_class": "allele",
+      "species": "Dmel",
+      "segments": [
+        {"data_class": "gene", "field": "symbol", "predicate": {"operator": "equals", "value": "Adh"}},
+        {"data_class": "gene", "field": "symbol", "predicate": {"operator": "equals", "value": "Abl"}, "join": "or"}
+      ]
+    },
+    "limit": 25
+  }
+}
+```
+
+AND, OR, and BUT NOT combine the projected target IDs from left to right. Each
+segment can use its own ordinary gene or allele fields. For example, to
+intersect the alleles related to `Adh` with an allele symbol filter, use
+`data_class: "allele"` for the second segment. Reference outputs keep their
+usual species exemption.
+
+The operation requires the release's named query and relationship catalogs.
+`list_options` gives the supported classes and limits when both are mounted.
+Use up to four segments, with up to 512 matched input records across them and
+up to 10,000 projected target IDs. The total and cursor refer to the target
+IDs. Dmel is the default species, and `all` includes every indexed species.
+
 ### Browse the original QueryBuilder dropdown for a field
 
 Use `field_catalog` to find the qualified website field. When the dropdown

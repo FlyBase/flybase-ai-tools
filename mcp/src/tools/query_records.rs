@@ -1,6 +1,7 @@
 mod field_autocomplete;
 mod field_catalog;
 mod field_values;
+mod projected_query;
 mod saved_query;
 mod templates;
 
@@ -31,6 +32,8 @@ pub struct QueryRecordsParams {
     pub field_values: Option<field_values::FieldValuesRequest>,
     /// Suggest ordinary original QueryBuilder field values from typed text. Use by itself with optional paging.
     pub field_autocomplete: Option<field_autocomplete::FieldAutocompleteRequest>,
+    /// Search ordinary gene or allele segments and combine their projected target IDs. Use alone with optional paging.
+    pub projected_query: Option<projected_query::ProjectedQuery>,
     /// Open, edit, start or run a portable website query file. Run also accepts paging and within_ids.
     pub saved_query: Option<saved_query::SavedQuery>,
     /// Browse original website QueryBuilder templates by target and keyword, or retrieve one by ID. Use by itself with optional paging on lists.
@@ -59,7 +62,7 @@ pub struct QueryRecordsParams {
 impl FlyBaseServer {
     #[tool(
         name = "query_records",
-        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. When the expression catalog is available, use expression_context with expression_matches to match stage, anatomy, subcellular location, qualifiers and assay accessions on one statement. Use the gbrowse_exon_count field, when listed, to filter D. melanogaster genes by published GBrowse exon counts. This field requires Dmel species scope, including with within_ids. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use field_values to browse original website popup choices by dataset and qualified website field, including fields without a typed predicate. Use field_autocomplete with a website dataset, qualified field and typed context to get suggestions from the ordinary editor. Use field_catalog to check autocomplete availability. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file."
+        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. When the expression catalog is available, use expression_context with expression_matches to match stage, anatomy, subcellular location, qualifiers and assay accessions on one statement. Use the gbrowse_exon_count field, when listed, to filter D. melanogaster genes by published GBrowse exon counts. This field requires Dmel species scope, including with within_ids. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use field_values to browse original website popup choices by dataset and qualified website field, including fields without a typed predicate. Use field_autocomplete with a website dataset, qualified field and typed context to get suggestions from the ordinary editor. Use field_catalog to check autocomplete availability. Use projected_query to search ordinary gene and allele segments, project each to gene, allele or reference IDs, then combine those IDs. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file."
     )]
     pub async fn query_records(
         &self,
@@ -75,6 +78,19 @@ impl FlyBaseServer {
             || p.species.is_some()
             || p.dictionary.is_some()
             || p.list_options.is_some();
+        if let Some(request) = p.projected_query {
+            if has_field_args
+                || p.within_ids.is_some()
+                || p.field_catalog.is_some()
+                || p.field_values.is_some()
+                || p.field_autocomplete.is_some()
+                || p.saved_query.is_some()
+                || p.templates.is_some()
+            {
+                return Err(invalid("projected_query", "use alone with optional paging"));
+            }
+            return request.respond(self, p.limit, p.offset).await;
+        }
         if let Some(request) = p.field_autocomplete {
             if has_field_args
                 || p.within_ids.is_some()
@@ -168,6 +184,14 @@ impl FlyBaseServer {
             {
                 return Err(invalid("list_options", "use alone or with data_class"));
             }
+            let envelope = if self.record_xrefs.is_some()
+                && p.data_class
+                    .is_none_or(|class| matches!(class, RecordClass::Gene | RecordClass::Allele))
+            {
+                envelope.field("projected_query", projected_query::options())
+            } else {
+                envelope
+            };
             return Ok(envelope
                 .summary("Supported fields and comparisons for named FlyBase record searches.")
                 .field("options", query_options(backend, p.data_class))

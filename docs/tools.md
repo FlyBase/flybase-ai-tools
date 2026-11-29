@@ -1844,7 +1844,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `query_records`
 
-Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. When the expression catalog is available, use expression_context with expression_matches to match stage, anatomy, subcellular location, qualifiers and assay accessions on one statement. Use the gbrowse_exon_count field, when listed, to filter D. melanogaster genes by published GBrowse exon counts. This field requires Dmel species scope, including with within_ids. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use field_values to browse original website popup choices by dataset and qualified website field, including fields without a typed predicate. Use field_autocomplete with a website dataset, qualified field and typed context to get suggestions from the ordinary editor. Use field_catalog to check autocomplete availability. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file.
+Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. When the expression catalog is available, use expression_context with expression_matches to match stage, anatomy, subcellular location, qualifiers and assay accessions on one statement. Use the gbrowse_exon_count field, when listed, to filter D. melanogaster genes by published GBrowse exon counts. This field requires Dmel species scope, including with within_ids. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use field_values to browse original website popup choices by dataset and qualified website field, including fields without a typed predicate. Use field_autocomplete with a website dataset, qualified field and typed context to get suggestions from the ordinary editor. Use field_catalog to check autocomplete availability. Use projected_query to search ordinary gene and allele segments, project each to gene, allele or reference IDs, then combine those IDs. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file.
 
 ```json
 {
@@ -2383,6 +2383,36 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
         }
       ]
     },
+    "ProjectedQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "segments": {
+          "description": "One to four ordinary gene or allele segments. At least one must change class.",
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        },
+        "species": {
+          "description": "The release scope for the query. Choose Dmel (default) or all.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_class": {
+          "$ref": "#/$defs/RecordClass",
+          "description": "Output class. Choose gene, allele, or reference."
+        }
+      },
+      "required": [
+        "target_class",
+        "segments"
+      ],
+      "type": "object"
+    },
     "RecordClass": {
       "enum": [
         "gene",
@@ -2488,6 +2518,39 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
           "type": "object"
         }
       ]
+    },
+    "Segment": {
+      "additionalProperties": false,
+      "properties": {
+        "data_class": {
+          "$ref": "#/$defs/RecordClass",
+          "description": "The class whose field and predicate are searched in this segment."
+        },
+        "field": {
+          "description": "Field selector from list_options for the segment's class.",
+          "type": "string"
+        },
+        "join": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Join"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required after the first segment. Combine projected output IDs from left to right."
+        },
+        "predicate": {
+          "$ref": "#/$defs/Predicate"
+        }
+      },
+      "required": [
+        "data_class",
+        "field",
+        "predicate"
+      ],
+      "type": "object"
     },
     "Setting": {
       "enum": [
@@ -2645,6 +2708,17 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
         "integer",
         "null"
       ]
+    },
+    "projected_query": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectedQuery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Search ordinary gene or allele segments and combine their projected target IDs. Use alone with optional paging."
     },
     "saved_query": {
       "anyOf": [
