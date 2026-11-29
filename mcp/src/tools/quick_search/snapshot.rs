@@ -330,7 +330,11 @@ impl SearchForm {
                 }
                 url
             }
-            QuickMode::ProteinDomain | QuickMode::Go => {
+            QuickMode::ProteinDomain
+            | QuickMode::Go
+            | QuickMode::CuratedExpression
+            | QuickMode::Phenotype
+            | QuickMode::ExpressionDriver => {
                 unreachable!("this tab has a separate website transport")
             }
         };

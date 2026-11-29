@@ -94,6 +94,56 @@ async fn human_gene_query_by_symbol_and_hgnc() {
 }
 
 #[tokio::test]
+async fn human_ortholog_lookup_uses_gene_features_when_transgenes_share_the_symbol() {
+    let (db, connection) =
+        tokio_postgres::connect(&support::test_config().chado_url, tokio_postgres::NoTls)
+            .await
+            .unwrap();
+    tokio::spawn(connection);
+    // A connection-private fixture exercises the runtime SQL without writing
+    // to the shared test dataset.
+    db.batch_execute(
+        r#"
+        create temp table organism(organism_id int, abbreviation text);
+        create temp table feature(feature_id int, organism_id int, uniquename text, name text, is_obsolete bool);
+        create temp table db(db_id int, name text);
+        create temp table dbxref(dbxref_id int, db_id int, accession text);
+        create temp table feature_dbxref(feature_id int, dbxref_id int, is_current bool);
+        insert into organism values (1, 'Hsap');
+        insert into feature values
+            (1, 1, 'FBgn0041208', 'Hsap\PAX6', false),
+            (2, 1, 'FBog0000191162', 'Hsap\PAX6', false),
+            (3, 1, 'FBog0000000001', 'Hsap\PAX6', true),
+            (4, 1, 'FBgn0287270', 'Hsap\WNT1', false),
+            (5, 1, 'FBog0000215326', 'Hsap\WNT1', false),
+            (6, 1, 'FBgn0000001', 'Hsap\transgene-only', false);
+        insert into db values (1, 'HGNC');
+        insert into dbxref values (1, 1, '8620'), (2, 1, '12774');
+        insert into feature_dbxref values (1, 1, true), (2, 1, true), (4, 2, true), (5, 2, true);
+        "#,
+    )
+    .await
+    .unwrap();
+    let sql = include_str!("../sql/queries/orthologs/human_gene.sql");
+    for (query, expected) in [
+        ("pax6", "FBog0000191162"),
+        ("8620", "FBog0000191162"),
+        ("WNT1", "FBog0000215326"),
+        ("12774", "FBog0000215326"),
+    ] {
+        let rows = db.query(sql, &[&query]).await.unwrap();
+        let ids: Vec<&str> = rows.iter().map(|row| row.get("uniquename")).collect();
+        assert_eq!(ids, [expected], "{query}");
+    }
+    for query in ["transgene-only", "no-such-human-gene"] {
+        assert!(
+            db.query(sql, &[&query]).await.unwrap().is_empty(),
+            "{query}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn bad_species_and_unknown_gene() {
     let c = client().await;
     let r = call_raw(

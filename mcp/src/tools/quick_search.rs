@@ -1,4 +1,6 @@
 //! Search FlyBase using its ordinary, release-checked website forms.
+mod curated;
+mod drivers;
 mod go;
 mod snapshot;
 
@@ -58,23 +60,28 @@ pub enum QuickMode {
     Pathway,
     Complex,
     Go,
+    ExpressionDriver,
+    CuratedExpression,
+    Phenotype,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuickParams {
-    /// protein_domain searches Dmel protein domains and families. everything searches full website text. id_symbol_name uses the website's ID, Symbol, Name fields. references searches publication fields. disease, gene_group, pathway, complex and go use their respective QuickSearch tabs.
+    /// protein_domain searches Dmel protein domains and families. everything searches full website text. id_symbol_name uses the website's ID, Symbol, Name fields. references searches publication fields. disease, gene_group, pathway, complex and go search their respective tabs. expression_driver finds driver alleles for a gene or expression pattern. curated_expression finds genes with matching expression annotations. phenotype finds Dmel alleles with matching phenotypic classes or affected anatomy.
     pub mode: QuickMode,
-    /// Search text. In references mode, query searches any reference field and can be combined with other publication fields. In other modes query is required. Wildcards may accompany text.
+    /// Curated annotation fields for curated_expression, expression_driver or phenotype. Supply term names or ontology IDs. Each value is a literal term of up to 256 bytes. For curated_expression and phenotype, the characters . * [ ^ $ \ { }, ASCII percent escapes, control characters and numeric field prefixes are unsupported. When a name contains excluded punctuation, supply its ontology ID if available. For expression_driver supply a primary stage (FBdv), anatomy (FBbt) or subcellular term. Driver qualifiers and subcellular IDs use FBbt, FBdv or FBcv. Use the named qualifier fields for refinements.
+    pub criteria: Option<curated::Criteria>,
+    /// Search text. In expression_driver mode use a FlyBase gene ID or symbol here, or use expression criteria instead. Required for protein_domain, everything and id_symbol_name. In references mode, query searches any reference field and can be combined with other publication fields. Wildcards may accompany regular website searches. Driver mode uses exact gene symbols or complete FBgn identifiers. An empty name-based driver search is ambiguous; retry with complete IDs.
     pub query: Option<String>,
     /// GO only. Search all branches by default, or select molecular_function, biological_process, or cellular_component.
     pub go_aspect: Option<GoAspect>,
     /// Website Data Class selector for everything/id_symbol_name. FBtp includes FBmc and FBms, as in the website Data Class tab.
     pub record_class: Option<RecordClass>,
-    /// Class facet filters over the resulting hit list, independent of record_class. Omit or pass [] to include all matching classes. Unavailable in go and protein_domain.
+    /// Class facet filters over the resulting hit list, independent of record_class. Omit or pass [] to include all matching classes. Available for text, reference, disease, gene group, pathway and complex results.
     #[schemars(length(max = 35))]
     pub result_classes: Option<Vec<RecordClass>>,
-    /// Website species categories. Omit for the website default selection, pass [] for every category, or list specific categories. Unavailable in go and protein_domain.
+    /// Website species categories. Omit for the website default selection, pass [] for every category, or list specific categories. Available for text, reference, disease, gene group, pathway and complex results.
     #[schemars(length(max = 15))]
     pub species_categories: Option<Vec<SpeciesCategory>>,
     /// References only. Author text accepts website Boolean operators, e.g. Nusslein-Volhard NOT Wieschaus.
@@ -234,7 +241,7 @@ async fn load_domains(query: &str, release: &str) -> ToolResult<DomainIds> {
 impl FlyBaseServer {
     #[tool(
         name = "quick_search",
-        description = "Search using FlyBase website QuickSearch. Select everything for full text, id_symbol_name for IDs, symbols and names, references for publication fields, or protein_domain for D. melanogaster genes by InterPro domain ID, signature name or UniProt protein family. Select disease for disease terms, models and associated genes or alleles. Select gene_group, pathway or complex for the respective annotation types. Select go to find Gene Ontology terms by name, synonym, accession and optional aspect. Search a website data class with record_class in the general text modes. Paged IDs are returned in website order. Website HitList results include counts and support class and species filters."
+        description = "Search using FlyBase website QuickSearch. Select everything for full text, id_symbol_name for IDs, symbols and names, references for publication fields, or protein_domain for D. melanogaster genes by InterPro domain ID, signature name or UniProt protein family. Select disease for disease terms, models and associated genes or alleles. Select gene_group, pathway or complex for the respective annotation types. Select go to find Gene Ontology terms by name, synonym, accession and optional aspect. Search a website data class with record_class in the general text modes. Paged IDs are returned in website order. Website HitList results include counts and support class and species filters. Use curated_expression or phenotype for coordinated annotation criteria and expression_driver for driver alleles matching a gene or expression pattern."
     )]
     pub async fn quick_search(
         &self,
@@ -242,11 +249,23 @@ impl FlyBaseServer {
     ) -> Result<CallToolResult, ErrorData> {
         let started = Instant::now();
         let result = async {
+            if p.go_aspect.is_some() && p.mode != QuickMode::Go {
+                return Err(invalid("go_aspect", "use go mode to select a GO aspect"));
+            }
+            if p.mode == QuickMode::ExpressionDriver {
+                return drivers::search(self, &p).await;
+            }
+            if matches!(p.mode, QuickMode::CuratedExpression | QuickMode::Phenotype) {
+                return curated::search(self, &p).await;
+            }
+            if p.criteria.is_some() {
+                return Err(invalid(
+                    "criteria",
+                    "criteria applies to expression_driver, curated_expression and phenotype modes",
+                ));
+            }
             if p.mode == QuickMode::Go {
                 return go::search(self, &p).await;
-            }
-            if p.go_aspect.is_some() {
-                return Err(invalid("go_aspect", "use go mode to select a GO aspect"));
             }
             if p.mode != QuickMode::ProteinDomain {
                 return snapshot::search(self, &p).await;

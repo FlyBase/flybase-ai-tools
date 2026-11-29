@@ -11,9 +11,37 @@ Every tool's arguments are listed in [tools.md](tools.md).
 Most tools need a FlyBase ID. When you give a symbol or a name, the assistant usually calls `resolve` first and
 then passes the ID on. Those extra `resolve` steps are left out below.
 
+## Find expression drivers
+
+“Which expression-driver alleles are associated with elav?”
+
+```json
+{"name":"quick_search","arguments":{"mode":"expression_driver","query":"elav"}}
+```
+
+FlyBase FB2026_03 returns 12 allele IDs. To look for a driver with an expression pattern, supply `criteria` instead of a gene query. For example, `{"anatomy":"wing disc","anatomy_qualifier":"dorsal"}` finds 15 alleles. The results can be paged and passed to `batch_download` for their symbols.
+
+## Search expression annotations and phenotypes
+
+“Which genes have curated expression in the mushroom body during the third instar larval stage?”
+
+```json
+{"name":"quick_search","arguments":{"mode":"curated_expression","criteria":{"stage":"third instar larval stage","anatomy":"mushroom body"},"limit":20}}
+```
+
+The FB2026_03 result contains 29 gene IDs. Use the returned `next_offset` for the rest. Pass the IDs to `batch_download` for symbols or other fields. Each form value accepts up to 256 bytes. Use a literal term name or its ontology ID. If a name contains regex punctuation (`.`, `*`, `[`, `^`, `$`, `\`, `{`, `}`), use the ID when available. The form also rejects control characters, percent-encoded ASCII and numeric field prefixes.
+
+“Which D. melanogaster alleles have both a lethal phenotype and an affected fat body?”
+
+```json
+{"name":"quick_search","arguments":{"mode":"phenotype","criteria":{"phenotype_class":"lethal","affected_anatomy":"fat body"},"limit":10}}
+```
+
+This query returns 324 allele IDs in FB2026_03. Each group of refinements narrows the corresponding annotation. A record must satisfy both groups when both are supplied.
+
 ## Identify genes, alleles, and other entities
 
-`resolve`, `search`, `quick_search`, `validate_ids`, `list_species`
+`resolve`, `search`, `quick_search`, `quick_search_suggestions`, `validate_ids`, `list_species`
 
 ### "What is the FlyBase ID for wingless?"
 
@@ -117,6 +145,17 @@ with `get_term` or use `entities_for_term` to list its FlyBase annotations.
 
 Returns five D. melanogaster genes beginning with `FBgn0001085` and `FBgn0003444`. Protein
 domain search accepts InterPro accessions and signature text as well as UniProt family names.
+
+### "What gene symbols does FlyBase QuickSearch suggest for smo?"
+
+```json
+{"name":"quick_search_suggestions","arguments":{"scope":"gene_symbol","query":"smo"}}
+```
+
+Returns up to 22 suggestions in website order, starting with `smo`, `smog` and `smoq`.
+Choose the scope that matches the search field. The release dictionaries also suggest protein
+domain signatures, GO terms by aspect, reference authors, journals and publication types.
+Send a chosen value to `quick_search` to retrieve matching records.
 
 ### "Are these IDs still current: FBgn0000490, FBgn0004644, FBgn0000001, FBgn9999999?"
 
@@ -478,7 +517,7 @@ Returns alleles with phenotype statements on that term, led by the driver Scer\G
 
 ## Homepage data: orthologs, interactions, groups, disease, stocks
 
-`get_orthologs`, `get_interactions`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`
+`get_orthologs`, `search_homologs`, `get_interactions`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`
 
 ### "What is the best human ortholog of wingless?"
 
@@ -497,6 +536,24 @@ its OMIM phenotypes. WNT3 scores 3.
 
 Returns 15 orthologs in total, ranked by score, starting with Drer\abcg2a and Mmus\Abcg2 at score 9. The
 `species` argument is a list, even for one species.
+
+### "Find fly and human homologs of mouse Pax6 with DIOPT scores of 3 or more."
+
+```json
+{"name":"search_homologs","arguments":{"query":"Pax6","input_species":"Mmus","output_species":["Dmel","Hsap"],"exclude_weak":true}}
+```
+
+Returns human `PAX6` followed by fly `toy`, `ey`, and `sv` in website order. Rows include the
+DIOPT score and maximum, the supporting algorithms, report links, and available reverse
+search, alignment and FlyBase transgene links. The native TSV download captures the same
+search and can include rows describing species with no matches.
+
+Choose the species that owns the input symbol or identifier. The tool accepts the twelve
+Homologs tab species as inputs and outputs. By default it uses the website's target species
+selection and includes weak matches. The website also displays available paralogs in the
+input species. Resend the same search with `next_offset` to continue, and restart at offset zero
+if the cached result has expired. A result exceeding the website body or row limit requires a
+narrower species selection.
 
 ### "What experiments support the physical interaction between fz and wg?"
 

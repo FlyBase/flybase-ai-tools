@@ -40,7 +40,7 @@ Use `query_records` for named record fields and Boolean combinations. \
 Use `get_report` with an ID and request only the sections you need; `list_options=true` lists them. `batch_download` returns a table for many IDs. \
 Genome: `get_sequence` (FASTA), `map_features` (what lies in a range), `cytosearch` (cytological bands), `convert_coordinates` (positions between Dmel releases 5 and 6). \
 Vocabularies: `search_vocabulary`, `get_term`, `entities_for_term` with term IDs such as GO:0007219, FBbt:00004729, DOID:162. \
-Homepage data: `get_orthologs`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`, `get_interactions`. \
+Homepage data: `get_orthologs`, `search_homologs`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`, `get_interactions`. \
 Expression: the gene report’s `expression` section returns curated observations and their publications. Gene report options also include FlyAtlas2 and modENCODE RNA-seq profiles, developmental proteome, expression ribbons and testis specificity. `rnaseq_by_region` returns RNA-seq signal for a Dmel interval. Use `rnaseq_profile_search` for RPKM conditions and `rnaseq_similar_genes` for co-expression. Both gene-expression tools accept `list_options=true` to show datasets and samples. \
 BLAST: `blast_submit` returns a job_id and job_token; poll `blast_status`, then `blast_results`. \
 Documentation: `search_wiki` finds FlyBase wiki help pages (what report fields mean, how tools and downloads work); `get_wiki_page` reads one. \
@@ -147,6 +147,8 @@ pub struct FlyBaseServer {
     pub wiki: Option<Arc<Wiki>>,
     pub(crate) bulk_sequence: Option<Arc<crate::backends::bulk_sequence::BulkSequence>>,
     pub(crate) precomputed_files: Option<Arc<PrecomputedFiles>>,
+    pub(crate) quicksearch_suggestions:
+        Option<Arc<crate::backends::quicksearch_suggestions::QuickSearchSuggestions>>,
     pub(crate) expression: crate::report::gene::ExpressionSources,
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
     pub(crate) query_records: Option<Arc<crate::backends::query_records::QueryRecords>>,
@@ -164,6 +166,7 @@ impl FlyBaseServer {
             + Self::tool_router_search()
             + Self::tool_router_quick_search()
             + Self::tool_router_query_records()
+            + Self::tool_router_quicksearch_suggestions()
             + Self::tool_router_sequence()
             + Self::tool_router_report()
             + Self::tool_router_vocabulary()
@@ -177,6 +180,7 @@ impl FlyBaseServer {
             + Self::tool_router_entities()
             + Self::tool_router_interactions()
             + Self::tool_router_orthologs()
+            + Self::tool_router_homologs()
             + Self::tool_router_groups()
             + Self::tool_router_disease()
             + Self::tool_router_stocks()
@@ -204,6 +208,7 @@ impl FlyBaseServer {
             wiki,
             bulk_sequence: None,
             precomputed_files: None,
+            quicksearch_suggestions: None,
             record_xrefs: None,
             query_records: None,
             reference_ris: None,
@@ -225,6 +230,17 @@ impl ServerHandler for FlyBaseServer {
 }
 
 pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
+    let quicksearch_suggestions = cfg
+        .quicksearch_suggestions_path
+        .as_deref()
+        .map(|path| {
+            crate::backends::quicksearch_suggestions::QuickSearchSuggestions::load(
+                path,
+                &cfg.release,
+            )
+        })
+        .transpose()?
+        .map(Arc::new);
     let release_terms = cfg
         .release_terms_path
         .as_deref()
@@ -354,6 +370,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.expression = expression.clone();
         server.bulk_sequence = bulk_sequence.clone();
         server.precomputed_files = precomputed_files.clone();
+        server.quicksearch_suggestions = quicksearch_suggestions.clone();
         server.record_xrefs = record_xrefs.clone();
         server.query_records = query_records.clone();
         server.reference_ris = reference_ris.clone();

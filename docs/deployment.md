@@ -19,6 +19,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_RELEASE_TERMS_PATH` | `/data/release-terms.json` | Optional. Read-only FBbi and ChEBI term projection matching `FLYBASE_RELEASE`. See [Imaging Methods and ChEBI term reports](../mcp/README.md#imaging-methods-and-chebi-term-reports) for export and installation. |
 | `FLYBASE_MCP_RELEASE_IMAGES_PATH` | `/data/release-images.json` | Optional. Read-only FBim report projection matching `FLYBASE_RELEASE`. See [Image reports](../mcp/README.md#image-reports) for export and installation. |
 | `FLYBASE_MCP_QUERY_RECORDS_PATH` | `/data/query-records.sqlite` | Optional read-only QueryBuilder release catalog for named record fields. See [Named record searches](#named-record-searches). |
+| `FLYBASE_MCP_QUICKSEARCH_SUGGESTIONS_PATH` | `/data/quicksearch-suggestions.sqlite` | Optional. Read-only QuickSearch suggestion dictionaries matching `FLYBASE_RELEASE`. See [QuickSearch suggestions](#quicksearch-suggestions). |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
 | `FLYBASE_MCP_REFERENCE_RIS_PATH` | `/data/reference-ris.sqlite` | Optional. Release-matched citations for `export_reference_citations`. See [Citation Manager RIS](#citation-manager-ris). |
 | `FLYBASE_MCP_PRECOMPUTED_PATH` | `/data/precomputed.sqlite` | Optional. Read-only, release-matched index for Batch Download files. See [Precomputed files](#precomputed-files). |
@@ -134,6 +135,21 @@ symbol, synonym, and external identifier lookup.
 
 An unset index path leaves the precomputed mode unavailable and its options
 list empty. An incompatible or unreadable configured index fails startup.
+
+## QuickSearch suggestions
+
+Project the release-matched website dictionaries with
+[`build_quicksearch_suggestions.py`](../scripts/build_quicksearch_suggestions.py).
+Supply the sealed full-release `dictionaries.sqlite` source, `--release` and `--output`.
+The builder copies nine field dictionaries and their lookup offsets to a separate file.
+It checks the release and completeness metadata and caps the projection at 192 MiB.
+The `--stdout-gzip` option streams a compressed SQLite file for transfer.
+
+Mount the projection read-only at `FLYBASE_MCP_QUICKSEARCH_SUGGESTIONS_PATH`.
+The MCP verifies its release, required dictionaries and index counts at startup.
+Build and mount a new projection alongside each FlyBase data release.
+An unset path leaves `quick_search_suggestions` unavailable. An incompatible
+configured projection fails startup.
 
 ## Gene expression profiles, ribbons and proteome
 
