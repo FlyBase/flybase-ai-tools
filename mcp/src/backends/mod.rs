@@ -10,6 +10,7 @@ pub(crate) mod expression_widgets;
 pub(crate) mod precomputed_files;
 pub(crate) mod quantitative_expression;
 pub mod record_xrefs;
+pub(crate) mod reference_ris;
 pub mod release_images;
 pub mod release_terms;
 pub(crate) mod rnaseq_region;

@@ -1,0 +1,160 @@
+record_class	field	label	sortable
+FBab	num_stocks	Stock count	false
+FBab	num_publications	Reference count	false
+FBab	deleted_segments	Affected Segments	false
+FBab	duplicated_segments	Duplicated segments	false
+FBab	class	Class	false
+FBab	id	FlyBase ID	false
+FBal	associated_insertions	Inserted Elements	false
+FBal	num_stocks	Stock count	false
+FBal	num_publications	Reference count	false
+FBal	class	Class	false
+FBal	known_lesion	Known Lesion?	false
+FBal	mutagens	Mutagens	false
+FBal	carried_in_constructs	Carried in constructs	false
+FBal	num_phenotype_class	Phenotypic class count	false
+FBal	num_phenotype_anatomy	Phenotype anatomy term count	false
+FBal	num_disease_models	Disease model count	false
+FBal	id	FlyBase ID	false
+FBba	num_stocks	Stock count	false
+FBba	num_publications	Reference count	false
+FBba	short_genotype	Short Genotype	false
+FBba	id	FlyBase ID	false
+FBch	num_publications	Reference count	false
+FBch	roles	ChEBI Application and Biological Roles	false
+FBch	pubchem	Pubchem	false
+FBch	chebi	Chebi	false
+FBch	name	Name	false
+FBch	id	FlyBase ID	false
+FBcl	computed_genes	Computed Gene(s)	false
+FBcl	stages	Stage(s)	false
+FBcl	tissues	Tissue Source	false
+FBcl	libraries	Library	false
+FBcl	name	Name	false
+FBcl	type	Type	false
+FBco	component_alleles	Component Alleles	false
+FBco	id	FlyBase ID	false
+FBco	num_stocks	Stock count	false
+FBco	num_pubs	Num pubs	false
+CVterm	name	Name	false
+CVterm	id	FlyBase ID	false
+CVterm	definition	Definition	false
+FBgg	parents	Parent Group(s)	false
+FBgg	components	Componenent Group(s)	false
+FBgg	name	Name	false
+FBgg	num_members	# of Members	false
+FBgg	description	Description	false
+FBgn	num_alleles	# Alleles	false
+FBgn	num_stocks	Stock count	false
+FBgn	num_transcripts	Num transcripts	false
+FBgn	num_polypeptides	Num polypeptides	false
+FBgn	num_publications	Reference count	false
+FBgn	feature_type	Feature type	false
+FBgn	id	FlyBase ID	false
+FBgn	name	Name	false
+FBgn	annotation_id	Annotation ID	false
+FBgn	model_status	Model status	false
+FBgn	location	Scaffold	false
+FBgn	cytology	Cytology	false
+FBgn	snapshot	Snapshot	false
+FBhh	hgnc	Human Genes Implicated (HGNC)	false
+FBhh	omim	OMIM ID	false
+FBhh	genes	gene	false
+FBhh	num_subtypes	# Subtype Group Members	false
+FBhh	num_publications	Reference count	false
+FBhh	num_related	# Related Disease Terms	false
+FBhh	name	Name	false
+FBhh	do	DO Term	false
+FBhh	id	FlyBase ID	false
+FBhh	overview	Overview	false
+FBig	genes	Interacting Genes	false
+FBig	types	Type(s)	false
+FBig	num_publications	Reference count	false
+FBig	num_interactions	# of Experiments	false
+FBig	descriptions	Description(s)	false
+FBig	id	FlyBase ID	false
+FBim	thumbnail	Image	false
+FBim	caption	Short Description	false
+FBim	id	FlyBase ID	false
+FBim	num_anatomy	# Anatomy Terms	false
+FBim	num_stage	# Stage Terms	false
+FBim	num_biological_process	# Process Terms	false
+FBim	name	Name	false
+FBlc	type	Type	false
+FBlc	class	Class	false
+FBlc	title	Title	false
+FBpp	num_publications	Reference count	false
+FBpp	num_encoded_by	Encoded-by record count	false
+FBpp	domains	Domains	false
+FBpp	annotation_id	Annotation id	false
+FBpp	id	FlyBase ID	false
+FBpp	length	Length (aa)	false
+FBpp	predicted_mw	Predicted MW	false
+FBpp	associated_gene	Associated gene	false
+FBpp	associated_transcript	Associated transcript	false
+FBpp	num_unique_polypeptides	Unique polypeptide count	false
+FBrf	year	Year	false
+FBrf	authors	Authors	false
+FBrf	data_class_counts	Data class counts	false
+FBrf	id	FlyBase ID	false
+FBrf	dbxrefs	Dbxrefs	false
+FBrf	graphical_abstract	Graphical abstract	false
+FBrf	title	Title	false
+FBrf	miniref	Miniref	false
+FBrf	type	Pub Type	false
+FBrf	abstract	Abstract	false
+FBsf	associated_genes	Assoc. Genes	false
+FBsf	associated_datasets	Datasets/Collections	false
+FBsf	type	Type	false
+FBsf	location	Location	false
+FBsn	num_stocks	Stock count	false
+FBsn	num_publications	Reference count	false
+FBsn	collections	Collections	false
+FBsn	symbol	Symbol	false
+FBsn	species_abbrev	Species	false
+FBsn	id	FlyBase ID	false
+FBst	stock_num	Stock #	false
+FBst	id	FlyBase ID	false
+FBst	collection	Collection	false
+FBst	components	Components	false
+FBtc	source_strains	Source Strain	false
+FBtc	tissue_sources	Tissue Source(s)	false
+FBtc	developmental_stages	Dev. Stage(s)	false
+FBtc	dgrc_stock	DGRC Stock	false
+FBte	num_publications	Reference count	false
+FBte	size	Size	false
+FBte	num_accessions	# Accessions	false
+FBte	id	FlyBase ID	false
+FBti	num_alleles	Assoc. Alleles	false
+FBti	num_stocks	Stock count	false
+FBti	locations	Genome View	false
+FBti	id	FlyBase ID	false
+FBti	chromosome	Arm	false
+FBti	cytology	Cytology	false
+FBto	num_common_gene_origin_related_tools	Related (Gene of Origin)	false
+FBto	num_other_related_tools	Other Related	false
+FBto	num_compatible_tools	Compatible	false
+FBto	num_alleles	# Alleles	false
+FBto	num_constructs	# Constructs	false
+FBto	num_insertions	Num insertions	false
+FBto	uses	Uses	false
+FBto	name	Name	false
+FBto	id	FlyBase ID	false
+FBto	description	Description	false
+FBtp	associated_alleles	Associated Alleles	false
+FBtp	num_insertions	Associated Insertions	false
+FBtp	num_stocks	Stock count	false
+FBtp	num_publications	Reference count	false
+FBtp	uses	Uses	false
+FBtp	id	FlyBase ID	false
+FBtr	num_clones	Supporting Clones	false
+FBtr	num_publications	Reference count	false
+FBtr	annotation_id	Annotation id	false
+FBtr	id	FlyBase ID	false
+FBtr	cds_length	Associated CDS (aa)	false
+FBtr	associated_polypeptide	Associated polypeptide	false
+FBtr	type	Feature type	false
+FBtr	associated_gene	Associated gene	false
+FBtr	length	Length (nt)	false
+FBxx	id	FlyBase ID	false
+FBxx	name	Name	false

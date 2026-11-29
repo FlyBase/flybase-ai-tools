@@ -19,6 +19,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_RELEASE_TERMS_PATH` | `/data/release-terms.json` | Optional. Read-only FBbi and ChEBI term projection matching `FLYBASE_RELEASE`. See [Imaging Methods and ChEBI term reports](../mcp/README.md#imaging-methods-and-chebi-term-reports) for export and installation. |
 | `FLYBASE_MCP_RELEASE_IMAGES_PATH` | `/data/release-images.json` | Optional. Read-only FBim report projection matching `FLYBASE_RELEASE`. See [Image reports](../mcp/README.md#image-reports) for export and installation. |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
+| `FLYBASE_MCP_REFERENCE_RIS_PATH` | `/data/reference-ris.sqlite` | Optional. Release-matched citations for `export_reference_citations`. See [Citation Manager RIS](#citation-manager-ris). |
 | `FLYBASE_MCP_PRECOMPUTED_PATH` | `/data/precomputed.sqlite` | Optional. Read-only, release-matched index for Batch Download files. See [Precomputed files](#precomputed-files). |
 | `FLYBASE_MCP_RNASEQ_REGION_DIR` | `/data/rnaseq-region` | Optional directory containing the release's regional RNA-seq index and two signal catalogs. See [Regional RNA-seq data](#regional-rna-seq-data). |
 | `FLYBASE_MCP_BULK_SEQUENCE_PATH` | `/data/bulk-sequence.sqlite` | Optional release index for bulk FASTA requests. See [Bulk FASTA data](#bulk-fasta-data). |
@@ -68,6 +69,16 @@ and verifies the three catalog file sizes and SHA-256 hashes. Allow time to read
 before declaring the server ready. A configured directory with missing, incomplete, or
 incompatible assets prevents the server from starting. When the variable is unset, cross-reference calls return
 `backend_unavailable` and the report-field mode remains available.
+
+## Citation Manager RIS
+
+Run `python3 scripts/build_reference_ris.py --help` with Python 3.11 or newer.
+Supply the release's FlyMart SQL dump, its verified SHA-256, and the expected
+publication and author row counts from the release manifest. The builder reads
+the two citation source tables and writes a sealed SQLite file.
+Stage the completed file by its printed size and SHA-256, then bind-mount it
+read-only at `FLYBASE_MCP_REFERENCE_RIS_PATH`. The server checks the release,
+schema and record count at startup.
 
 ## Precomputed files
 
