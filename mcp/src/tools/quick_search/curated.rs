@@ -17,7 +17,6 @@ use std::{
     time::Duration,
 };
 
-const FORM_URL: &str = "https://flybase.org/cgi-bin/exprsearch.pl";
 const MAX_MATCHES: usize = 100_000;
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -250,8 +249,8 @@ pub(super) async fn search(server: &FlyBaseServer, p: &QuickParams) -> ToolResul
     let ids = RESULTS
         .try_get_with((server.release.clone(), form.clone()), async {
             let _permit = server.limits.website(TOOL).await?;
-            let response = website::client(TOOL)?
-                .post(FORM_URL)
+            let response = website::SearchEndpoint::CuratedExpression
+                .request(TOOL, None)?
                 .form(&form)
                 .send()
                 .await
