@@ -10,7 +10,8 @@ use crate::{
 use moka::future::Cache;
 use reqwest::Url;
 use rmcp::model::CallToolResult;
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
 use std::{
     sync::{Arc, LazyLock},
@@ -19,6 +20,8 @@ use std::{
 
 const ENDPOINT: website::SearchEndpoint = website::SearchEndpoint::ExpressionDrivers;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
+const MAX_ASSOCIATIONS: usize = 50_000;
+const MAX_TERM_RESULT_BYTES: usize = 8 * 1024 * 1024;
 type Ids = Arc<Vec<String>>;
 static RESULTS: LazyLock<Cache<(String, String), Ids>> = LazyLock::new(|| {
     Cache::builder()
@@ -29,16 +32,16 @@ static RESULTS: LazyLock<Cache<(String, String), Ids>> = LazyLock::new(|| {
 });
 
 #[derive(Deserialize)]
-struct Response {
-    resultset: ResultSet,
+struct Response<T> {
+    resultset: ResultSet<T>,
 }
 #[derive(Deserialize)]
-struct ResultSet {
+struct ResultSet<T> {
     api_version: String,
     data_provider: String,
     data_version: String,
     query_url: String,
-    result: Vec<Record>,
+    result: Vec<T>,
 }
 #[derive(Deserialize)]
 struct Record {
@@ -161,9 +164,54 @@ fn request(p: &QuickParams) -> ToolResult<Url> {
     Ok(url)
 }
 
-fn membership(body: &str, url: &Url, release: &str) -> ToolResult<Vec<String>> {
+#[derive(Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DriverView {
+    Alleles,
+    MatchedTerms,
+}
+
+#[derive(Deserialize)]
+struct Term {
+    id: String,
+    name: String,
+}
+#[derive(Deserialize)]
+struct AnnotatedAllele {
+    id: String,
+    expression_terms: Vec<Term>,
+}
+#[derive(Serialize)]
+struct Association {
+    allele_id: String,
+    term_id: String,
+    term_name: String,
+}
+struct TermResult {
+    allele_total: usize,
+    rows: Vec<Association>,
+    bytes: u32,
+}
+type TermCacheKey = (String, String);
+static TERMS: LazyLock<Cache<TermCacheKey, Arc<TermResult>>> = LazyLock::new(|| {
+    Cache::builder()
+        .max_capacity(12 * 1024 * 1024)
+        .weigher(|key: &TermCacheKey, r: &Arc<TermResult>| {
+            r.bytes
+                .saturating_add((512 + key.0.len() + key.1.len()) as u32)
+        })
+        .time_to_live(Duration::from_secs(120))
+        .build()
+});
+
+fn verified_rows<T: DeserializeOwned>(
+    body: &str,
+    url: &Url,
+    release: &str,
+    id: impl Fn(&T) -> &str,
+) -> ToolResult<Vec<T>> {
     let bad = || unavailable("could not verify the expression-driver result");
-    let set = serde_json::from_str::<Response>(body)
+    let set = serde_json::from_str::<Response<T>>(body)
         .map_err(|_| bad())?
         .resultset;
     if set.api_version != "1.0"
@@ -179,19 +227,83 @@ fn membership(body: &str, url: &Url, release: &str) -> ToolResult<Vec<String>> {
             message: "more than 100,000 expression-driver matches; narrow the query".into(),
         });
     }
-    let mut ids = Vec::with_capacity(set.result.len());
-    for item in set.result {
-        if !item
-            .id
+    let mut last = None;
+    for row in &set.result {
+        let allele = id(row);
+        if !allele
             .strip_prefix("FBal")
             .is_some_and(|s| s.len() == 7 && s.bytes().all(|b| b.is_ascii_digit()))
-            || ids.last().is_some_and(|prior: &String| prior >= &item.id)
+            || last.is_some_and(|prior| prior >= allele)
         {
             return Err(bad());
         }
-        ids.push(item.id);
+        last = Some(allele);
     }
-    Ok(ids)
+    Ok(set.result)
+}
+
+fn membership(body: &str, url: &Url, release: &str) -> ToolResult<Vec<String>> {
+    Ok(
+        verified_rows(body, url, release, |r: &Record| r.id.as_str())?
+            .into_iter()
+            .map(|r| r.id)
+            .collect(),
+    )
+}
+
+fn matched_terms(body: &str, url: &Url, release: &str) -> ToolResult<TermResult> {
+    let alleles = verified_rows(body, url, release, |r: &AnnotatedAllele| r.id.as_str())?;
+    let allele_total = alleles.len();
+    let count: usize = alleles.iter().map(|a| a.expression_terms.len()).sum();
+    let too_large = || ToolError::LimitExceeded {
+        tool: TOOL,
+        message:
+            "matched term view exceeds 50,000 associations or 8 MiB; narrow the expression query"
+                .into(),
+    };
+    if count > MAX_ASSOCIATIONS {
+        return Err(too_large());
+    }
+    let mut rows = Vec::with_capacity(count);
+    let mut bytes = rows.capacity() * std::mem::size_of::<Association>();
+    for allele in alleles {
+        for t in allele.expression_terms {
+            if t.id.len() > 64
+                || crate::report::cvterm::parse_term_id(&t.id).is_none()
+                || t.name.trim().is_empty()
+                || t.name.len() > 512
+                || t.name.chars().any(char::is_control)
+            {
+                return Err(unavailable("could not verify a matched expression term"));
+            }
+            let allele_id = allele.id.clone();
+            bytes += allele_id.capacity() + t.id.capacity() + t.name.capacity();
+            if bytes > MAX_TERM_RESULT_BYTES {
+                return Err(too_large());
+            }
+            rows.push(Association {
+                allele_id,
+                term_id: t.id,
+                term_name: t.name,
+            });
+        }
+    }
+    Ok(TermResult {
+        allele_total,
+        rows,
+        bytes: bytes.try_into().unwrap_or(u32::MAX),
+    })
+}
+
+async fn fetch(server: &FlyBaseServer, url: &Url) -> ToolResult<String> {
+    let _permit = server.limits.website(TOOL).await?;
+    let response = ENDPOINT
+        .request(TOOL, url.query())?
+        .send()
+        .await
+        .map_err(|_| unavailable("expression-driver lookup unavailable"))?;
+    website::check_content_type(TOOL, &response, "application/json")?;
+    website::body(TOOL, response, MAX_BYTES).await
 }
 
 // The native form returns the same empty list for unresolved inputs and true zero-hit queries.
@@ -230,20 +342,40 @@ async fn confirm_empty_inputs(server: &FlyBaseServer, url: &Url) -> ToolResult<(
 
 pub(super) async fn search(server: &FlyBaseServer, p: &QuickParams) -> ToolResult<CallToolResult> {
     let url = request(p)?;
+    if p.driver_view == Some(DriverView::MatchedTerms) {
+        let data = TERMS
+            .try_get_with((server.release.clone(), url.to_string()), async {
+                let body = fetch(server, &url).await?;
+                matched_terms(&body, &url, &server.release).map(Arc::new)
+            })
+            .await
+            .map_err(|e| (*e).clone())?;
+        if data.allele_total == 0 {
+            confirm_empty_inputs(server, &url).await?
+        }
+        let offset = p.offset.unwrap_or(0) as usize;
+        let start = offset.min(data.rows.len());
+        let end = (start + clamp_limit(p.limit) as usize).min(data.rows.len());
+        return Ok(Envelope::new(TOOL, &server.release)
+            .summary(format!(
+                "{} matching allele-term associations across {} matching alleles; returning {}.",
+                data.rows.len(),
+                data.allele_total,
+                end - start
+            ))
+            .field("mode", json!(p.mode))
+            .field("driver_view", json!("matched_terms"))
+            .field("allele_total", json!(data.allele_total))
+            .field("total", json!(data.rows.len()))
+            .field("offset", json!(offset))
+            .field("next_offset", json!((end < data.rows.len()).then_some(end)))
+            .field("rows", json!(&data.rows[start..end]))
+            .finish());
+    }
     let ids = RESULTS
         .try_get_with((server.release.clone(), url.to_string()), async {
-            let _permit = server.limits.website(TOOL).await?;
-            let response = ENDPOINT
-                .request(TOOL, url.query())?
-                .send()
-                .await
-                .map_err(|_| unavailable("expression-driver lookup unavailable"))?;
-            website::check_content_type(TOOL, &response, "application/json")?;
-            Ok::<_, ToolError>(Arc::new(membership(
-                &website::body(TOOL, response, MAX_BYTES).await?,
-                &url,
-                &server.release,
-            )?))
+            let body = fetch(server, &url).await?;
+            membership(&body, &url, &server.release).map(Arc::new)
         })
         .await
         .map_err(|e| (*e).clone())?;
@@ -301,6 +433,64 @@ mod tests {
             format!("{}?anatomy=wing+disc&anatomyq=dorsal", ENDPOINT.url())
         );
     }
+    #[tokio::test]
+    async fn maximum_association_count_remains_cacheable_across_pages() {
+        let url = Url::parse(&format!("{}?anatomy=test", ENDPOINT.url())).unwrap();
+        let term = json!({"id":"FBbt:00001778","name":"wing disc"});
+        let source = |count, name: &str| {
+            json!({"resultset":{"api_version":"1.0","data_provider":"FlyBase","data_version":"FB2026_03","query_url":url.as_str(),"result":[{"id":"FBal0000001","expression_terms":vec![json!({"name":name,"id":term["id"]});count]}]}}).to_string()
+        };
+        let at_limit =
+            matched_terms(&source(MAX_ASSOCIATIONS, "wing disc"), &url, "FB2026_03").unwrap();
+        assert_eq!(at_limit.rows.len(), MAX_ASSOCIATIONS);
+        let key = ("FB2026_03".to_owned(), url.to_string());
+        TERMS.insert(key.clone(), Arc::new(at_limit)).await;
+        TERMS.run_pending_tasks().await;
+        for offset in [0, 100] {
+            let cached = TERMS.get(&key).await.unwrap();
+            assert_eq!(cached.rows[offset..offset + 100].len(), 100);
+        }
+        assert!(matches!(
+            matched_terms(
+                &source(MAX_ASSOCIATIONS + 1, "wing disc"),
+                &url,
+                "FB2026_03"
+            ),
+            Err(ToolError::LimitExceeded { .. })
+        ));
+        assert!(matches!(
+            matched_terms(&source(32_000, &"x".repeat(200)), &url, "FB2026_03"),
+            Err(ToolError::LimitExceeded { .. })
+        ));
+    }
+
+    #[test]
+    fn matching_term_rows_preserve_query_order_and_gene_only_alleles() {
+        let url = Url::parse(&format!("{}?anatomy=test", ENDPOINT.url())).unwrap();
+        let result = json!({"resultset":{"api_version":"1.0","data_provider":"FlyBase","data_version":"FB2026_03","query_url":url.as_str(),"result":[
+            {"id":"FBal0000001","expression_terms":[]},{"id":"FBal0000002","expression_terms":[{"id":"FBbt:00001778","name":"wing disc"},{"id":"FBcv:0000059","name":"dorsal"}]}]}});
+        let text = result.to_string();
+        let verified = matched_terms(&text, &url, "FB2026_03").unwrap();
+        assert_eq!(verified.allele_total, 2);
+        assert_eq!(verified.rows.len(), 2);
+        assert_eq!(verified.rows[0].term_name, "wing disc");
+        assert_eq!(verified.rows[1].term_id, "FBcv:0000059");
+        assert_eq!(verified.rows[1].allele_id, "FBal0000002");
+        for bad in [
+            text.replace("FBcv:0000059", "unknown"),
+            text.replace("dorsal", ""),
+            text.replace("FBal0000002", "FBal0000001"),
+        ] {
+            assert!(matched_terms(&bad, &url, "FB2026_03").is_err());
+        }
+        assert_eq!(
+            membership(&text.replace("dorsal", ""), &url, "FB2026_03")
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
     #[test]
     fn accepts_only_verified_ordered_driver_ids() {
         let url = Url::parse(&format!("{}?gene=elav", ENDPOINT.url())).unwrap();

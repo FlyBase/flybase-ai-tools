@@ -76,6 +76,8 @@ pub struct QuickParams {
     pub query: Option<String>,
     /// Opt in to sparse pages of a large Everything or ID/Symbol/Name search (up to 350,000 classified records). Use "open" at offset 0, then pass the returned broad_snapshot with the same search and filters at any offset. After expiration, reopen the search if its membership changed.
     pub broad_snapshot: Option<String>,
+    /// expression_driver only. The default alleles view returns matching allele IDs. matched_terms pages the exact ontology IDs and names matched by this search, in allele and website term order. Its total counts allele–term associations and allele_total counts all matching alleles. Gene-only searches and other matches with no attached terms contribute to allele_total and produce zero term rows. Use alleles for their IDs. Narrow a query exceeding 50,000 associations or 8 MiB of association data.
+    pub driver_view: Option<drivers::DriverView>,
     /// GO only. Search all branches by default, or select molecular_function, biological_process, or cellular_component.
     pub go_aspect: Option<GoAspect>,
     /// Website Data Class selector for everything/id_symbol_name. FBtp includes FBmc and FBms, as in the website Data Class tab.
@@ -252,6 +254,12 @@ impl FlyBaseServer {
         let started = Instant::now();
         let result = async {
             snapshot::validate_broad_request(&p)?;
+            if p.driver_view.is_some() && p.mode != QuickMode::ExpressionDriver {
+                return Err(invalid(
+                    "driver_view",
+                    "use expression_driver mode for a driver result view",
+                ));
+            }
             if p.go_aspect.is_some() && p.mode != QuickMode::Go {
                 return Err(invalid("go_aspect", "use go mode to select a GO aspect"));
             }

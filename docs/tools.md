@@ -2165,6 +2165,13 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
         }
       ]
     },
+    "DriverView": {
+      "enum": [
+        "alleles",
+        "matched_terms"
+      ],
+      "type": "string"
+    },
     "Expression": {
       "additionalProperties": false,
       "description": "Find genes using fields of the same curated expression annotation, across species.",
@@ -2384,6 +2391,17 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
         }
       ],
       "description": "Curated annotation fields for curated_expression, expression_driver or phenotype. Supply term names or ontology IDs. Each value is a literal term of up to 256 bytes. For curated_expression and phenotype, the characters . * [ ^ $ \\ { }, ASCII percent escapes, control characters and numeric field prefixes are unsupported. When a name contains excluded punctuation, supply its ontology ID if available. For expression_driver supply a primary stage (FBdv), anatomy (FBbt) or subcellular term. Driver qualifiers and subcellular IDs use FBbt, FBdv or FBcv. Use the named qualifier fields for refinements."
+    },
+    "driver_view": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DriverView"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "expression_driver only. The default alleles view returns matching allele IDs. matched_terms pages the exact ontology IDs and names matched by this search, in allele and website term order. Its total counts allele–term associations and allele_total counts all matching alleles. Gene-only searches and other matches with no attached terms contribute to allele_total and produce zero term rows. Use alleles for their IDs. Narrow a query exceeding 50,000 associations or 8 MiB of association data."
     },
     "go_aspect": {
       "anyOf": [
