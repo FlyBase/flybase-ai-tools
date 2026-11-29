@@ -82,6 +82,17 @@ impl RecordClass {
         )
     }
 
+    pub(crate) fn from_website_target(target: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|class| {
+            // The website groups FBtp, FBmc and FBms under one fbtp target.
+            let code = match class {
+                Self::Construct => "FBtp",
+                _ => class.id_prefixes()[0],
+            };
+            code.eq_ignore_ascii_case(target)
+        })
+    }
+
     fn id_prefixes(self) -> &'static [&'static str] {
         match self {
             Self::Gene => &["FBgn"],

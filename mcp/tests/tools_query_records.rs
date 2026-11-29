@@ -978,3 +978,97 @@ async fn portable_query_files_reopen_edit_and_save_through_the_tool() {
         assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
     }
 }
+
+#[tokio::test]
+async fn execute_saved_queries_with_paging_and_selected_ids() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-saved-run-{:032x}.sqlite",
+        rand::random::<u128>()
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let years = "target=fbrf\nspecies=all\nAND\tfbrf\tfbrf-YEAR\tYear\t1980 .. 1981\tyes\n";
+    let first = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"run","query_text":years},"limit":1}),
+    )
+    .await;
+    assert_eq!(first["total"], 2);
+    assert_eq!(first["ids"], json!(["FBrf0035550"]));
+    assert_eq!(first["next_offset"], 1);
+    let second = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"run","query_text":years},"limit":1,"offset":1}),
+    )
+    .await;
+    assert_eq!(second["ids"], json!(["FBrf0036286"]));
+    let selection = call(
+        &client,
+        "query_records",
+        json!({
+            "saved_query": {"action":"run", "query_text":years},
+            "within_ids": ["FBrf0036286","FBrf0036286"]
+        }),
+    )
+    .await;
+    assert_eq!(selection["ids"], second["ids"]);
+    let foreign_id = "FBgn0130000";
+    let foreign_clause = "AND\tfbgn\tfbgn-FBID_KEY\tID\tFBgn0130000\tno";
+    for (species, expected) in [("", json!([])), ("species=all\n", json!([foreign_id]))] {
+        let text = format!("target=fbgn\n{species}{foreign_clause}\n");
+        let result = call(
+            &client,
+            "query_records",
+            json!({
+                "saved_query": {"action":"run", "query_text":text},
+                "within_ids": [foreign_id]
+            }),
+        )
+        .await;
+        assert_eq!(result["ids"], expected);
+    }
+    let file = "target=fbgn\n-\t-\t-\t-\t-\tno\nAND\tfbgn\tfbgn-SYMBOL\tGene\tAdh\tno\nOR\tfbgn\tfbgn-SYMBOL\tGene\tN\tno\nBUT NOT\tfbgn\tfbgn-FBID_KEY\tID\tFBgn0000055\tno\n";
+    let result = call(
+        &client,
+        "query_records",
+        json!({"saved_query":{"action":"run","query_text":file}}),
+    )
+    .await;
+    assert_eq!(result["ids"], json!(["FBgn0004647"]));
+    for (condition, expected) in [
+        ("IS NULL", json!(["FBrf0036286"])),
+        ("IS NOT NULL", json!(["FBrf0035550"])),
+    ] {
+        let text = format!("target=fbrf\nAND\tfbrf\tfbrf-DOI\tDOI\t{condition}\tno");
+        let result = call(
+            &client,
+            "query_records",
+            json!({"saved_query":{"action":"run","query_text":text}}),
+        )
+        .await;
+        assert_eq!(result["ids"], expected);
+    }
+    for text in [
+        "target=fbgn\nBUT NOT\tfbgn\tfbgn-SYMBOL\tGene\tAdh\tno",
+        "target=fbgn\n-\t-\t-\t-\t-\tno\nOR\tfbgn\tfbgn-SYMBOL\tGene\tAdh\tno",
+        "target=fbgn\nspecies=\nAND\tfbgn\tfbgn-SYMBOL\tGene\tAdh\tno",
+        "target=fbgn\nAND\tfbpp\tfbpp-LENGTH\tLength\t>10\tno",
+        "target=fbgn\nAND\tfbgn\tfbgn-SYMBOL\tGene\tAd*\tno",
+        "target=fbrf\nAND\tfbrf\tfbrf-YEAR\tYear\t1980.2\tno",
+        "target=fbal\nAND\tfbal\tfbal-ASSOCIATED_GENE\tGene\tFBgn0000055\tno",
+        "target=fbrf\ntarget=fbrf\nAND\tfbrf\tfbrf-YEAR\tYear\t1980\tno",
+    ] {
+        let r = call_raw(
+            &client,
+            "query_records",
+            json!({"saved_query":{"action":"run","query_text":text}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    }
+}

@@ -217,3 +217,14 @@ preserves comments, metadata and segment order. Use `{"saved_query":{"action":"n
 for a fresh gene query, or supply a target code and species. Each document supports
 up to 128 lines and 16 KiB. Segments that refer to an uploaded list depend on the
 original website session. File operations return query definitions for later use.
+
+To execute a supported saved query, use `{"saved_query":{"action":"run","query_text":"..."}}`.
+The source, field prefix and output target must identify the same record class.
+Supported clauses include primary IDs, alphanumeric current symbols, integer comparisons,
+and a field's advertised `IS NULL` or `IS NOT NULL` condition. Up to eight clauses
+can be combined using AND, OR and BUT NOT. A run returns the usual count and ordered IDs
+and accepts `limit`, `offset` and `within_ids`. The file species defaults to Dmel,
+including when you restrict to selected IDs. For example, the original text from
+`29.template` finds D. melanogaster transcripts longer than 3,000 bases.
+Queries with cross-class projections,
+specialized editors or unsupported text expressions return a field or line error.

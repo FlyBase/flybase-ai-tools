@@ -1,3 +1,5 @@
+pub(super) mod run;
+
 use super::{Envelope, ToolResult, invalid, templates::is_menu_target};
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
@@ -11,6 +13,11 @@ const MAX_LINES: usize = 128;
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SavedQuery {
+    /// Execute a single-class saved query against the release index. Supports primary IDs, simple alphanumeric symbols, integer comparisons and supported NULL checks. Allows paging and within_ids. Uses the file species or Dmel when omitted, including with within_ids.
+    Run {
+        /// UTF-8 QueryBuilder text, up to 16 KiB and 128 lines after newline normalization. Start the first completed segment with AND.
+        query_text: String,
+    },
     /// Open a saved query for inspection or editing. Browser upload references require their original session.
     Open {
         /// UTF-8 QueryBuilder text, up to 16 KiB and 128 lines after newline normalization.
@@ -289,9 +296,15 @@ impl Document {
     }
 }
 
+pub(super) enum RequestResult {
+    File(CallToolResult),
+    Execute(String),
+}
+
 impl SavedQuery {
-    pub(super) fn respond(self, release: &str) -> ToolResult<CallToolResult> {
+    pub(super) fn respond(self, release: &str) -> ToolResult<RequestResult> {
         let document = match self {
+            Self::Run { query_text } => return Ok(RequestResult::Execute(query_text)),
             Self::Open { query_text } => Document::open(&query_text)?,
             Self::Save { document } => document,
             Self::New { target, species } => {
@@ -320,12 +333,14 @@ impl SavedQuery {
                 "edited lines cannot be represented in QueryBuilder's file format",
             ));
         }
-        Ok(Envelope::new(super::TOOL, release)
-            .summary("Portable QueryBuilder document and website-importable UTF-8 query text.")
-            .field("document", json!(document))
-            .field("query_text", json!(text))
-            .field("bytes", json!(text.len()))
-            .finish())
+        Ok(RequestResult::File(
+            Envelope::new(super::TOOL, release)
+                .summary("Portable QueryBuilder document and website-importable UTF-8 query text.")
+                .field("document", json!(document))
+                .field("query_text", json!(text))
+                .field("bytes", json!(text.len()))
+                .finish(),
+        ))
     }
 }
 
@@ -333,7 +348,7 @@ impl SavedQuery {
 mod tests {
     use super::*;
 
-    fn open(text: &str) -> ToolResult<CallToolResult> {
+    fn open(text: &str) -> ToolResult<RequestResult> {
         SavedQuery::Open {
             query_text: text.into(),
         }

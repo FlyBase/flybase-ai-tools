@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueryRecordsParams {
-    /// Open, edit or start a portable website query file. Use by itself.
+    /// Open, edit, start or run a portable website query file. Run also accepts paging and within_ids.
     pub saved_query: Option<saved_query::SavedQuery>,
     /// Browse original website QueryBuilder templates by target and keyword, or retrieve one by ID. Use by itself with optional paging on lists.
     pub templates: Option<TemplateRequest>,
@@ -33,7 +33,7 @@ pub struct QueryRecordsParams {
     /// Restrict the complete query to these selected FlyBase IDs of the requested class. Duplicates count once and absent IDs do not match.
     #[schemars(length(min = 1, max = 10000))]
     pub within_ids: Option<Vec<String>>,
-    /// Website species filter. Defaults to all with within_ids and Dmel otherwise. For stock, library or construct organism searches, use all with the named species_abbreviation field.
+    /// Species for typed record searches. Defaults to all with within_ids and Dmel otherwise. A saved query uses its file species, defaulting to Dmel even with within_ids. For stock, library or construct organism searches, use all with the named species_abbreviation field.
     pub species: Option<String>,
     /// Browse the website's dictionary for this field. Use with data_class and optional paging.
     pub dictionary: Option<String>,
@@ -49,7 +49,7 @@ pub struct QueryRecordsParams {
 impl FlyBaseServer {
     #[tool(
         name = "query_records",
-        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file."
+        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file."
     )]
     pub async fn query_records(
         &self,
@@ -59,21 +59,31 @@ impl FlyBaseServer {
         Ok(complete(TOOL, started, self.query_records_impl(p).await))
     }
 
-    async fn query_records_impl(&self, p: QueryRecordsParams) -> ToolResult<CallToolResult> {
-        let has_record_args = p.data_class.is_some()
+    async fn query_records_impl(&self, mut p: QueryRecordsParams) -> ToolResult<CallToolResult> {
+        let has_field_args = p.data_class.is_some()
             || p.clauses.is_some()
-            || p.within_ids.is_some()
             || p.species.is_some()
             || p.dictionary.is_some()
             || p.list_options.is_some();
-        if let Some(request) = p.saved_query {
-            if has_record_args || p.templates.is_some() || p.limit.is_some() || p.offset.is_some() {
-                return Err(invalid("saved_query", "use alone"));
+        let mut saved_text = None;
+        if let Some(request) = p.saved_query.take() {
+            let is_run = matches!(request, saved_query::SavedQuery::Run { .. });
+            if has_field_args
+                || p.templates.is_some()
+                || (!is_run && (p.within_ids.is_some() || p.limit.is_some() || p.offset.is_some()))
+            {
+                return Err(invalid(
+                    "saved_query",
+                    "use alone; run accepts paging and within_ids",
+                ));
             }
-            return request.respond(&self.release);
+            match request.respond(&self.release)? {
+                saved_query::RequestResult::File(file) => return Ok(file),
+                saved_query::RequestResult::Execute(text) => saved_text = Some(text),
+            }
         }
         if let Some(request) = p.templates {
-            if has_record_args {
+            if has_field_args || p.within_ids.is_some() {
                 return Err(invalid(
                     "templates",
                     "use alone with optional paging on lists",
@@ -88,6 +98,12 @@ impl FlyBaseServer {
                 tool: TOOL,
                 message: "the release query index is unavailable".into(),
             })?;
+        if let Some(text) = saved_text {
+            let query = saved_query::run::compile(&text, backend)?;
+            p.data_class = Some(query.class);
+            p.species = Some(query.species);
+            p.clauses = Some(query.clauses);
+        }
         let envelope = Envelope::new(TOOL, &self.release);
         if p.list_options.unwrap_or_default() {
             if p.clauses.is_some()

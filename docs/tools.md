@@ -1844,7 +1844,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `query_records`
 
-Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file.
+Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file.
 
 ```json
 {
@@ -2237,6 +2237,25 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
       "oneOf": [
         {
           "additionalProperties": false,
+          "description": "Execute a single-class saved query against the release index. Supports primary IDs, simple alphanumeric symbols, integer comparisons and supported NULL checks. Allows paging and within_ids. Uses the file species or Dmel when omitted, including with within_ids.",
+          "properties": {
+            "action": {
+              "const": "run",
+              "type": "string"
+            },
+            "query_text": {
+              "description": "UTF-8 QueryBuilder text, up to 16 KiB and 128 lines after newline normalization. Start the first completed segment with AND.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "query_text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Open a saved query for inspection or editing. Browser upload references require their original session.",
           "properties": {
             "action": {
@@ -2433,10 +2452,10 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
           "type": "null"
         }
       ],
-      "description": "Open, edit or start a portable website query file. Use by itself."
+      "description": "Open, edit, start or run a portable website query file. Run also accepts paging and within_ids."
     },
     "species": {
-      "description": "Website species filter. Defaults to all with within_ids and Dmel otherwise. For stock, library or construct organism searches, use all with the named species_abbreviation field.",
+      "description": "Species for typed record searches. Defaults to all with within_ids and Dmel otherwise. A saved query uses its file species, defaulting to Dmel even with within_ids. For stock, library or construct organism searches, use all with the named species_abbreviation field.",
       "type": [
         "string",
         "null"
