@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 
 mod precomputed_files;
 mod record_xrefs;
+mod website_fields;
 
 const MAX_DOWNLOAD_IDS: usize = 50_000;
 const MAX_PAGE_ROWS: usize = 1_000;
@@ -41,6 +42,7 @@ pub enum Mode {
     ReportFields,
     RecordCrossReferences,
     PrecomputedFiles,
+    WebsiteFields,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -50,9 +52,13 @@ pub struct BatchParams {
     #[serde(default)]
     #[schemars(length(max = 50000))]
     pub ids: Vec<String>,
-    /// Output mode: report_fields (default), record_cross_references (internal links), or precomputed_files (filtered bulk file lines).
+    /// report_fields (default), website_fields (website Batch Download columns), record_cross_references, or precomputed_files.
     pub mode: Option<Mode>,
-    /// Field names for report_fields mode. Pass list_options=true to see them by class.
+    /// Website report class, e.g. FBrf or FBgn. Required for website_fields data and optional for its list_options.
+    pub record_class: Option<String>,
+    /// UTF-8 byte offset for reading one website_fields cell in pieces. Use JSON, one ID and one field. Start at 0 and follow next_value_offset.
+    pub value_offset: Option<usize>,
+    /// Field names for report_fields or website_fields. Use list_options=true in the chosen mode to discover valid names.
     #[serde(default)]
     pub fields: Vec<String>,
     /// File keys in output order for precomputed_files mode. Use list_options=true in that mode to discover keys.
@@ -68,7 +74,7 @@ pub struct BatchParams {
     pub offset: Option<usize>,
     /// Offset within one record's cross-references. Pass next_link_offset when non-null. Omit link_offset when next_link_offset is null.
     pub link_offset: Option<usize>,
-    /// Maximum rows per page (1 to 1,000). Wide rows can reduce the number that fit.
+    /// Maximum rows per page (1 to 100 for website_fields, 1 to 1,000 for other modes). Wide rows can reduce the number that fit.
     #[schemars(range(min = 1, max = 1000))]
     pub limit: Option<usize>,
     /// If true, return only the options for the selected mode.
@@ -230,7 +236,7 @@ fn tsv_line(cells: impl Iterator<Item = String>) -> String {
 impl FlyBaseServer {
     #[tool(
         name = "batch_download",
-        description = "Download report fields (default), internal FlyBase record cross-references (mode=record_cross_references), or matching lines from release bulk files (mode=precomputed_files). JSON and TSV are available for up to 50,000 inputs. Use list_options=true to see options for the selected mode. Keep inputs, filters, and format fixed when paging. Pass next_offset as offset and, for record cross-references, pass next_link_offset as link_offset when present. Omit link_offset when next_link_offset is null. Stop when next_offset is null. Use get_report for one entity in depth."
+        description = "Download report fields (default), internal FlyBase record cross-references (mode=record_cross_references), matching lines from release bulk files (mode=precomputed_files), or exact website report columns (mode=website_fields, record_class and fields). In website_fields mode list_options lists classes or fields for one class. Use one ID and field with value_offset=0 to read a large cell in pieces. JSON and TSV are available for up to 50,000 inputs. Use list_options=true to see options for the selected mode. Keep inputs, filters, and format fixed when paging. Pass next_offset as offset and, for record cross-references, pass next_link_offset as link_offset when present. Omit link_offset when next_link_offset is null. Stop when next_offset is null. Use get_report for one entity in depth."
     )]
     pub async fn batch_download(
         &self,
@@ -244,6 +250,19 @@ impl FlyBaseServer {
                 .response
                 .get_or_else(key, async {
                     let mode = p.mode.unwrap_or_default();
+                    if mode != Mode::WebsiteFields
+                        && (p.record_class.is_some() || p.value_offset.is_some())
+                    {
+                        return Err(ToolError::InvalidInput {
+                            tool: T,
+                            arg: if p.record_class.is_some() {
+                                "record_class"
+                            } else {
+                                "value_offset"
+                            },
+                            message: "use website_fields mode with this argument".into(),
+                        });
+                    }
                     if p.list_options.unwrap_or(false) {
                         return match mode {
                             Mode::ReportFields => Ok(Envelope::new(T, &self.release)
@@ -254,7 +273,8 @@ impl FlyBaseServer {
                                     json!([
                                         Mode::ReportFields,
                                         Mode::RecordCrossReferences,
-                                        Mode::PrecomputedFiles
+                                        Mode::PrecomputedFiles,
+                                        Mode::WebsiteFields
                                     ]),
                                 )
                                 .finish()),
@@ -262,6 +282,9 @@ impl FlyBaseServer {
                                 Ok(self.record_cross_reference_options())
                             }
                             Mode::PrecomputedFiles => self.precomputed_file_options(),
+                            Mode::WebsiteFields => {
+                                website_fields::options(&self.release, p.record_class.as_deref())
+                            }
                         };
                     }
                     if mode != Mode::PrecomputedFiles && !p.files.is_empty() {
@@ -278,6 +301,7 @@ impl FlyBaseServer {
                         }
                         Mode::RecordCrossReferences => self.record_cross_references(p).await,
                         Mode::PrecomputedFiles => self.download_precomputed_files(p).await,
+                        Mode::WebsiteFields => self.website_fields(p).await,
                     }
                 })
                 .await

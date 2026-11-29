@@ -172,6 +172,18 @@ shorter when the selected fields fill the response. To assemble a single TSV fil
 keep the header from the first page and append the data lines from every page.
 Pass `limit` (1 to 1,000) to request smaller pages or enable paging for a short list.
 
+### "Give me the website Batch Download title and authors for these references."
+
+```json
+{"name":"batch_download","arguments":{"mode":"website_fields","record_class":"FBrf","ids":["FBrf0066905","FBrf0262355"],"fields":["TITLE","AUTHORS"],"format":"tsv"}}
+```
+
+For FBrf0066905 this returns *The Genome of Drosophila melanogaster.* and the authors D.L. Lindsley and G.G. Zimm. The `<newline>` marker separates authors in the website File export. Select a class with `list_options=true`, then pass its `record_class` with `list_options=true` for its column names and labels.
+
+Each request takes exact FlyBase IDs from one class. Use JSON for named values and a resolution status per row. A resolved report with an empty field has a null value. An unresolved input also has a null report ID. TSV preserves website cell text and the requested column order, including dashes for empty website cells and blank columns for unresolved inputs.
+
+For another page, resend the same arguments with the returned `next_offset`. Pages contain up to 100 inputs and can be shorter for wide fields. For a single large cell, request one ID and one field in JSON with `value_offset=0`. Append each `value_fragment` and pass `next_value_offset` until it is null. The offsets count UTF-8 bytes.
+
 ### "Which FlyBase records cross-reference these stock, literature, and allele records?"
 
 ```json

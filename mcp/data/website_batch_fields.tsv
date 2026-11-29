@@ -1,0 +1,541 @@
+record_class	name	group	label
+FBab	BALANCER_GENOTYPE_VARIANTS		Balancer / Genotype Variants
+FBab	BREAKPOINTS	nature_of_the_aberration	Cytological Breakpoints (relative to progenitor)
+FBab	CARRIES_ALLELES	nature_of_the_aberration	Carries alleles
+FBab	CAUSES_ALLELES	nature_of_the_aberration	Causes alleles
+FBab	CLASS_OF_ABERRATION	nature_of_the_aberration	Class of aberration (relative to progenitor)
+FBab	COMMENTS	nature_of_the_aberration	Comments
+FBab	COMMENTS_ON_CYTOLOGY	nature_of_the_aberration	Comments on Cytology
+FBab	COMPLEMENTATION_DELETED_DISRUPTED	gene_deletion_duplication	Genes Deleted / Disrupted
+FBab	COMPLEMENTATION_DUPLICATED	gene_deletion_duplication	Genes Duplicated
+FBab	COMPLEMENTATION_NOT_DELETED_DISRUPTED	gene_deletion_duplication	Genes NOT Deleted / Disrupted
+FBab	COMPLEMENTATION_NOT_DUPLICATED	gene_deletion_duplication	Genes NOT Duplicated
+FBab	COMPLEMENTATION_PARTIALLY_DELETED_DISRUPTED	gene_deletion_duplication	Genes Partially Deleted / Disrupted
+FBab	COMPLEMENTATION_PARTIALLY_DUPLICATED	gene_deletion_duplication	Genes Partially Duplicated
+FBab	COMPUTED_BREAKPOINTS	open_section	Computed Cytological Breakpoints (relative to progenitor)
+FBab	CYTOLOGICAL_ORDER	nature_of_the_aberration	Cytological Order
+FBab	DELETED_SEGMENT	open_section	Deleted segment
+FBab	DISCOVERER	origin_notes	Discoverer
+FBab	DUPLICATED_SEGMENT	open_section	Duplicated segment
+FBab	FBID_KEY	general_information	FlyBase ID
+FBab	FEATURE_TYPE	general_information	Feature type
+FBab	FORMALIZED_GENETIC_DATA	nature_of_the_aberration	Formalized genetic data
+FBab	GENETIC_MAPPING_INFO	nature_of_the_aberration	Genetic mapping information
+FBab	GENE_DELETION_DUPLICATION_COMMENTS	gene_deletion_duplication	Related Comments
+FBab	GENUS	general_information	Genus
+FBab	IN_COMBINATION_WITH_OTHER_ABERRATIONS	phenotypic_data	In combination with other aberrations
+FBab	MEMBER_OF_LARGE_SCALE_DATASET	open_section	Member of Large Scale Dataset
+FBab	MOLECULAR_DELETES	gene_deletion_duplication	Genes Deleted / Disrupted
+FBab	MOLECULAR_DUPLICATED	gene_deletion_duplication	Genes Duplicated
+FBab	MOLECULAR_NOT_DELETED	gene_deletion_duplication	Genes NOT Deleted / Disrupted
+FBab	MOLECULAR_NOT_DUPLICATED	gene_deletion_duplication	Genes NOT Duplicated
+FBab	MOLECULAR_PARTIALLY_DELETES	gene_deletion_duplication	Genes Partially Deleted / Disrupted
+FBab	MOLECULAR_PARTIALLY_DUPLICATED	gene_deletion_duplication	Genes Partially Duplicated
+FBab	MUTAGEN	nature_of_the_aberration	Mutagen
+FBab	NAME	general_information	Name
+FBab	NAME_SYNONYMS	synonyms_section	Name Synonym
+FBab	NOT_IN_COMBINATION_WITH_OTHER_ABERRATIONS	phenotypic_data	NOT in combination with other aberrations
+FBab	ORIGIN_COMMENTS	origin_notes	Notes on Origin
+FBab	OTHER_COMMENTS		Other Comments
+FBab	PROGENITORS	nature_of_the_aberration	Progenitor
+FBab	PUBLICATIONS		References
+FBab	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBab	SEPARABLE_COMPONENTS		Separable Components
+FBab	SEQUENCE_COORDINATES	open_section	Sequenced Breakpoints (relative to progenitor)
+FBab	SEQUENCE_CROSSREFERENCES	nature_of_the_aberration	Sequence Crossreferences
+FBab	SPECIES	general_information	Species
+FBab	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBab	STOCKS	stock_data	Stocks
+FBab	STOCK_NOTES_ON_AVAILABILITY	stock_data	Notes on Availability
+FBab	SYMBOL	general_information	Symbol
+FBab	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBab	TRANSPOSON_INSERTIONS	nature_of_the_aberration	Transposon Insertions
+FBal	ALLELE_CLASS	nature_of_the_allele	Allele class
+FBal	ASSOCIATED_GENE	general_information	Associated gene
+FBal	ASSOCIATED_INSERTION	nature_of_the_allele	Associated insertion(s)
+FBal	ASSOCIATED_SEQUENCE_FEATURES	nature_of_the_allele	Associated Sequence Features
+FBal	CARRIED_IN_CONSTRUCT	nature_of_the_allele	Carried in construct
+FBal	CAUSED_BY_ABERRATION	nature_of_the_allele	Caused by aberration
+FBal	COMMENTS		Comments
+FBal	COMPLEMENTATION_RESCUE_COMMENTS	complementation_and_rescue	Comments
+FBal	COMPLEMENTS	complementation_and_rescue	Complements
+FBal	CYTOLOGY	nature_of_the_allele	Cytology
+FBal	DISCOVERER	notes_on_origin	Discoverer
+FBal	FAILS_TO_COMPLEMENT	complementation_and_rescue	Fails to complement
+FBal	FAILS_TO_RESCUE	complementation_and_rescue	Fails to rescue
+FBal	FBID_KEY	general_information	FlyBase ID
+FBal	GENBANK_DATA	nature_of_the_allele	Associated Sequence Data
+FBal	GENUS	general_information	Genus
+FBal	HUMAN_DISEASE_INTERACTIONS	human_disease_model_data	Interactions
+FBal	HUMAN_DISEASE_MODELS	human_disease_model_data	Models
+FBal	INTERACTIONS_PHENOTYPE_CLASS_ENHANCED_BY	interactions_data	Enhanced by
+FBal	INTERACTIONS_PHENOTYPE_CLASS_ENHANCER_OF	interactions_data	Enhancer of
+FBal	INTERACTIONS_PHENOTYPE_CLASS_NOT_ENHANCED_BY	interactions_dataa	NOT Enhanced by
+FBal	INTERACTIONS_PHENOTYPE_CLASS_NOT_ENHANCER_OF	interactions_data	NOT Enhancer of
+FBal	INTERACTIONS_PHENOTYPE_CLASS_NOT_SUPPRESSED_BY	interactions_dataa	NOT suppressed by
+FBal	INTERACTIONS_PHENOTYPE_CLASS_NOT_SUPPRESSOR_OF	interactions_data	NOT Suppressor of
+FBal	INTERACTIONS_PHENOTYPE_CLASS_OTHER	interactions_data	Other
+FBal	INTERACTIONS_PHENOTYPE_CLASS_SUPPRESSED_BY	interactions_dataa	Suppressed by
+FBal	INTERACTIONS_PHENOTYPE_CLASS_SUPPRESSOR_OF	interactions_data	Suppressor of
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_ENHANCED_BY	interactions_data	Enhanced by
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_ENHANCER_OF	interactions_data	Enhancer of
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_NOT_ENHANCED_BY	interactions_dataa	NOT Enhanced by
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_NOT_ENHANCER_OF	interactions_data	NOT Enhancer of
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_NOT_SUPPRESSED_BY	interactions_dataa	NOT suppressed by
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_NOT_SUPPRESSOR_OF	interactions_data	NOT Suppressor of
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_OTHER	interactions_data	Other
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_SUPPRESSED_BY	interactions_dataa	Suppressed by
+FBal	INTERACTIONS_PHENOTYPE_MANIFEST_SUPPRESSOR_OF	interactions_data	Suppressor of
+FBal	INTERACTION_COMMENTS	interactions_data	Genetic Interactions
+FBal	MUTAGEN	nature_of_the_allele	Mutagen
+FBal	MUTATIONS_MAPPED_TO_GENOME	nature_of_the_allele	Mutations Mapped to the Genome
+FBal	NAME	general_information	Name
+FBal	NAME_SYNONYMS	synonyms_section	Name Synonym
+FBal	NATURE_OF_LESION	nature_of_the_allele	Nature of the lesion
+FBal	NOTES_ON_ORIGIN	notes_on_origin	Notes on Origin
+FBal	NOT_RESCUED_BY	complementation_and_rescue	Not rescued by
+FBal	PARTIALLY_COMPLEMENTS	complementation_and_rescue	Partially complements
+FBal	PARTIALLY_RESCUED_BY	complementation_and_rescue	Partially rescued by
+FBal	PARTIALLY_RESCUES	complementation_and_rescue	Partially rescues
+FBal	PHENOTYPE_DETAILED_DESCRIPTION	phenotypic_data	Detailed Description
+FBal	PHENOTYPE_MANIFEST_IN	phenotypic_data	Phenotype Manifest In
+FBal	PHENOTYPIC_CLASS	phenotypic_data	Phenotypic Class
+FBal	PROGENITOR	nature_of_the_allele	Progenitor genotype
+FBal	PUBLICATIONS		References
+FBal	RESCUED_BY	complementation_and_rescue	Rescued by
+FBal	RESCUES	complementation_and_rescue	Rescues
+FBal	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBal	SPECIES	general_information	Species
+FBal	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBal	STOCKS	stock_data	Stocks
+FBal	STOCK_NOTES_ON_AVAILABILITY	stock_data	Notes on Availability
+FBal	SYMBOL	general_information	Symbol
+FBal	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBal	TAGGED_WITH	nature_of_the_allele	Tagged with
+FBal	TAGS	nature_of_the_allele	Tags
+FBal	TYPE	general_information	Feature Type
+FBal	XENOGENETIC_INTERACTION_COMMENTS	interactions_data	Xenogenetic Interactions
+FBba	ALLELES	open_section	Carries Alleles
+FBba	DESCRIBED_AS_BALANCER	open_section	Described as Balancer
+FBba	DISCOVERER	open_section	Discoverer
+FBba	FBID_KEY	general_information	FlyBase ID
+FBba	GENES_NOT_SUBJECT_TO_PEV	pev_data	Genes NOT subject to PEV
+FBba	GENES_SHOWING_DOMINANT_PEV	pev_data	Genes showing dominant PEV
+FBba	GENES_SUBJECT_TO_PEV	pev_data	Genes subject to PEV
+FBba	GENUS	general_information	Genus
+FBba	INSERTIONS	open_section	Transposon Insertions
+FBba	NAME_SYNONYMS	synonyms_section	Name Synonym
+FBba	OTHER_INFORMATION	origin_notes	Other Information
+FBba	PARENT_ABERRATION	open_section	Parent aberration
+FBba	PARENT_CYTOLOGY	open_section	Parent Cytology
+FBba	PROGENITOR	open_section	Progenitor
+FBba	PUBLICATIONS		References
+FBba	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBba	SHORT_GENOTYPE	open_section	Short genotype
+FBba	SPECIES	general_information	Species
+FBba	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBba	STOCKS	stock_data	Stocks
+FBba	STOCK_NOTES_ON_AVAILABILITY	stock_data	Notes on Availability
+FBba	SYMBOL	general_information	Symbol
+FBba	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBcl	COLLECTION_STATUS	open_section	Collection Status
+FBcl	COMPUTED_GENES	general_information	Computed gene(s)
+FBcl	FBID_KEY	general_information	FlyBase ID
+FBcl	FEATURE_TYPE	general_information	Feature type
+FBcl	FIVE_PRIME_INSERT_SEQUENCE_GENBANK	sequence_data	5' (GenBank Accession)
+FBcl	FIVE_PRIME_INSERT_SEQUENCE_TOTAL_BASES	sequence_data	5'  (Total bases)
+FBcl	FULL_LENGTH_INSERT_SEQUENCE_GENBANK	sequence_data	Full Length (GenBank Accession)
+FBcl	FULL_LENGTH_INSERT_SEQUENCE_TOTAL_BASES	sequence_data	Full Length (Total bases)
+FBcl	GENUS	general_information	Genus
+FBcl	KNOWN_PROBLEMS	open_section	Known Problems
+FBcl	LIBRARY	open_section	Library
+FBcl	LIBRARY_COMMENTS	library_information	Library Comments
+FBcl	LIBRARY_PUBLICATIONS	library_information	Library References
+FBcl	LIBRARY_SYMBOL_SYNONYMS	library_information	Library Synonyms
+FBcl	LINKOUTS		Linkouts
+FBcl	PARTIAL_INSERT_SEQUENCE_GENBANK	sequence_data	Partial (GenBank Accession)
+FBcl	PARTIAL_INSERT_SEQUENCE_TOTAL_BASES	sequence_data	Partial  (Total bases)
+FBcl	PUBLICATIONS		References
+FBcl	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBcl	SPECIES	general_information	Species
+FBcl	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBcl	STAGE	open_section	Stage
+FBcl	STRAIN	open_section	Strain
+FBcl	SYMBOL	general_information	Symbol
+FBcl	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBcl	THREE_PRIME_INSERT_SEQUENCE_GENBANK	sequence_data	3' (GenBank Accession)
+FBcl	THREE_PRIME_INSERT_SEQUENCE_TOTAL_BASES	sequence_data	3' (Total bases)
+FBcl	TISSUE_SOURCE	open_section	Tissue Source
+FBcl	VECTOR	open_section	Vector
+FBgn	ALLELES_CARRIED_ON_TRANSGENIC_CONSTRUCTS	alleles_and_phenotypes	Alleles Carried on Transgenic Constructs
+FBgn	ANNOTATED_POLYPEPTIDES	model_and_products	Annotated Polypeptides
+FBgn	ANNOTATED_TRANSCRIPTS	model_and_products	Annotated Transcripts
+FBgn	ANNOTATION_SYMBOL	general_information	Annotation Symbol
+FBgn	ANTIBODY_INFORMATION	reagents_section	Antibody Information
+FBgn	CDNA_CLONES_END_SEQUENCED_BDGP	reagents_section	BDGP DGC clones
+FBgn	CDNA_CLONES_END_SEQUENCED_OTHER	reagents_section	Other clones
+FBgn	CDNA_CLONES_FULLY_SEQUENCED_BDGP	reagents_section	BDGP DGC clones
+FBgn	CDNA_CLONES_FULLY_SEQUENCED_OTHER	reagents_section	Other clones
+FBgn	CHARACTERIZATION_CONSTRUCT	alleles_and_phenotypes	Characterization construct
+FBgn	CLASSICAL_ALLELES	alleles_and_phenotypes	Classical Alleles
+FBgn	COMPONENT_GENES	other_info_section	Component gene(s)
+FBgn	CROSS_REFERENCES	external_section	Crossreferences
+FBgn	CYTOGENETIC_MAP	detailed_mapping	Cytogenetic map
+FBgn	C_ELEGANS_ORTHOLOGS	orthologs	C. elegans orthologs
+FBgn	DISRUPTED_IN	alleles_and_phenotypes	Disrupted in
+FBgn	DUPLICATED_IN	alleles_and_phenotypes	Duplicated in
+FBgn	D_RERIO_ORTHOLOGS	orthologs	D. rerio orthologs
+FBgn	ENCODED_BY	other_info_section	Encoded by
+FBgn	ETYMOLOGY	other_info_section	Etymology
+FBgn	EXPERIMENTAL_CYTOLOGY	detailed_mapping	Cytogenetic map
+FBgn	EXPERIMENTAL_CYTOLOGY_NOTE	detailed_mapping	Notes
+FBgn	EXPERIMENTAL_RECOMBINATION_DATA	detailed_mapping	Location
+FBgn	EXPERIMENTAL_RECOMBINATION_LEFT_OF	detailed_mapping	Left of (cM)
+FBgn	EXPERIMENTAL_RECOMBINATION_NOTE	detailed_mapping	Notes
+FBgn	EXPERIMENTAL_RECOMBINATION_RIGHT_OF	detailed_mapping	Right of (cM)
+FBgn	EXPRESSION_CLUSTERS	expression_section	Cluster of genes with similar mRNA expression dynamics across development.
+FBgn	EXPRESSION_DEDUCED_FROM_REPORTERS	expression_section	Reporter(s)
+FBgn	FBID_KEY	general_information	FlyBase ID
+FBgn	FEATURE_TYPE	general_information	Feature Type
+FBgn	GENE_MODEL_COMMENT	model_and_products	Comments on Gene Model
+FBgn	GENE_MODEL_STATUS	general_information	Gene Model Status
+FBgn	GENE_SNAPSHOT	general_information	Gene Snapshot
+FBgn	GENOMIC_CLONES	reagents_section	Genomic Clones
+FBgn	GENUS	general_information	Genus
+FBgn	GO_BIOLOGICAL_PROCESS	go_terms	Biological Process
+FBgn	GO_CELLULAR_COMPONENT	go_terms	Cellular Component
+FBgn	GO_MOLECULAR_FUNCTION	go_terms	Molecular Function
+FBgn	HEAT_SHOCK_CONSTRUCT	alleles_and_phenotypes	Heat-shock construct
+FBgn	H_SAPIENS_ORTHOLOGS	orthologs	H. sapiens orthologs
+FBgn	INSERTION_OF_ENHANCER_TRAP	alleles_and_phenotypes	Enhancer Trap Insertions
+FBgn	INSERTION_OF_ENHANCER_TRAP_BINARY_SYSTEM	alleles_and_phenotypes	Enhancer Trap Binary System Insertions
+FBgn	INSERTION_OF_MOBILE_ACTIVATING_ELEMENT	alleles_and_phenotypes	Mobile Activating Element Insertions
+FBgn	INTERPRO_DOMAINS	model_and_products	InterPro Domains
+FBgn	LINKOUTS	external_section	Linkouts
+FBgn	LOCATION_ARM	detailed_mapping	Chromosome (arm)
+FBgn	LOCATION_MAX	detailed_mapping	Location Maximum
+FBgn	LOCATION_MIN	detailed_mapping	Location Minimum
+FBgn	LOCATION_STRAND	detailed_mapping	Strand
+FBgn	MAPPED_FEATURES_MUTATIONS	model_and_products	Mapped Features
+FBgn	MEMBER_GENE_OF	other_info_section	Member gene of
+FBgn	MISC_INSERTIONS	alleles_and_phenotypes	Miscellaneous Insertions
+FBgn	M_MUSCULUS_ORTHOLOGS	orthologs	M. musculus orthologs
+FBgn	NAME	general_information	Name
+FBgn	NAME_SYNONYMS	synonyms_section	Name Synonym
+FBgn	NOT_DISRUPTED_IN	alleles_and_phenotypes	NOT Disrupted in
+FBgn	NOT_DUPLICATED_IN	alleles_and_phenotypes	NOT Duplicated in
+FBgn	NUMBER_OF_TRANSCRIPTS	model_and_products	Number of Transcripts
+FBgn	NUMBER_OF_UNIQUE_POLYPEPTIDES	model_and_products	Number of Unique Polypeptides
+FBgn	OTHER_OTHER_COMMENTS	other_info_section	Other Comments
+FBgn	PARTIALLY_DISRUPTED_IN	alleles_and_phenotypes	Partially disrupted in
+FBgn	PARTIALLY_DUPLICATED_IN	alleles_and_phenotypes	Partially duplicated in
+FBgn	PATHWAY		Pathway
+FBgn	POLYPEPTIDE_COMMENTS	model_and_products	Comments
+FBgn	POLYPEPTIDE_EXPRESSION	expression_section	Polypeptide Expression Statements
+FBgn	POLYPEPTIDE_EXPRESSION_ADDITIONAL_DATA	expression_section	Additional Descriptive Data
+FBgn	POLYPEPTIDE_EXPRESSION_MARKER_FOR	expression_section	Marker for
+FBgn	PUBLICATIONS		References
+FBgn	RECOMBINATION_MAP	detailed_mapping	Recombination map
+FBgn	REFSEQ_POLYPEPTIDE	external_section	RefSeq IDs (Proteins)
+FBgn	REFSEQ_TRANSCRIPT	external_section	RefSeq IDs (Transcripts)
+FBgn	RELATIONSHIP_TO_OTHER_GENES_ADDITIONAL_COMMENTS	other_info_section	Additional comments
+FBgn	REPORTED_POLYPEPTIDE_SIZES	model_and_products	Reported size (kD)
+FBgn	REPORTED_TRANSCRIPT_SIZES	model_and_products	Reported size (kB)
+FBgn	REPORTER_CONSTRUCT	alleles_and_phenotypes	Reporter construct
+FBgn	R_NORVEGICUS_ORTHOLOGS	orthologs	R. norvegicus orthologs
+FBgn	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBgn	SEQUENCES_SUPPORTING_GENE_MODEL	model_and_products	Sequences Consistent with the Gene Model
+FBgn	SOURCE_FOR_DATABASE_IDENTITY_OF	other_info_section	Source for database identity of
+FBgn	SOURCE_FOR_DATABASE_MERGE_OF	other_info_section	Source for database merge of
+FBgn	SO_TERMS		Sequence Ontology: Class of Gene
+FBgn	SPECIES	general_information	Species
+FBgn	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBgn	STOCKS	reagents_section	Stocks Listed in FlyBase
+FBgn	STOCK_NOTES_ON_AVAILABILITY	reagents_section	Notes on Availability
+FBgn	SUBUNIT_STRUCTURE		Subunit Structure
+FBgn	SUMMARY_PHYSICAL_INTERACTIONS		Summary of Physical Interactions
+FBgn	SYMBOL	general_information	Symbol
+FBgn	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBgn	S_CEREVISIAE_ORTHOLOGS	orthologs	S. cerevisiae orthologs
+FBgn	S_POMBE_ORTHOLOGS	orthologs	S. pombe orthologs
+FBgn	TAG_OR_FOREIGN_GENE_DATA		Tag or Foreign Gene Data
+FBgn	TRANSCRIPT_COMMENTS	model_and_products	Comments
+FBgn	TRANSCRIPT_EXPRESSION	expression_section	Transcript Expression Statements
+FBgn	TRANSCRIPT_EXPRESSION_ADDITIONAL_DATA	expression_section	Additional Descriptive Data
+FBgn	TRANSCRIPT_EXPRESSION_MARKER_FOR	expression_section	Marker for
+FBgn	TRANSCRIPT_SUBCELLULAR_LOCALIZATION_CVTERM	expression_section	CV Term
+FBgn	UAS_CONSTRUCT	alleles_and_phenotypes	UAS construct
+FBgn	UNIPROT_FUNCTION	summary	UniProt Function
+FBgn	UNIPROT_PROTEIN_FAMILY	fdmf	UniProt Protein Family
+FBgn	VITAL_REPORTER_CONSTRUCT	alleles_and_phenotypes	Vital reporter construct
+FBgn	X_TROPICALIS_ORTHOLOGS	orthologs	X. tropicalis orthologs
+FBlc	ADDITIONAL_DATA		Additional data
+FBlc	AVAILABLE_FROM	open_section	Available from
+FBlc	COMMENTS		Comments
+FBlc	CREATED_BY	open_section	Created by
+FBlc	DATASET_TYPE	general_information	Dataset type
+FBlc	DESCRIPTION		Description
+FBlc	EXPERIMENTAL_PROTOCOL		Experimental protocol
+FBlc	FBID_KEY	general_information	FlyBase ID
+FBlc	GENUS	general_information	Genus
+FBlc	PUBLICATIONS		References
+FBlc	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBlc	SOURCE	open_section	Source
+FBlc	SPECIES	general_information	Species
+FBlc	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBlc	STAGE	open_section	Stage
+FBlc	STRAIN	open_section	Strain
+FBlc	SYMBOL	general_information	Name
+FBlc	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBlc	VECTOR	open_section	Vector
+FBpp	ANNOTATION_SYMBOL	general_information	Annotation Symbol
+FBpp	ASSOCIATED_GENE	general_information	Associated gene
+FBpp	CROSS_REFERENCES		Crossreferences
+FBpp	FBID_KEY	general_information	FlyBase ID
+FBpp	GENUS	general_information	Genus
+FBpp	LENGTH	progenitors	Length (aa)
+FBpp	POLYPEPTIDES_OF_OTHER_TRANSCRIPTS		Other Polypeptides
+FBpp	PREDICTED_MW	progenitors	Predicted MW (kD)
+FBpp	PUBLICATIONS		References
+FBpp	REFSEQ		RefSeq IDs
+FBpp	SPECIES	general_information	Species
+FBpp	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBpp	SYMBOL	general_information	Symbol
+FBpp	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBpp	THEORETICAL_PI	progenitors	Theoretical pI
+FBpp	TRANSCRIPTS_OF_OTHER_POLYPEPTIDES		Transcripts Corresponding to OTHER transcripts
+FBpp	TRANSCRIPTS_OF_THIS_POLYPEPTIDE		Transcripts Corresponding to THIS polypeptide
+FBrf	ABSTRACT_LANGUAGES	other_info_section	Additional Languages of Abstract
+FBrf	ALSO_PUBLISHED_AS		Also Published As
+FBrf	ASSOCIATED_FILES	associated_info	Associated Files
+FBrf	AUTHORS	reference_information	Authors
+FBrf	COMMENTS	associated_info	Comments
+FBrf	DOI	reference_information	DOI
+FBrf	FBID_KEY	reference_information	FlyBase ID
+FBrf	ISBN	reference_information	ISBN
+FBrf	ISSUE	reference_information	Issue
+FBrf	PAGES	reference_information	Pages
+FBrf	PARENT_PUBLICATION_ABBREVIATION	parent_pub_data	Abbreviation
+FBrf	PARENT_PUBLICATION_ASSOCIATED_FILES	parent_pub_data	Associated Files
+FBrf	PARENT_PUBLICATION_EDITORS	parent_pub_data	Editors
+FBrf	PARENT_PUBLICATION_ISBN	parent_pub_data	ISBN
+FBrf	PARENT_PUBLICATION_ISSN	parent_pub_data	ISSN
+FBrf	PARENT_PUBLICATION_PUBLICATION_TYPE	parent_pub_data	Publication Type
+FBrf	PARENT_PUBLICATION_PUBLICATION_YEAR	parent_pub_data	Publication Year
+FBrf	PARENT_PUBLICATION_TITLE	parent_pub_data	Title
+FBrf	PMCID	reference_information	PubMed Central ID
+FBrf	PUBLICATION_LANGUAGES	other_info_section	Language of Publication
+FBrf	PUBLICATION_TYPE	reference_information	Publication Type
+FBrf	PUBMED_ABSTRACT	reference_information	Abstract
+FBrf	PUBMED_ID	reference_information	PubMed ID
+FBrf	RELATED_PUBLICATIONS		Related Publications
+FBrf	SECONDARY_IDS	other_info_section	Secondary IDs
+FBrf	SHORT_CITATION	reference_information	Short Citation
+FBrf	TEXT_OF_PERSONAL_COMMUNICATION	reference_information	Text of Personal Communication
+FBrf	TITLE	reference_information	Title
+FBrf	VOLUME	reference_information	Volume
+FBrf	YEAR	reference_information	Year
+FBsf	ADDITIONAL_DATA	collection_info	Additional data
+FBsf	ASSOCIATED_ALLELES	associated_data	Associated Alleles
+FBsf	ASSOCIATED_CONSTRUCTS	associated_data	Associated Constructs
+FBsf	ASSOCIATED_GENE	general_information associated_data	Associated gene(s)
+FBsf	ASSOCIATED_POLYPEPTIDES	associated_data	Associated Polypeptides
+FBsf	ASSOCIATED_TRANSCRIPTS	associated_data	Associated Transcripts
+FBsf	COLLECTION	general_information collection_info	Collection
+FBsf	COLLECTION_GENUS	collection_info	Genus
+FBsf	COLLECTION_SPECIES	collection_info	Species
+FBsf	COLLECTION_SPECIES_ABBREVIATION	collection_info	Abbreviation
+FBsf	COLLECTION_STAGE	collection_info	Stage
+FBsf	COLLECTION_TISSUE_SOURCE	collection_info	Tissue source
+FBsf	COLLECTION_VECTOR	collection_info	Vector or progenitor construct
+FBsf	COMMENTS		Comments
+FBsf	CROSS_REFERENCES		Crossreferences
+FBsf	DESCRIPTION	collection_info	Description
+FBsf	FBID_KEY	general_information	FlyBase ID
+FBsf	FEATURE_TYPE	general_information	Feature type
+FBsf	GENES_TARGETED_LOCAL	associated_data	Genes (targeted or local)
+FBsf	GENUS	general_information	Genus
+FBsf	LINKOUTS		Linkouts
+FBsf	LOCATION		Sequence location
+FBsf	PCR_TEMPLATE	experimental_data	PCR template
+FBsf	PRIMER_1	experimental_data	Primer 1
+FBsf	PRIMER_2	experimental_data	Primer 2
+FBsf	PRIMER_COMMENTS	experimental_data	Comments
+FBsf	PUBLICATIONS		References
+FBsf	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBsf	SEQUENCE_COMMENTS		Comments
+FBsf	SEQUENCE_LENGTH		Length
+FBsf	SPECIES	general_information	Species
+FBsf	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBsf	STOCKS		Stocks
+FBsf	SYMBOL	general_information	Symbol
+FBsf	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBst	CLASSIFICATION	open_section	Classification
+FBst	COLLECTION	general_information	Collection
+FBst	COLLECTION_TYPE	general_information	Collection Type
+FBst	CONTACT_NAME	request_section	Contact Name
+FBst	DESCRIPTION	open_section	Stock List Description
+FBst	EMAIL	request_section	E-Mail
+FBst	FBID_KEY	general_information	FlyBase ID
+FBst	GENOTYPE	open_section	FlyBase Genotype
+FBst	GENUS	general_information	Genus
+FBst	HOMEPAGE_URL	request_section	Home Page URL
+FBst	ORDER_URL	request_section	Order URL
+FBst	REQUEST_TEXT	request_section	Request Text
+FBst	SPECIES	general_information	Species
+FBst	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBst	STOCK_NUMBER	general_information	Stock Number
+FBst	STOCK_STATE	open_section	State of Stock
+FBtc	BASIS_FOR_SEX	characterization_section	Basis for Sex Assignment
+FBtc	COMMENTS		Comments
+FBtc	CROSS_REFERENCES		Crossreferences
+FBtc	DESCENDANT_LINES		Descendent Lines
+FBtc	DEVELOPMENTAL_STAGE	open_section	Developmental Stage
+FBtc	FBID_KEY	general_information	FlyBase ID
+FBtc	FEATURE_TYPE	general_information	Feature type
+FBtc	GENUS	general_information	Genus
+FBtc	INTEGRATED_CONSTRUCTS		Integrated constructs
+FBtc	KARYOTYPE	characterization_section	Karyotype
+FBtc	LAB_OF_ORIGIN	open_section	Lab of Origin
+FBtc	LINKOUTS		Linkouts
+FBtc	PARENTAL_LINES		Parental Lines
+FBtc	PUBLICATIONS		References
+FBtc	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBtc	SEX	characterization_section	Sex
+FBtc	SOURCE	open_section	Source
+FBtc	SPECIES	general_information	Species
+FBtc	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBtc	SYMBOL	general_information	Symbol
+FBtc	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBtc	TISSUE	open_section	Tissue Source
+FBte	COMMENTS		Comments
+FBte	COMPLETE_ELEMENT	sequence_section	Complete element (bp)
+FBte	COMPONENT_GENES	sequence_section	Component genes
+FBte	COPY_NUMBER_AND_COMMENTS	insertions_and_copy_number	Copy number and comments
+FBte	CROSS_REFERENCES		Crossreferences
+FBte	CURATED_DROSOPHILID_ORTHOLOGS		Curated drosophilid orthologs
+FBte	ETYMOLOGY		Etymology
+FBte	FBID_KEY	general_information	FlyBase ID
+FBte	FEATURE_TYPE	general_information	Feature type
+FBte	GENUS	general_information	Genus
+FBte	INSERTIONS_IN_OTHER_GENOMES	insertions_and_copy_number	Insertions in other genomes
+FBte	INSERTIONS_IN_SEQUENCED_GENOME	insertions_and_copy_number	Insertions in the sequenced genome
+FBte	PUBLICATIONS		References
+FBte	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBte	SIZE	insertions_and_copy_number	Target Site Duplication Size (bp)
+FBte	SPECIES	general_information	Species
+FBte	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBte	SYMBOL	general_information	Symbol
+FBte	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBte	TERMINAL_REPEAT	sequence_section	Terminal repeat (bp)
+FBte	TRANSPOSON_TYPE		Transposon type
+FBti	AFFECTED_GENES	affected_gene	Affected Gene(s)
+FBti	ASSOCIATED_ALLELES	alleles_and_phenotypes	Associated allele(s)
+FBti	CHROMOSOMAL_LOCATION_ARM	genomic_location	Chromosomal location (Arm)
+FBti	CHROMOSOMAL_LOCATION_CYTOLOCATION	genomic_location	Chromosomal location (Cytology)
+FBti	COMMENTS		Comments
+FBti	COMMENTS_CONCERNING_LOCATION	detailed_mapping	Comments Concerning Location
+FBti	COMPUTED_CYTOLOGICAL_LOCATION	detailed_mapping	Cytological location (computed by FlyBase)
+FBti	COMPUTED_CYTOLOGICAL_LOCATION_COMMENT	detailed_mapping	Cytological location comment
+FBti	EXPRESSION_MARKER_FOR	expression_data	Marker for
+FBti	EXPRESSION_STAGE_TISSUE_POSITION	expression_data	Reporter Expression
+FBti	EXPRESSION_STATEMENT	expression_data	Additional Information
+FBti	FBID_KEY	general_information	FlyBase ID
+FBti	FEATURE_TYPE	general_information	Feature Type
+FBti	FLANKING_SEQUENCE	sequence_section	Flanking sequence
+FBti	GENUS	general_information	Genus
+FBti	INSERTED_ELEMENT	inserted_element	Construct
+FBti	INSERTED_ELEMENT_LOCATION_DEPENDENT_ROLE	inserted_element	Location-dependent role
+FBti	INSERTED_ELEMENT_SIZE	inserted_element	Size
+FBti	LETHALITY	alleles_and_phenotypes	Lethality
+FBti	LINE_ID	data_on_genetic_line	Line ID
+FBti	LINKOUTS	linkout_section	Linkouts
+FBti	LOCATION_ARM	genomic_location	Location Arm
+FBti	LOCATION_MAX	genomic_location	Location Maximum
+FBti	LOCATION_MIN	genomic_location	Location Minimum
+FBti	LOCATION_STRAND	genomic_location	Strand
+FBti	MEMBER_OF_LARGE_SCALE_DATASET	large_scale	Member of Large Scale Dataset
+FBti	MODIFIED_DESCENDANT_OF	progenitors	Modified descendant of
+FBti	NAME	general_information	Name
+FBti	NAME_SYNONYMS	synonyms_section	Name Synonym
+FBti	ORIENTATION	detailed_mapping	Orientation
+FBti	ORIGIN_AS_MULTIPLE_INSERTION_LINE	data_on_genetic_line	Origin as a multiple insertion line
+FBti	PHENOTYPE_DESCRIPTION	alleles_and_phenotypes	Detailed Description
+FBti	PHENOTYPE_MANIFEST_IN	alleles_and_phenotypes	Phenotype Manifest In
+FBti	PUBLICATIONS		References
+FBti	RECOMBINANT_DESCENDANT_OF	progenitors	Recombinant descendant of (donor)
+FBti	REFLECTS_EXPRESSION_OF	expression_data	Reflects expression of
+FBti	RELATED_ABERRATION	related_aberration	Aberration
+FBti	RELATED_BALANCER	related_aberration	Balancer
+FBti	REPLACEMENT_DESCENDANT_OF	progenitors	Replacement descendant of (target)
+FBti	REPORTED_CYTOLOGICAL_LOCATION	detailed_mapping	Cytological location (reported)
+FBti	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBti	SEQUENCE_LOCATION	detailed_mapping	Sequence Location
+FBti	SPECIES	general_information	Species
+FBti	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBti	STERILITY	alleles_and_phenotypes	Sterility
+FBti	STOCKS	stock_data	Stocks
+FBti	STOCK_NOTES_ON_AVAILABILITY	stock_data	Notes on Availability
+FBti	SYMBOL	general_information	Symbol
+FBti	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBti	TARGET_DOCKING_SITE	genomic_location	Target / Docking Site
+FBti	TRANSPOSED_DESCENDANT_OF	progenitors	Transposed descendant of
+FBti	VIABILITY_FERTILITY	description_section	Viability / fertility
+FBtp	ASSOCIATED_INSERTIONS	open_section	Associated insertions
+FBtp	ASSOCIATED_SEQUENCE_DATA		Associated Sequence Data
+FBtp	ASSOCIATED_SEQUENCE_FEATURES	description_section	Associated Sequence Features
+FBtp	CLONING_SITES	description_section	Cloning Sites
+FBtp	COMMENTS	origin_notes	Comments
+FBtp	COMPONENT_ALLELES	allele_data	Alleles
+FBtp	DESCENDANTS	progenitors_and_descendants	Descendants
+FBtp	DESCRIPTION	description_section	Description
+FBtp	EXPRESSION_ADDITIONAL_INFORMATION	expression_data	Additional Information
+FBtp	EXPRESSION_MARKER_FOR	expression_data	Marker for
+FBtp	FBID_KEY	general_information	FlyBase ID
+FBtp	FEATURE_TYPE	general_information	Feature type
+FBtp	GENUS	description_section	Genus
+FBtp	HAS_IMAGE	has_image	Has image(s)
+FBtp	LEFT_END	segment_data	Left end
+FBtp	NAME_SYNONYMS	synonyms_section	Name Synonym
+FBtp	OTHER_INFORMATION	allele_data	Other information
+FBtp	PHENOTYPE_MANIFEST_IN	allele_data	Phenotype manifest in
+FBtp	PHENOTYPIC_CLASS	allele_data	Phenotypic class
+FBtp	PROGENITORS	progenitors_and_descendants	Progenitors
+FBtp	PUBLICATIONS		References
+FBtp	REFLECTS_EXPRESSION_OF	expression_data	Reflects expression of
+FBtp	REPORTER_EXPRESSION	expression_data	Reporter Expression
+FBtp	RIGHT_END	segment_data	Right end
+FBtp	SECONDARY_IDS	synonyms_section	Secondary FlyBase IDs
+FBtp	SEGMENTS	segment_data	Segments
+FBtp	SPECIES	description_section	Species
+FBtp	SPECIES_ABBREVIATION	description_section	Abbreviation
+FBtp	STOCKS		Stocks Listed in FlyBase
+FBtp	STOCK_NOTES_ON_AVAILABILITY		Notes on Availability
+FBtp	SYMBOL	general_information	Symbol
+FBtp	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym
+FBtp	TOTAL_SIZE	open_section	Size
+FBtp	USES	description_section	Uses
+FBtr	ANNOTATION_SYMBOL	general_information	Annotation Symbol
+FBtr	ASSOCIATED_GENE	general_information	Associated gene
+FBtr	CLONES_END_SEQUENCED_CONTAINED_WITHIN		Contained within the annotated transcript, internally consistent
+FBtr	CLONES_END_SEQUENCED_ENDS_EXTEND_BEYOND		End(s) extend beyond the annotated transcript, internally consistent
+FBtr	CLONES_FULLY_SEQUENCED_CONTAINED_WITHIN		Contained within the annotated transcript, internally consistent
+FBtr	CLONES_FULLY_SEQUENCED_ENDS_EXTEND_BEYOND		End(s) extend beyond the annotated transcript, internally consistent
+FBtr	CLONES_FULLY_SEQUENCED_EXACT_MATCH		Exact Match
+FBtr	COMMENTS		Comments
+FBtr	CROSS_REFERENCES		Crossreferences
+FBtr	EVIDENCE_RANK	progenitors	Evidence Rank
+FBtr	EVIDENCE_SCORE	progenitors	Evidence Score
+FBtr	FBID_KEY	general_information	FlyBase ID
+FBtr	FEATURE_TYPE	general_information	Feature Type
+FBtr	GENUS	general_information	Genus
+FBtr	LENGTH	progenitors	Length (nt)
+FBtr	OTHER_TRANSCRIPTS_OF_GENE		Other Transcripts
+FBtr	POLYPEPTIDES_OF_OTHER_TRANSCRIPTS		Polypeptides Derived from OTHER transcripts
+FBtr	POLYPEPTIDES_OF_TRANSCRIPT		Polypeptides Derived from THIS transcript
+FBtr	PUBLICATIONS		References
+FBtr	REFSEQ		RefSeq IDs
+FBtr	SPECIES	general_information	Species
+FBtr	SPECIES_ABBREVIATION	general_information	Abbreviation
+FBtr	SYMBOL	general_information	Symbol
+FBtr	SYMBOL_SYNONYMS	synonyms_section	Symbol Synonym

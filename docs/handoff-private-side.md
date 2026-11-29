@@ -123,7 +123,7 @@ The MCP is a client of the BLAST service over the private network with a bearer 
 to the BLAST service; the MCP's client (`mcp/src/backends/blast.rs`) and its tests are written to this
 contract.
 
-`BLAST_BASE_URL` is the service root and must be `http://` (the MCP has no TLS backend and rejects an
+`BLAST_BASE_URL` is the service root and must be `http://` (the internal BLAST client rejects an
 `https://` value at startup); a base with a path is treated as a directory. The MCP never follows redirects:
 any 3xx is a service fault. Timeouts on the MCP side: 3 s connect, 15 s per request, 5 s for a status poll,
 2 s for the health probe.

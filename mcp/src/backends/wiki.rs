@@ -185,11 +185,11 @@ pub struct WikiClient {
 
 impl WikiClient {
     /// `base` is the wiki root (`http://<wiki-private-ip>/`); requests go to `<base>api.php`. Only
-    /// `http://` is accepted: this build has no TLS backend. `host_header` is sent as `Host` on every
+    /// `http://` is accepted for this internal client. `host_header` is sent as `Host` on every
     /// request so the origin answers as `wiki.flybase.org`.
     pub fn new(mut base: Url, host_header: String) -> anyhow::Result<Self> {
         if base.scheme() != "http" {
-            anyhow::bail!("WIKI_BASE_URL must be http://; this build has no TLS backend");
+            anyhow::bail!("WIKI_BASE_URL must be http:// for the internal service");
         }
         if !base.path().ends_with('/') {
             let p = format!("{}/", base.path());
