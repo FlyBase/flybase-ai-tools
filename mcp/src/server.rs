@@ -1,8 +1,9 @@
 use crate::{
     backends::{
-        blast::BlastClient, cache::Caches, chado::Chado, precomputed_files::PrecomputedFiles,
-        record_xrefs::RecordXrefs, reference_ris::ReferenceRis, release_images::ReleaseImages,
-        release_terms::ReleaseTerms, rnaseq_region::RegionSignals, wiki::WikiClient,
+        blast::BlastClient, cache::Caches, chado::Chado, interaction_network::InteractionIndex,
+        precomputed_files::PrecomputedFiles, record_xrefs::RecordXrefs,
+        reference_ris::ReferenceRis, release_images::ReleaseImages, release_terms::ReleaseTerms,
+        rnaseq_region::RegionSignals, wiki::WikiClient,
     },
     config::Config,
     limits::Limits,
@@ -153,6 +154,7 @@ pub struct FlyBaseServer {
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
     pub(crate) query_records: Option<Arc<crate::backends::query_records::QueryRecords>>,
     pub(crate) reference_ris: Option<Arc<ReferenceRis>>,
+    pub(crate) interaction_network: Option<Arc<InteractionIndex>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
     pub(crate) rnaseq_region: Option<Arc<RegionSignals>>,
@@ -181,6 +183,7 @@ impl FlyBaseServer {
             + Self::tool_router_cyto()
             + Self::tool_router_entities()
             + Self::tool_router_interactions()
+            + Self::tool_router_interaction_network()
             + Self::tool_router_orthologs()
             + Self::tool_router_homologs()
             + Self::tool_router_groups()
@@ -214,6 +217,7 @@ impl FlyBaseServer {
             record_xrefs: None,
             query_records: None,
             reference_ris: None,
+            interaction_network: None,
             expression: Default::default(),
             release_images: None,
             release_terms: None,
@@ -271,6 +275,12 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .reference_ris_path
         .as_deref()
         .map(|path| ReferenceRis::load(path, &cfg.release))
+        .transpose()?
+        .map(Arc::new);
+    let interaction_network = cfg
+        .interaction_network_path
+        .as_deref()
+        .map(|path| InteractionIndex::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
     let precomputed_files = cfg
@@ -376,6 +386,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.record_xrefs = record_xrefs.clone();
         server.query_records = query_records.clone();
         server.reference_ris = reference_ris.clone();
+        server.interaction_network = interaction_network.clone();
         server.release_images = release_images.clone();
         server.release_terms = release_terms.clone();
         server.rnaseq_region = rnaseq_region.clone();

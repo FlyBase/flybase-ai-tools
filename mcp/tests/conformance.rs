@@ -28,7 +28,7 @@ async fn lists_tools_and_calls_list_species() {
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
     names.sort_unstable();
-    assert_eq!(names.len(), 36, "tool count: {names:?}");
+    assert_eq!(names.len(), 37, "tool count: {names:?}");
     for t in [
         "list_species",
         "search_homologs",
@@ -43,6 +43,7 @@ async fn lists_tools_and_calls_list_species() {
         "quick_search_suggestions",
         "filter_hitlist",
         "go_ribbon",
+        "interaction_network",
         "rnaseq_profile_search",
         "rnaseq_similar_genes",
         "blast_submit",
