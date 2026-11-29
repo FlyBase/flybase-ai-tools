@@ -496,6 +496,28 @@ impl Query {
             filter.push_str(" AND species = ? AND species_member = 1");
             values.push(species.to_owned().into());
         }
+        // With no union, a positive primary-ID equality bounds every surviving
+        // record. Use that same key in secondary field lookups as well.
+        let pinned_id = if clauses.iter().any(|c| matches!(c.join, Some(Join::Or))) {
+            None
+        } else {
+            clauses.iter().find_map(|clause| match &clause.predicate {
+                Predicate::Equals {
+                    value: Operand::Text(value),
+                    ..
+                } if clause.field == "id"
+                    && !matches!(clause.join, Some(Join::ButNot))
+                    && value.trim().starts_with(class.id_prefix()) =>
+                {
+                    Some(value.trim())
+                }
+                _ => None,
+            })
+        };
+        if let Some(id) = pinned_id {
+            filter.push_str(" AND id = ?");
+            values.push(id.to_owned().into());
+        }
         let mut expression = String::new();
         for (index, clause) in clauses.iter().enumerate() {
             let field = catalog.field(class, &clause.field, "clauses")?;
@@ -504,16 +526,15 @@ impl Query {
                     .predicate
                     .condition(class, field, field.key, &mut values)?
             } else {
-                // The source is keyed by field and ID. Scan one contiguous
-                // class/field range and compare membership to the main record.
-                let prefix = class.id_prefix();
-                values.extend([
-                    field.key.to_owned().into(),
-                    prefix.to_owned().into(),
-                    format!("{prefix}:").into(),
-                ]);
-                let matches = "SELECT record_id FROM named_values
-                               WHERE field=? AND record_id>=? AND record_id<?";
+                values.push(field.key.to_owned().into());
+                let matches = if let Some(id) = pinned_id {
+                    values.push(id.to_owned().into());
+                    "SELECT record_id FROM named_values WHERE field=? AND record_id=?"
+                } else {
+                    let prefix = class.id_prefix();
+                    values.extend([prefix.to_owned().into(), format!("{prefix}:").into()]);
+                    "SELECT record_id FROM named_values WHERE field=? AND record_id>=? AND record_id<?"
+                };
                 match clause.predicate {
                     Predicate::IsNull => format!("id NOT IN ({matches})"),
                     Predicate::IsNotNull => format!("id IN ({matches})"),

@@ -178,7 +178,7 @@ balancer	feature_type	FEATURE_TYPE	word	extra		yes	feature_type	text
 balancer	other_information	OTHER_INFORMATION	word	extra		yes	other_information	text
 balancer	secondary_ids	SECONDARY_IDS	word	extra		no	secondary_ids	id
 balancer	short_genotype	SHORT_GENOTYPE	symbol	extra		no	short_genotype	symbol
-balancer	symbol	SYMBOL	symbol	base		yes	symbol	symbol
+balancer	symbol	SYMBOL	symbol	base		no	symbol	symbol
 balancer	genus	GENUS	label	extra		yes	genus	cv-like
 balancer	species	SPECIES	label	extra		yes	species	cv-like
 balancer	species_abbreviation	SPECIES_ABBREVIATION	label	extra		yes	species_abbreviation	cv-like
@@ -216,7 +216,7 @@ sequence_feature	primer_comments	PRIMER_COMMENTS	word	extra		yes	primer_comments
 sequence_feature	sequence_comments	SEQUENCE_COMMENTS	word	extra		yes	sequence_comments	text
 sequence_feature	primer_1	PRIMER_1	symbol	extra		yes	primer_1	symbol
 sequence_feature	primer_2	PRIMER_2	symbol	extra		yes	primer_2	symbol
-sequence_feature	symbol	SYMBOL	symbol	base		yes	symbol	symbol
+sequence_feature	symbol	SYMBOL	symbol	base		no	symbol	symbol
 sequence_feature	collection	COLLECTION	label	extra		yes	collection	cv-like
 sequence_feature	feature_type	FEATURE_TYPE	label	extra		yes	feature_type	cv
 sequence_feature	genus	GENUS	label	extra		yes	genus	cv-like
