@@ -28,6 +28,8 @@ pub struct Config {
     pub quantitative_expression_path: Option<PathBuf>,
     /// Read-only release index for expression ribbons and developmental proteome.
     pub expression_widgets_path: Option<PathBuf>,
+    /// Release-matched cell-type and microRNA expression atlas.
+    pub expression_bargraphs_path: Option<PathBuf>,
     pub pool_size: usize,
     pub blast_base_url: Option<Url>,
     pub blast_token: Option<String>,
@@ -77,6 +79,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             quantitative_expression_path: get("FLYBASE_MCP_QUANTITATIVE_EXPRESSION_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            expression_bargraphs_path: get("FLYBASE_MCP_EXPRESSION_BARGRAPHS_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             expression_widgets_path: get("FLYBASE_MCP_EXPRESSION_WIDGETS_PATH")
@@ -158,6 +163,7 @@ impl std::fmt::Debug for Config {
                 "quantitative_expression_path",
                 &self.quantitative_expression_path,
             )
+            .field("expression_bargraphs_path", &self.expression_bargraphs_path)
             .field("expression_widgets_path", &self.expression_widgets_path)
             .field("pool_size", &self.pool_size)
             .field("blast_base_url", &self.blast_base_url)

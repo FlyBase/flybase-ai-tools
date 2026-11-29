@@ -264,6 +264,11 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
                 )
             })
             .transpose()?,
+        bargraphs: cfg
+            .expression_bargraphs_path
+            .as_deref()
+            .map(|path| crate::backends::bargraphs::Bargraphs::load(path, &cfg.release))
+            .transpose()?,
         widgets: cfg
             .expression_widgets_path
             .as_deref()

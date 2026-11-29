@@ -1,3 +1,4 @@
+pub(crate) mod bargraphs;
 pub mod blast;
 pub(crate) mod bulk_sequence;
 pub mod cache;
