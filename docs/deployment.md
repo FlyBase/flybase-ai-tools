@@ -18,6 +18,7 @@ All variables are required unless marked optional.
 | `FLYBASE_RELEASE` | `FB2026_03` | Reported in every result and in `/health`. Chado has no release marker, so set it per load. |
 | `FLYBASE_MCP_RELEASE_TERMS_PATH` | `/data/release-terms.json` | Optional. Read-only FBbi and ChEBI term projection matching `FLYBASE_RELEASE`. See [Imaging Methods and ChEBI term reports](../mcp/README.md#imaging-methods-and-chebi-term-reports) for export and installation. |
 | `FLYBASE_MCP_RELEASE_IMAGES_PATH` | `/data/release-images.json` | Optional. Read-only FBim report projection matching `FLYBASE_RELEASE`. See [Image reports](../mcp/README.md#image-reports) for export and installation. |
+| `FLYBASE_MCP_QUERY_RECORDS_PATH` | `/data/query-records.sqlite` | Optional read-only QueryBuilder release catalog for named record fields. See [Named record searches](#named-record-searches). |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
 | `FLYBASE_MCP_REFERENCE_RIS_PATH` | `/data/reference-ris.sqlite` | Optional. Release-matched citations for `export_reference_citations`. See [Citation Manager RIS](#citation-manager-ris). |
 | `FLYBASE_MCP_PRECOMPUTED_PATH` | `/data/precomputed.sqlite` | Optional. Read-only, release-matched index for Batch Download files. See [Precomputed files](#precomputed-files). |
@@ -38,6 +39,35 @@ All variables are required unless marked optional.
 
 `migrate` loads the same configuration as `serve`, so the bind, public URL, and release variables must be
 set for it too. Secrets come from the environment at deploy time and never belong in the repository.
+
+## Named record searches
+
+Build the `query_records` catalog from the release's compressed FlyMart MySQL dump and
+the website QueryBuilder artifacts for that same release. The UI bundle supplies
+`query-ui.json`, `fields.json`, and the requested field dictionaries. The native
+QueryBuilder field manifest supplies the storage columns and source field types.
+Use the release's website species filter, including `species-filters.json` and
+`species-filters.sqlite`, to reproduce the website’s membership by species.
+Use the FlyMart and species-filter SQLite digests recorded independently when preparing the release.
+
+```sh
+python3 scripts/build_query_records.py \
+  --release FB2026_03 \
+  --flymart-dump /path/to/FB2026_03.sql.gz \
+  --flymart-sha256 "$FLYMART_SHA256" \
+  --query-ui /path/to/query-ui \
+  --query-fields /path/to/query-runtime/fields \
+  --query-species /path/to/query-runtime/species \
+  --query-species-sha256 "$QUERY_SPECIES_SHA256" \
+  --output /path/to/query-records.sqlite
+```
+
+The builder validates the source checksums, release identifiers, species filter
+membership and dictionary checksums. It prints a receipt with the row counts and the SQLite SHA-256. Stage the
+catalog by content hash with the deployment and mount it read-only. Set
+`FLYBASE_MCP_QUERY_RECORDS_PATH` to the mounted file. The server checks the release
+and catalog schema before use. With the path unset, `query_records` reports
+`backend_unavailable`.
 
 ## Record cross-reference catalogs
 

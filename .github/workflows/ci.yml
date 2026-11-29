@@ -28,6 +28,7 @@ jobs:
           command: check advisories
       - run: python3 -B ../scripts/test_build_precomputed.py
       - run: python3 -B ../scripts/test_stage_release_file.py
+      - run: python3 -B ../scripts/test_build_query_records.py
       - run: python3 -B ../scripts/test_build_bulk_sequence.py
       - run: python3 -B ../scripts/test_build_reference_ris.py
       - name: Test the curated expression index builder
