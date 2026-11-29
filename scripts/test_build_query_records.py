@@ -141,17 +141,19 @@ class QueryRecordSourceTests(unittest.TestCase):
                 db.execute("create table records(id, data_class, species, species_member default 1)")
                 db.executemany("insert into records(id, data_class, species) values (?, 'transcript', 'Dmel')",
                                [(f"FBtr{i:07}",) for i in range(1, 5)])
-                self.assertEqual(apply_species_membership(db, root, "FB2026_03"), (digest, {"transcript": 1}))
+                with self.assertRaisesRegex(ValueError, "species filter checksum mismatch"):
+                    apply_species_membership(db, root, "FB2026_03", "0" * 64)
+                self.assertEqual(apply_species_membership(db, root, "FB2026_03", digest), (digest, {"transcript": 1}))
                 self.assertEqual(db.execute("select species_member from records order by id").fetchall(),
                                  [(1,), (0,), (0,), (0,)])
             self.assertEqual(sha256(source), digest)
 
             with sqlite3.connect(":memory:", uri=True) as db:
                 with self.assertRaisesRegex(ValueError, "incompatible.*source"):
-                    apply_species_membership(db, root, "FB2026_02")
+                    apply_species_membership(db, root, "FB2026_02", digest)
                 manifest.write_text(json.dumps({**metadata, "sqlite_sha256": "wrong digest"}))
                 with self.assertRaisesRegex(ValueError, "incompatible.*source"):
-                    apply_species_membership(db, root, "FB2026_03")
+                    apply_species_membership(db, root, "FB2026_03", digest)
 
     def test_dictionary_values_fit_the_input_contract(self):
         self.assertEqual(parse_dictionary(b"1\t4\n3H\t2\n", "fixture"), (1, 4, {"3H": 2}))

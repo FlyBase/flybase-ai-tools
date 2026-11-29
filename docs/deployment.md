@@ -48,7 +48,7 @@ the website QueryBuilder artifacts for that same release. The UI bundle supplies
 QueryBuilder field manifest supplies the storage columns and source field types.
 Use the release's website species filter, including `species-filters.json` and
 `species-filters.sqlite`, to reproduce the website’s membership by species.
-Use the FlyMart digest recorded when preparing the release.
+Use the FlyMart and species-filter SQLite digests recorded independently when preparing the release.
 
 ```sh
 python3 scripts/build_query_records.py \
@@ -58,6 +58,7 @@ python3 scripts/build_query_records.py \
   --query-ui /path/to/query-ui \
   --query-fields /path/to/query-runtime/fields \
   --query-species /path/to/query-runtime/species \
+  --query-species-sha256 "$QUERY_SPECIES_SHA256" \
   --output /path/to/query-records.sqlite
 ```
 

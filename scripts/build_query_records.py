@@ -387,10 +387,12 @@ def dictionaries(db, root, entries, aliases):
     return counts
 
 
-def apply_species_membership(db, root, release):
+def apply_species_membership(db, root, release, expected_digest):
     manifest = json.loads((root / "species-filters.json").read_bytes())
     source = root / "species-filters.sqlite"
     digest = sha256(source)
+    if digest != expected_digest:
+        raise ValueError("QueryBuilder species filter checksum mismatch")
     expected = {"schema": "1", "scope": "full-release", "complete": "true", "release": release}
     if digest != manifest["sqlite_sha256"] or any(
         manifest.get(key) != value for key, value in expected.items()
@@ -437,7 +439,7 @@ def build(args):
                 metadata, aliases, known = field_layout(args, entries)
                 class_counts, field_counts = records(db, args.flymart_dump, args.release, metadata)
                 dictionary_counts = dictionaries(db, args.query_ui, entries, aliases)
-                species_digest, species_counts = apply_species_membership(db, args.query_species, args.release)
+                species_digest, species_counts = apply_species_membership(db, args.query_species, args.release, args.query_species_sha256)
                 db.executemany("insert into known_fields values (?,?)", known)
                 db.executemany("insert into metadata values (?,?)", {
                     "schema": "3",
@@ -470,6 +472,7 @@ def main():
     parser.add_argument("--query-ui", required=True, type=Path)
     parser.add_argument("--query-fields", required=True, type=Path)
     parser.add_argument("--query-species", required=True, type=Path)
+    parser.add_argument("--query-species-sha256", required=True)
     parser.add_argument("--output", required=True, type=Path)
     print(json.dumps(build(parser.parse_args()), indent=2, sort_keys=True))
 
