@@ -166,11 +166,10 @@ pub struct BlastClient {
 
 impl BlastClient {
     /// `base` is the service root; a missing trailing slash is added so `Url::join` keeps its path.
-    /// Only `http://` is accepted: this build compiles no TLS backend, so an `https://` base would fail
-    /// every request; failing here surfaces the mistake once at startup.
+    /// Only internal `http://` service roots are accepted for this client.
     pub fn new(mut base: Url, token: Option<String>) -> anyhow::Result<Self> {
         if base.scheme() != "http" {
-            anyhow::bail!("BLAST_BASE_URL must be http://; this build has no TLS backend");
+            anyhow::bail!("BLAST_BASE_URL must be http:// for the internal service");
         }
         if !base.path().ends_with('/') {
             let p = format!("{}/", base.path());
