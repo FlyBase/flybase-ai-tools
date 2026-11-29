@@ -1,4 +1,6 @@
 //! Shared transport for fixed first-party FlyBase website requests.
+pub(crate) mod markup;
+
 use crate::error::{ToolError, ToolResult};
 use reqwest::{Client, Response, header};
 use std::{path::Path, sync::LazyLock, time::Duration};

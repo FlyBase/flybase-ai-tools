@@ -175,6 +175,28 @@ exceeds the match or response limit by itself, the error gives its offset and th
 with any later inputs. An invalid input too long to echo in one response still gets a row with a short
 display prefix, `input_truncated: true`, and its original `input_bytes`.
 
+### "What does the website ID Validator return for wg, CG10480, and Q9V3A6?"
+
+```json
+{"name": "validate_ids", "arguments": {"mode": "website", "ids": ["wg", "CG10480", "Q9V3A6", "wg"]}}
+```
+
+The website identifies `wg` as the gene `FBgn0284084` and the transgenic construct
+`FBtp0001652`. It maps `CG10480` to `FBgn0002638` and `Q9V3A6` to `FBgn0261274`.
+Both occurrences of `wg` have the same matches in website order. Each match includes the
+website’s class label, symbol and report link when available, plus its update and repeated-mapping
+flags. The result status is `matched`, `updated`, `ambiguous`, `unknown` or `not_displayed`.
+`not_displayed` means the website omitted the input with non-melanogaster matches disabled.
+
+Website mode accepts up to 1,000 individual ID or symbol tokens per request. The website’s synonyms and
+secondary IDs checkbox is enabled by default. Set `include_synonyms` to `false` to clear it.
+The website’s fallback lookups still apply. Set `include_non_dmel` to `true` to return
+non-melanogaster matches and enable the website’s alias lookup. Use `limit` to choose a page
+size from 1 to 1,000, with a default of 100. Response size may reduce the page size. Resend the
+same list and options with `report_id` and each `next_offset` within two minutes. `unique_validated_count` and
+`unknown_count` describe the full website report and count unique IDs and inputs respectively.
+The submitted tokens go to the FlyBase website.
+
 ### "Which Drosophila genomes does FlyBase have?"
 
 ```json

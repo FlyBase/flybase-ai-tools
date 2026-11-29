@@ -313,3 +313,67 @@ async fn hgnc_prefix_is_case_insensitive() {
     assert_eq!(r[0]["current_ids"], r[1]["current_ids"]);
     assert_eq!(r[2]["status"], "unknown");
 }
+
+#[tokio::test]
+async fn website_mode_rejects_unusable_requests_before_contacting_the_website() {
+    let c = client().await;
+    for (args, code) in [
+        (
+            json!({"ids": ["wg"], "include_synonyms": false}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg"], "target_class": "gene"}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg"], "species": "Dmel"}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg", "CG10480"], "offset": 1}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg", "CG10480"], "offset": 1, "report_id": "0123456789abcdef".repeat(2)}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg"], "report_id": "0123456789abcdef".repeat(2)}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg"], "limit": 0}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg"], "limit": 1001}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg"], "offset": 2}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["wg\nCG10480"]}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["a%20b"]}),
+            "invalid_input",
+        ),
+        (
+            json!({"mode": "website", "ids": ["a".repeat(201)]}),
+            "invalid_input",
+        ),
+        (json!({"mode": "website", "ids": [""]}), "invalid_input"),
+        (json!({"mode": "website", "ids": []}), "invalid_input"),
+        (
+            json!({"mode": "website", "ids": vec!["wg"; 1001]}),
+            "limit_exceeded",
+        ),
+    ] {
+        let result = call_raw(&c, "validate_ids", args).await.unwrap();
+        assert_eq!(result.structured_content.unwrap()["error"], code);
+    }
+}

@@ -3181,7 +3181,7 @@ Search the FlyBase wiki: help pages and field-by-field guides to FlyBase reports
 
 ## `validate_ids`
 
-Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use resolve for one fuzzy name.
+Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use mode=website for the FlyBase ID Validator’s ordered report, with up to 1,000 ID or symbol tokens and its synonyms and non-melanogaster options. In website mode, begin at offset 0 and continue with report_id within two minutes. Use resolve for one fuzzy name.
 
 ```json
 {
@@ -3204,13 +3204,20 @@ Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, 
         "strain"
       ],
       "type": "string"
+    },
+    "ValidationMode": {
+      "enum": [
+        "standard",
+        "website"
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
     "ids": {
-      "description": "Up to 50,000 inputs in output order. Resend the same list for each page (the HTTP request limit is 1 MiB).\nSupports FlyBase IDs, exact symbols or full names, and external IDs.",
+      "description": "Up to 50,000 standard inputs or 1,000 website tokens in output order. Resend the same list for each page (the HTTP request limit is 1 MiB).\nStandard mode supports FlyBase IDs, exact symbols or full names, and external IDs.\nWebsite mode accepts single ID or symbol tokens of up to 200 UTF-8 bytes.",
       "items": {
         "type": "string"
       },
@@ -3218,8 +3225,22 @@ Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, 
       "minItems": 1,
       "type": "array"
     },
+    "include_non_dmel": {
+      "description": "Website mode only. Return non-melanogaster matches (default false).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "include_synonyms": {
+      "description": "Website mode only. Set the website’s synonyms and secondary IDs checkbox (default true).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "limit": {
-      "description": "Maximum results per page (1 to 1,000). Large results can reduce the number that fit.",
+      "description": "Maximum results per page (1 to 1,000). Defaults to 1,000 in standard mode or 100 in website mode.\nLarge results can reduce the number that fit.",
       "format": "uint",
       "maximum": 1000,
       "minimum": 1,
@@ -3228,8 +3249,13 @@ Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, 
         "null"
       ]
     },
+    "mode": {
+      "$ref": "#/$defs/ValidationMode",
+      "default": "standard",
+      "description": "Standard validation (default) or the FlyBase website ID Validator."
+    },
     "offset": {
-      "description": "Zero-based index of the first input to return. Use next_offset from the previous response.",
+      "description": "Zero-based index of the first input to return. In website mode, start at 0 then page within two minutes.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -3237,8 +3263,17 @@ Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, 
         "null"
       ]
     },
+    "report_id": {
+      "description": "Website mode only. Required with a positive offset. Copy report_id from the first page.",
+      "maxLength": 32,
+      "minLength": 32,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "species": {
-      "description": "Species for symbol matching (default any).",
+      "description": "Standard mode only. Species for symbol matching (default any).",
       "type": [
         "string",
         "null"
@@ -3253,7 +3288,7 @@ Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, 
           "type": "null"
         }
       ],
-      "description": "Keep only matches of this data class (for example gene when a UniProt accession also maps to polypeptides)."
+      "description": "Standard mode only. Keep only matches of this data class (for example gene when a UniProt accession also maps to polypeptides)."
     }
   },
   "required": [
