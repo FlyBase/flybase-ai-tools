@@ -1,8 +1,8 @@
 use crate::{
     backends::{
         blast::BlastClient, cache::Caches, chado::Chado, precomputed_files::PrecomputedFiles,
-        record_xrefs::RecordXrefs, release_images::ReleaseImages, release_terms::ReleaseTerms,
-        rnaseq_region::RegionSignals, wiki::WikiClient,
+        record_xrefs::RecordXrefs, reference_ris::ReferenceRis, release_images::ReleaseImages,
+        release_terms::ReleaseTerms, rnaseq_region::RegionSignals, wiki::WikiClient,
     },
     config::Config,
     limits::Limits,
@@ -150,6 +150,7 @@ pub struct FlyBaseServer {
     pub(crate) expression: crate::report::gene::ExpressionSources,
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
     pub(crate) query_records: Option<Arc<crate::backends::query_records::QueryRecords>>,
+    pub(crate) reference_ris: Option<Arc<ReferenceRis>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
     pub(crate) rnaseq_region: Option<Arc<RegionSignals>>,
@@ -169,6 +170,8 @@ impl FlyBaseServer {
             + Self::tool_router_validate()
             + Self::tool_router_batch()
             + Self::tool_router_hitlist()
+            + Self::tool_router_reference_citations()
+            + Self::tool_router_hitlist_table()
             + Self::tool_router_map()
             + Self::tool_router_cyto()
             + Self::tool_router_entities()
@@ -203,6 +206,7 @@ impl FlyBaseServer {
             precomputed_files: None,
             record_xrefs: None,
             query_records: None,
+            reference_ris: None,
             expression: Default::default(),
             release_images: None,
             release_terms: None,
@@ -243,6 +247,12 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .record_xrefs_dir
         .as_deref()
         .map(|path| RecordXrefs::load(path, &cfg.release))
+        .transpose()?
+        .map(Arc::new);
+    let reference_ris = cfg
+        .reference_ris_path
+        .as_deref()
+        .map(|path| ReferenceRis::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
     let precomputed_files = cfg
@@ -346,6 +356,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.precomputed_files = precomputed_files.clone();
         server.record_xrefs = record_xrefs.clone();
         server.query_records = query_records.clone();
+        server.reference_ris = reference_ris.clone();
         server.release_images = release_images.clone();
         server.release_terms = release_terms.clone();
         server.rnaseq_region = rnaseq_region.clone();

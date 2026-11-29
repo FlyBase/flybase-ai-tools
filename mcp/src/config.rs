@@ -18,6 +18,8 @@ pub struct Config {
     pub record_xrefs_dir: Option<PathBuf>,
     /// Read-only QueryBuilder field and dictionary index for this release.
     pub query_records_path: Option<PathBuf>,
+    /// Read-only Citation Manager records for this FlyBase release.
+    pub reference_ris_path: Option<PathBuf>,
     /// Read-only index of Batch Download precomputed files for this release.
     pub precomputed_files_path: Option<PathBuf>,
     /// Read-only RNA region index and signal catalogs for this release.
@@ -69,6 +71,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             record_xrefs_dir: get("FLYBASE_MCP_RECORD_XREFS_DIR")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            reference_ris_path: get("FLYBASE_MCP_REFERENCE_RIS_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             precomputed_files_path: get("FLYBASE_MCP_PRECOMPUTED_PATH")
@@ -161,6 +166,7 @@ impl std::fmt::Debug for Config {
             .field("release_images_path", &self.release_images_path)
             .field("record_xrefs_dir", &self.record_xrefs_dir)
             .field("query_records_path", &self.query_records_path)
+            .field("reference_ris_path", &self.reference_ris_path)
             .field("precomputed_files_path", &self.precomputed_files_path)
             .field("rnaseq_region_dir", &self.rnaseq_region_dir)
             .field("bulk_sequence_path", &self.bulk_sequence_path)
