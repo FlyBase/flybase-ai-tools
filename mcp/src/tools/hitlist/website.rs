@@ -316,7 +316,7 @@ fn parse_frequencies(doc: &Html, input: &str, field: &FrequencyField) -> ToolRes
         return Err(bad());
     }
     let total_categories = match heading.trim() {
-        "CV Terms" | "Field Values" => categories.len(),
+        "CV Terms" | "Field Values" if !categories.is_empty() => categories.len(),
         heading => frequency_heading(heading)
             .filter(|&n| n > VISIBLE_CATEGORY_LIMIT)
             .ok_or_else(bad)?,
@@ -371,6 +371,9 @@ mod tests {
 
     #[test]
     fn distinguish_website_category_cap_from_no_data_or_malformed_markup() {
+        for heading in ["Field Values", "CV Terms"] {
+            assert!(parse_frequencies(&analysis(heading, ""), INPUT, &FIELD).is_err());
+        }
         let doc = analysis("Most frequent Field Values (out of 301)", "");
         let result = parse_frequencies(&doc, INPUT, &FIELD).unwrap();
         assert_eq!(result.total_categories, 301);
