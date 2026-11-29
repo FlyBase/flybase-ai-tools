@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::sync::LazyLock;
 use url::Url;
 
-const FORM: &str = "https://flybase.org/cgi-bin/orthosearch.pl";
+const ENDPOINT: website::SearchEndpoint = website::SearchEndpoint::Homologs;
 const BACKEND_PATH: &str = "/cgi-bin/orthosearch.pl";
 const OUTER_TABLE: &str = "table table-condensed table-hover table-bordered small";
 const FOOTER_END: &str = "<!-- end footer.tx -->";
@@ -19,8 +19,8 @@ static SPECIES_PREFIX: LazyLock<Regex> =
 
 pub(super) async fn fetch(release: &str, form: &HomologForm) -> ToolResult<HomologResults> {
     metrics::counter!("flybase_mcp_homologs_website_requests_total").increment(1);
-    let response = website::client(TOOL)?
-        .post(FORM)
+    let response = ENDPOINT
+        .request(TOOL, None)?
         .form(&form.fields())
         .send()
         .await
@@ -33,7 +33,7 @@ pub(super) async fn fetch(release: &str, form: &HomologForm) -> ToolResult<Homol
 pub(super) fn tsv_link(form: &HomologForm, output_species: &[Species]) -> Option<String> {
     let mut form = form.clone();
     form.output_species = output_species.to_vec();
-    let mut url = Url::parse(FORM).ok()?;
+    let mut url = Url::parse(ENDPOINT.url()).ok()?;
     url.query_pairs_mut()
         .extend_pairs(form.fields())
         .append_pair("format", "tsv");
@@ -60,7 +60,7 @@ fn safe_link(href: &str) -> Option<String> {
         return None;
     }
     let url = if href.starts_with('/') && !href.starts_with("//") {
-        Url::parse(FORM).ok()?.join(href).ok()?
+        Url::parse(ENDPOINT.url()).ok()?.join(href).ok()?
     } else {
         Url::parse(href).ok()?
     };
