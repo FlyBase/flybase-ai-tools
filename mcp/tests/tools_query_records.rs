@@ -25,7 +25,8 @@ fn catalog(path: &std::path::Path) {
             ('insertion_rows', '1'), ('transcript_rows', '3'), ('polypeptide_rows', '1'),
             ('aberration_rows', '1'), ('balancer_rows', '1'),
             ('natural_transposon_rows', '1'), ('sequence_feature_rows', '3'),
-            ('reference_rows', '2'), ('stock_rows', '2'), ('clone_rows', '2'), ('library_rows', '2');
+            ('reference_rows', '2'), ('stock_rows', '2'), ('clone_rows', '2'), ('library_rows', '2'),
+            ('construct_rows', '3');
          INSERT INTO records(id, data_class, species, symbol, name, location_min) VALUES
             ('FBgn0000055', 'gene', 'Dmel', 'Adh', 'Alcohol dehydrogenase', 14615552),
             ('FBgn0004647', 'gene', 'Dmel', 'N', 'Notch', 3134870),
@@ -58,7 +59,10 @@ fn catalog(path: &std::path::Path) {
             ('FBcl0296897', 'clone', 'Dmel', 'AT24711', 1),
             ('FBcl0702888', 'clone', 'Dpse', 'Dpse clone', 1),
             ('FBlc0000001', 'library', 'Dmel', 'AT_cDNA', 0),
-            ('FBlc0000029', 'library', 'Dmel', 'Example library', 0);
+            ('FBlc0000029', 'library', 'Dmel', 'Example library', 0),
+            ('FBmc0002959', 'construct', 'Ssss', 'Example plasmid', 0),
+            ('FBms0000232', 'construct', 'Dmel', 'Example segment', 0),
+            ('FBtp0000078', 'construct', 'Ssss', 'Example construct', 1);
          INSERT INTO named_values VALUES
             ('FBcl0296897', 'five_prime_insert_sequence_genbank', 'BF489021
 AA012345.1'),
@@ -71,6 +75,11 @@ Alternate library alias'),
             ('FBlc0000001', 'species_abbreviation', 'Dmel'),
             ('FBlc0000029', 'species_abbreviation', 'Dmel'),
             ('FBlc0000029', 'number_in_collection', '142200000'),
+            ('FBmc0002959', 'segments', 'FBms0000232'),
+            ('FBtp0000078', 'segments', 'FBms0000232
+FBms0000234'),
+            ('FBms0000232', 'species_abbreviation', 'Dmel'),
+            ('FBtp0000078', 'has_image', 'yes'),
             ('FBrf0035550', 'doi', '10.1073/pnas.77.12.7362'),
             ('FBrf0035550', 'pubmed_id', '6784121'),
             ('FBrf0035550', 'year', 1980),
@@ -93,7 +102,7 @@ D.S. Hogness'),
             ('FBsf0000118447', 'associated_gene', 'FBgn0012037'),
             ('FBsf0000159861', 'associated_gene', 'FBgn0012037');
          INSERT INTO known_fields VALUES ('gene', 'antibody_information'), ('stock', 'email'),
-            ('reference', 'pubmed_abstract'), ('clone', 'genus');
+            ('reference', 'pubmed_abstract'), ('clone', 'genus'), ('construct', 'total_size');
          INSERT INTO dictionary_catalog VALUES ('allele', 'mutagen', 2, 3, 'fixture');
          INSERT INTO dictionary VALUES
             ('allele', 'mutagen', 0, 'ethyl methanesulfonate', 1),
@@ -747,6 +756,73 @@ async fn library_counts_use_literal_text_and_organism_is_separate_from_global_fi
             .unwrap()
             .contains("does not support")
     );
+}
+
+#[tokio::test]
+async fn constructs_preserve_mixed_ids_and_website_species_scope() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-construct-records-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let related = condition("segments", "related_id", json!("FBms0000232"));
+    let native_scope = call(
+        &client,
+        "query_records",
+        json!({"data_class": "construct", "clauses": [related.clone()]}),
+    )
+    .await;
+    assert_eq!(native_scope["ids"], json!(["FBmc0002959", "FBtp0000078"]));
+    assert_eq!(native_scope["species"], "Dmel");
+    assert_eq!(native_scope["species_scope"], "construct_exempt");
+
+    let mut exact_id = json!({
+        "data_class": "construct",
+        "clauses": [
+            condition("id", "equals", json!("fbmc0002959")),
+            {"join":"and", "field":"segments", "predicate":{"operator":"related_id", "value":"FBms0000232"}},
+        ],
+    });
+    let folded = call(&client, "query_records", exact_id.clone()).await;
+    assert_eq!(folded["ids"], json!(["FBmc0002959"]));
+    exact_id["clauses"][0]["predicate"]["case_sensitive"] = json!(true);
+    let case_sensitive = call(&client, "query_records", exact_id).await;
+    assert_eq!(case_sensitive["total"], 0);
+
+    let mut payload = json!({
+        "data_class": "construct", "limit": 1,
+        "within_ids": ["FBtp0000078", "FBms0000232", "fbmc0002959", "FBtp0000078", "FBmc9999999"],
+        "clauses": [
+            related,
+            {"join":"or", "field":"species_abbreviation", "predicate":{"operator":"equals", "value":"Dmel"}},
+            {"join":"but_not", "field":"has_image", "predicate":{"operator":"equals", "value":"yes"}},
+        ],
+    });
+    let first = call(&client, "query_records", payload.clone()).await;
+    assert_eq!(first["total"], 2);
+    assert_eq!(first["ids"], json!(["FBmc0002959"]));
+    assert_eq!(first["species_scope"], "all_records");
+    payload["offset"] = first["next_offset"].clone();
+    let second = call(&client, "query_records", payload.clone()).await;
+    assert_eq!(second["ids"], json!(["FBms0000232"]));
+    assert!(second["next_offset"].is_null());
+
+    payload["species"] = json!("Aech");
+    let unsupported_scope = call(&client, "query_records", payload).await;
+    assert_eq!(unsupported_scope["total"], 0);
+    assert_eq!(unsupported_scope["species_scope"], "no_release_index");
+
+    let malformed = call_raw(
+        &client,
+        "query_records",
+        json!({"data_class":"construct", "within_ids":["FBgn0004647"]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(malformed.is_error, Some(true));
 }
 
 #[tokio::test]

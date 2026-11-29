@@ -28,6 +28,7 @@ CLASSES = {
     b"stocks__all__main": ("stock", "fbst"),
     b"clones__all__main": ("clone", "fbcl"),
     b"libraries__all__main": ("library", "fblc"),
+    b"constructs__all__main": ("construct", "fbtp"),
 }
 BASE_COLUMNS = (
     "id", "species", "symbol", "name", "annotation_symbol", "feature_type", "location_arm",
@@ -235,7 +236,8 @@ def row_values(record_class, prefix, raw, layout, specs):
     identifier = cell(raw[layout["fbid_key"]])
     species = None if record_class == "reference" else cell(raw[layout["species_abbreviation"]])
     symbol = None if record_class in ("reference", "stock") else cell(raw[layout["symbol"]])
-    if not isinstance(identifier, str) or not re.fullmatch("FB" + prefix[2:] + r"[0-9]{7,10}", identifier):
+    id_prefix = "FB(?:mc|ms|tp)" if record_class == "construct" else "FB" + prefix[2:]
+    if not isinstance(identifier, str) or not re.fullmatch(id_prefix + r"[0-9]{7,10}", identifier):
         raise ValueError(f"invalid {record_class} identifier {identifier}")
     if record_class != "reference" and (
         not isinstance(species, str) or not species.isascii() or not species
@@ -245,7 +247,7 @@ def row_values(record_class, prefix, raw, layout, specs):
     if record_class not in ("reference", "stock") and (not isinstance(symbol, str) or not symbol.strip()):
         raise ValueError(f"invalid symbol for {identifier}")
 
-    has_scalar_symbol = record_class in ("clone", "library")
+    has_scalar_symbol = record_class in ("clone", "library", "construct")
     if has_scalar_symbol and ("\r" in symbol or "\n" in symbol):
         raise ValueError(f"invalid multiline symbol for {identifier}")
 
@@ -449,7 +451,9 @@ def apply_species_membership(db, root, release, expected_digest):
     counts = dict(db.execute(
         "select data_class,sum(species_member) from records group by data_class"
     ))
-    if not counts or any(count == 0 for name, count in counts.items() if name not in ("stock", "library")):
+    if not counts or any(
+        count == 0 for name, count in counts.items() if name not in ("stock", "library", "construct")
+    ):
         raise ValueError("incomplete QueryBuilder species membership")
     return digest, counts
 

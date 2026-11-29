@@ -984,7 +984,8 @@ release links. For example, filter transcripts associated with the gene
 ```
 
 The supported classes are genes, alleles, insertions, transcripts, polypeptides,
-aberrations, balancers, natural transposons, sequence features, references, stocks, clones and libraries. All clauses apply to the same class. Numeric comparisons
+aberrations, balancers, natural transposons, sequence features, references,
+stocks, clones, libraries and constructs. All clauses apply to the same class. Numeric comparisons
 take integer thresholds, including on fields whose release values have
 decimals, such as predicted molecular weight and theoretical pI.
 
@@ -1088,6 +1089,27 @@ library's `species_abbreviation` field under All to search its reported organism
 The library field `number_in_collection` compares the exact reported integer
 as text. The clone fields for reported insert lengths also use text
 comparisons.
+
+Find constructs and plasmids linked to a molecular segment. Use the segment's
+FlyBase ID with `related_id`.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "construct",
+    "clauses": [
+      {"field": "segments", "predicate": {"operator": "related_id", "value": "FBms0000232"}}
+    ]
+  }
+}
+```
+
+The construct class combines FBtp constructs, FBmc plasmids and FBms molecular
+segments. Pass any mix of those IDs in that class's `within_ids`. Construct
+records are exempt from the website's species membership filter when the
+selected index exists. To query their reported organisms, use `species: "all"`
+with the named `species_abbreviation` field.
 
 ### Refine selected record IDs
 

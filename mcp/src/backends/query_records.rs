@@ -35,10 +35,11 @@ pub enum RecordClass {
     Stock,
     Clone,
     Library,
+    Construct,
 }
 
 impl RecordClass {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Gene,
         Self::Allele,
         Self::Insertion,
@@ -52,6 +53,7 @@ impl RecordClass {
         Self::Stock,
         Self::Clone,
         Self::Library,
+        Self::Construct,
     ];
 
     pub(crate) fn key(self) -> &'static str {
@@ -69,32 +71,54 @@ impl RecordClass {
             Self::Stock => "stock",
             Self::Clone => "clone",
             Self::Library => "library",
+            Self::Construct => "construct",
         }
     }
 
     pub(crate) fn uses_website_species_choices(self) -> bool {
         matches!(
             self,
-            Self::Reference | Self::Stock | Self::Clone | Self::Library
+            Self::Reference | Self::Stock | Self::Clone | Self::Library | Self::Construct
         )
     }
 
-    fn id_prefix(self) -> &'static str {
+    fn id_prefixes(self) -> &'static [&'static str] {
         match self {
-            Self::Gene => "FBgn",
-            Self::Allele => "FBal",
-            Self::Insertion => "FBti",
-            Self::Transcript => "FBtr",
-            Self::Polypeptide => "FBpp",
-            Self::Aberration => "FBab",
-            Self::Balancer => "FBba",
-            Self::NaturalTransposon => "FBte",
-            Self::SequenceFeature => "FBsf",
-            Self::Reference => "FBrf",
-            Self::Stock => "FBst",
-            Self::Clone => "FBcl",
-            Self::Library => "FBlc",
+            Self::Gene => &["FBgn"],
+            Self::Allele => &["FBal"],
+            Self::Insertion => &["FBti"],
+            Self::Transcript => &["FBtr"],
+            Self::Polypeptide => &["FBpp"],
+            Self::Aberration => &["FBab"],
+            Self::Balancer => &["FBba"],
+            Self::NaturalTransposon => &["FBte"],
+            Self::SequenceFeature => &["FBsf"],
+            Self::Reference => &["FBrf"],
+            Self::Stock => &["FBst"],
+            Self::Clone => &["FBcl"],
+            Self::Library => &["FBlc"],
+            Self::Construct => &["FBmc", "FBms", "FBtp"],
         }
+    }
+
+    fn canonical_id(self, value: &str, argument: &'static str) -> ToolResult<String> {
+        let prefixes = self.id_prefixes();
+        let prefix = value
+            .as_bytes()
+            .get(..4)
+            .and_then(|id| {
+                prefixes
+                    .iter()
+                    .find(|prefix| id.eq_ignore_ascii_case(prefix.as_bytes()))
+            })
+            .ok_or_else(|| {
+                invalid(
+                    argument,
+                    format!("expected a {} identifier", prefixes.join(" or ")),
+                )
+            })?;
+        validate_id(value, Some(prefix), argument)?;
+        Ok(format!("{prefix}{}", &value[4..]))
     }
 }
 
@@ -411,10 +435,16 @@ impl Predicate {
                     ));
                 }
                 match field.mode {
-                    Mode::Id => validate_id(value, Some(data_class.id_prefix()), "clauses")?,
-                    Mode::GeneId => {
-                        validate_id(value, Some(RecordClass::Gene.id_prefix()), "clauses")?
+                    Mode::Id => {
+                        let id = data_class.canonical_id(value, "clauses")?;
+                        values.push(if case_sensitive.unwrap_or_default() {
+                            value.to_owned().into()
+                        } else {
+                            id.into()
+                        });
+                        return Ok("id = ?".into());
                     }
+                    Mode::GeneId => validate_id(value, Some("FBgn"), "clauses")?,
                     Mode::IdList => validate_id(value, None, "clauses")?,
                     _ => {}
                 }
@@ -428,11 +458,6 @@ impl Predicate {
                         format!(r"(?{flags}-u:\b{{start}}{}\b{{end}})", regex::escape(value));
                     values.push(pattern.into());
                     return Ok(format!("query_phrase(?, {column})"));
-                }
-                if field.mode == Mode::Id && !case_sensitive.unwrap_or_default() {
-                    let prefix = data_class.id_prefix();
-                    values.push(format!("{prefix}{}", &value[4..]).into());
-                    return Ok("id = ?".into());
                 }
                 values.push(value.to_owned().into());
                 let (left, right) = if case_sensitive.unwrap_or_default() {
@@ -549,7 +574,9 @@ impl Query {
                 SpeciesScope::NoClassMembers | SpeciesScope::NoReleaseIndex => {
                     filter.push_str(" AND 0");
                 }
-                SpeciesScope::AllRecords | SpeciesScope::ReferenceExempt => (),
+                SpeciesScope::AllRecords
+                | SpeciesScope::ReferenceExempt
+                | SpeciesScope::ConstructExempt => (),
             }
         }
         if let Some(ids) = within_ids {
@@ -559,12 +586,9 @@ impl Query {
                     format!("provide 1–{MAX_WITHIN_IDS} selected identifiers"),
                 ));
             }
-            let prefix = class.id_prefix();
             let mut selected = BTreeSet::new();
             for id in ids {
-                let id = id.trim();
-                validate_id(id, Some(prefix), "within_ids")?;
-                selected.insert(format!("{prefix}{}", &id[4..]));
+                selected.insert(class.canonical_id(id.trim(), "within_ids")?);
             }
             let parameters = vec!["?"; selected.len()].join(", ");
             filter.push_str(&format!(" AND id IN ({parameters})"));
@@ -579,16 +603,13 @@ impl Query {
                 Predicate::Equals {
                     value: Operand::Text(value),
                     ..
-                } if clause.field == "id"
-                    && !matches!(clause.join, Some(Join::ButNot))
-                    && value.trim().starts_with(class.id_prefix()) =>
-                {
-                    Some(value.trim())
+                } if clause.field == "id" && !matches!(clause.join, Some(Join::ButNot)) => {
+                    class.canonical_id(value.trim(), "clauses").ok()
                 }
                 _ => None,
             })
         };
-        if let Some(id) = pinned_id {
+        if let Some(id) = pinned_id.as_deref() {
             filter.push_str(" AND id = ?");
             values.push(id.to_owned().into());
         }
@@ -601,26 +622,32 @@ impl Query {
                     .condition(class, field, field.key, &mut values)?
             } else {
                 values.push(field.key.to_owned().into());
-                let (present, absent, matches) = if let Some(id) = pinned_id {
+                let (present, absent, matches) = if let Some(id) = pinned_id.as_deref() {
                     values.push(id.to_owned().into());
                     (
                         "id IN",
                         "id NOT IN",
-                        "SELECT record_id FROM named_values WHERE field=? AND record_id=?",
+                        "SELECT record_id FROM named_values WHERE field=? AND record_id=?"
+                            .to_owned(),
                     )
                 } else if within_ids.is_some() {
                     (
                         "EXISTS",
                         "NOT EXISTS",
-                        "SELECT 1 FROM named_values WHERE field=? AND record_id=records.id",
+                        "SELECT 1 FROM named_values WHERE field=? AND record_id=records.id"
+                            .to_owned(),
                     )
                 } else {
-                    let prefix = class.id_prefix();
-                    values.extend([prefix.to_owned().into(), format!("{prefix}:").into()]);
+                    let prefixes = class.id_prefixes();
+                    for &prefix in prefixes {
+                        values.extend([prefix.to_owned().into(), format!("{prefix}:").into()]);
+                    }
+                    let ranges =
+                        vec!["(record_id>=? AND record_id<?)"; prefixes.len()].join(" OR ");
                     (
                         "id IN",
                         "id NOT IN",
-                        "SELECT record_id FROM named_values WHERE field=? AND record_id>=? AND record_id<?",
+                        format!("SELECT record_id FROM named_values WHERE field=? AND ({ranges})"),
                     )
                 };
                 match clause.predicate {
@@ -699,6 +726,7 @@ pub(crate) enum SpeciesScope {
     AllRecords,
     ReleaseMembership,
     ReferenceExempt,
+    ConstructExempt,
     NoClassMembers,
     NoReleaseIndex,
 }
@@ -860,6 +888,9 @@ impl QueryRecords {
             }
             if class == RecordClass::Reference {
                 return SpeciesScope::ReferenceExempt;
+            }
+            if class == RecordClass::Construct {
+                return SpeciesScope::ConstructExempt;
             }
             if !self.named_scope_members[&class]
                 .iter()
@@ -1052,7 +1083,7 @@ async fn read<T: Send + 'static>(
 fn execution_limit() -> ToolError {
     ToolError::LimitExceeded {
         tool: TOOL,
-        message: "query exceeded the execution budget. Narrow the predicates or select a species"
+        message: "query exceeded the execution budget. Narrow the predicates or use within_ids"
             .into(),
     }
 }
@@ -1063,12 +1094,7 @@ fn query_error(error: anyhow::Error) -> ToolError {
         Some(rusqlite::Error::SqliteFailure(code, _))
             if code.code == rusqlite::ErrorCode::OperationInterrupted
     ) {
-        return ToolError::LimitExceeded {
-            tool: TOOL,
-            message:
-                "query exceeded the execution budget. Narrow the predicates or select a species"
-                    .into(),
-        };
+        return execution_limit();
     }
     backend_error(error)
 }

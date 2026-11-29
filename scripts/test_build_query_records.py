@@ -145,6 +145,21 @@ class QueryRecordSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid multiline symbol"):
             row_values("library", "fblc", row, layout, strain)
 
+    def test_construct_primary_ids_share_the_same_source_dataset(self):
+        layout = dict(fbid_key=0, species_abbreviation=1, symbol=2, segments=3)
+        specs = {
+            "id": ("fbid_key", "FBID_KEY", "id", "base", ""),
+            "segments": ("segments", "SEGMENTS", "linked", "extra", ""),
+        }
+        values = (b"'Ssss'", b"'Example'", b"'1 + <fbsym>FBms0000232 == Example segment</fbsym>'")
+        for rid in ("FBmc0002959", "FBms0000232", "FBtp0000078"):
+            base, named, populated = row_values("construct", "fbtp", (f"'{rid}'".encode(), *values), layout, specs)
+            self.assertEqual(base[:4], ("construct", rid, "Ssss", "Example"))
+            self.assertEqual(named, [(rid, "segments", "FBms0000232")])
+            self.assertEqual(populated, ["id", "segments"])
+        with self.assertRaisesRegex(ValueError, "invalid construct identifier"):
+            row_values("construct", "fbtp", (b"'FBgn0004647'", *values), layout, specs)
+
     def test_integer_text_keeps_native_literal_decimal_spelling(self):
         layout = dict(fbid_key=0, species_abbreviation=1, symbol=2, number_in_collection=3)
         specs = {"number_in_collection": ("number_in_collection", "NUMBER_IN_COLLECTION", "integer_text", "extra", "")}

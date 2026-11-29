@@ -311,3 +311,36 @@ library	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
 library	species	SPECIES	label	extra		yes	species	cv-like
 library	species_abbreviation	SPECIES_ABBREVIATION	label	extra		yes	species_abbreviation	cv-like
 library	strain	STRAIN	symbol	extra	Library strain	yes	strain	symbol
+construct	id	FBID_KEY	id	base	Primary FlyBase ID	no	fbid_key	id
+construct	symbol	SYMBOL	symbol	base		no	symbol	symbol
+construct	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		no	symbol_synonyms	symbol
+construct	associated_insertions	ASSOCIATED_INSERTIONS	linked	extra		no	associated_insertions	symbol
+construct	associated_sequence_data	ASSOCIATED_SEQUENCE_DATA	word	extra	Reported sequence accessions and ranges	yes	associated_sequence_data	text
+construct	associated_sequence_features	ASSOCIATED_SEQUENCE_FEATURES	linked	extra		no	associated_sequence_features	text
+construct	cloning_sites	CLONING_SITES	word	extra		yes	cloning_sites	text
+construct	comments	COMMENTS	word	extra		no	comments	text
+construct	component_alleles	COMPONENT_ALLELES	linked	extra		no	component_alleles	symbol
+construct	descendants	DESCENDANTS	linked	extra		no	descendants	symbol
+construct	description	DESCRIPTION	word	extra		yes	description	text
+construct	expression_additional_information	EXPRESSION_ADDITIONAL_INFORMATION	word	extra		yes	expression_additional_information	text
+construct	expression_data	EXPRESSION_DATA	word	extra		yes	expression_data	text
+construct	expression_marker_for	EXPRESSION_MARKER_FOR	word_list	extra		yes	expression_marker_for	text
+construct	feature_type	FEATURE_TYPE	label	extra		yes	feature_type	cv
+construct	genus	GENUS	label	extra		yes	genus	cv-like
+construct	has_image	HAS_IMAGE	label	extra	Has an image	yes	has_image	text
+construct	left_end	LEFT_END	word	extra		no	left_end	text
+construct	name	NAME	word	extra		yes	name	text
+construct	name_synonyms	NAME_SYNONYMS	word_list	extra		yes	name_synonyms	text
+construct	phenotype_manifest_in	PHENOTYPE_MANIFEST_IN	controlled_text	extra		no	phenotype_manifest_in	cv
+construct	phenotypic_class	PHENOTYPIC_CLASS	controlled_text	extra		no	phenotypic_class	cv
+construct	progenitors	PROGENITORS	linked	extra		no	progenitors	symbol
+construct	publications	PUBLICATIONS	id_list	extra		yes	publications	text
+construct	reflects_expression_of	REFLECTS_EXPRESSION_OF	linked	extra		no	reflects_expression_of	text
+construct	reporter_expression	REPORTER_EXPRESSION	controlled_text	extra		yes	reporter_expression	text
+construct	right_end	RIGHT_END	word	extra		no	right_end	text
+construct	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+construct	segments	SEGMENTS	linked	extra		no	segments	symbol
+construct	species	SPECIES	label	extra		yes	species	cv-like
+construct	species_abbreviation	SPECIES_ABBREVIATION	label	extra	Reported construct organism abbreviation	yes	species_abbreviation	cv-like
+construct	stocks	STOCKS	linked	extra		no	stocks	symbol
+construct	uses	USES	line_label	extra		no	uses	cv-like
