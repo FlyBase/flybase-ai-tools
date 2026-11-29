@@ -1158,6 +1158,32 @@ records are exempt from the website's species membership filter when the
 selected index exists. To query their reported organisms, use `species: "all"`
 with the named `species_abbreviation` field.
 
+### Browse the original QueryBuilder dropdown for a field
+
+Use `field_catalog` to find the qualified website field. When the dropdown
+index is available, `popup_values_available` marks fields with a published
+list. This example browses the gene molecular function choices in their
+website order.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "field_values": {
+      "dataset": "fbgn",
+      "field": "fbgn-GO_MOLECULAR_FUNCTION"
+    },
+    "limit": 5
+  }
+}
+```
+
+Follow `next_offset` to see the complete published list. On sampled menus,
+`source_total` is the website's reported dictionary size and `total` is the
+number of choices in the dropdown. Occurrence counts come from the source
+dictionary. Values can be browsed even when the field has no typed MCP search
+predicate. See `query_records_selectors` for supported comparisons.
+
 ### Match curated expression terms on one statement
 
 Use `expression_context` to find genes, alleles, insertions, or constructs

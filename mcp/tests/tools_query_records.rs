@@ -1387,6 +1387,102 @@ async fn native_go_membership_combines_exact_and_subtree_queries() {
 }
 
 #[tokio::test]
+async fn website_popup_values_are_independent_of_predicates_and_page_in_native_order() {
+    use sha2::{Digest, Sha256};
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-field-values-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    let db = Connection::open(&path.0).unwrap();
+    db.execute_batch(include_str!("../data/query_field_values_schema.sql"))
+        .unwrap();
+    db.execute_batch(
+        "INSERT INTO metadata VALUES ('schema','1'),('scope','website-querybuilder-popups'),
+           ('release','FB2026_03'),('complete','true'),('menu_count','1'),('choice_count','3');
+         INSERT INTO menus VALUES ('fbgn','fbgn-GO_MOLECULAR_FUNCTION',3,6,'fixture');
+         INSERT INTO choices VALUES
+           ('fbgn','fbgn-GO_MOLECULAR_FUNCTION',0,'Alpha',2),
+           ('fbgn','fbgn-GO_MOLECULAR_FUNCTION',1,'alpha',1),
+           ('fbgn','fbgn-GO_MOLECULAR_FUNCTION',2,'β-binding',4);",
+    )
+    .unwrap();
+    let hash = format!(
+        "{:x}",
+        Sha256::digest(include_bytes!("../data/query_field_catalog.json"))
+    );
+    db.execute(
+        "INSERT INTO metadata VALUES ('field_catalog_sha256',?)",
+        [hash],
+    )
+    .unwrap();
+    drop(db);
+    let mut cfg = test_config();
+    cfg.release = "FB2026_03".into();
+    cfg.query_field_values_path = Some(path.0.clone());
+    let client = client_at(&start(cfg.clone())).await;
+    let options = call(
+        &client,
+        "query_records",
+        json!({
+            "field_catalog":{"dataset":"fbgn","text":"fbgn-GO_MOLECULAR_FUNCTION"}
+        }),
+    )
+    .await;
+    assert_eq!(options["query_index_available"], false);
+    assert_eq!(options["fields"][0]["popup_values_available"], true);
+    assert!(options["fields"][0]["query_records_selectors"].is_null());
+    let mut request =
+        json!({"field_values":{"dataset":"FBgn","field":"fbgn-GO_MOLECULAR_FUNCTION"}, "limit":2});
+    let first = call(&client, "query_records", request.clone()).await;
+    assert_eq!(first["dataset"], "fbgn");
+    assert_eq!(first["website_field"], "fbgn-GO_MOLECULAR_FUNCTION");
+    assert_eq!(
+        first["values"],
+        json!([{"value":"Alpha","occurrences":2},{"value":"alpha","occurrences":1}])
+    );
+    assert_eq!(first["total"], 3);
+    assert_eq!(first["source_total"], 6);
+    assert_eq!(first["dictionary_is_sampled"], true);
+    assert_eq!(first["next_offset"], 2);
+    request["offset"] = first["next_offset"].clone();
+    let last = call(&client, "query_records", request).await;
+    assert_eq!(
+        last["values"],
+        json!([{"value":"β-binding","occurrences":4}])
+    );
+    assert!(last["next_offset"].is_null());
+
+    for args in [
+        json!({"field_values":{"dataset":"fbgn","field":"fbgn-LOCATION_MIN"}}),
+        json!({"field_values":{"dataset":"fbal","field":"fbgn-GO_MOLECULAR_FUNCTION"}}),
+        json!({"field_values":{"dataset":"fbgn","field":"fbgn-MISSING"}}),
+        json!({"field_values":{"dataset":"expression","field":"expression-id"}}),
+        json!({"field_values":{"dataset":"fbgn","field":"fbgn-GO_MOLECULAR_FUNCTION"},"species":"Dmel"}),
+        json!({"field_values":{"dataset":"fbgn","field":"fbgn-GO_MOLECULAR_FUNCTION"},"field_catalog":{}}),
+    ] {
+        let result = call_raw(&client, "query_records", args).await.unwrap();
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+    }
+
+    cfg.query_field_values_path = None;
+    let disabled = client_at(&start(cfg)).await;
+    let unavailable = call_raw(
+        &disabled,
+        "query_records",
+        json!({
+            "field_values":{"dataset":"fbgn","field":"fbgn-GO_MOLECULAR_FUNCTION"}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        unavailable.structured_content.unwrap()["error"],
+        "backend_unavailable"
+    );
+}
+
+#[tokio::test]
 async fn website_field_catalog_pages_without_a_query_index() {
     let mut cfg = test_config();
     cfg.release = "FB2026_03".into();

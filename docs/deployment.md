@@ -19,6 +19,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_RELEASE_TERMS_PATH` | `/data/release-terms.json` | Optional. Read-only FBbi and ChEBI term projection matching `FLYBASE_RELEASE`. See [Imaging Methods and ChEBI term reports](../mcp/README.md#imaging-methods-and-chebi-term-reports) for export and installation. |
 | `FLYBASE_MCP_RELEASE_IMAGES_PATH` | `/data/release-images.json` | Optional. Read-only FBim report projection matching `FLYBASE_RELEASE`. See [Image reports](../mcp/README.md#image-reports) for export and installation. |
 | `FLYBASE_MCP_QUERY_RECORDS_PATH` | `/data/query-records.sqlite` | Optional read-only QueryBuilder release catalog for named record fields. See [Named record searches](#named-record-searches). |
+| `FLYBASE_MCP_QUERY_FIELD_VALUES_PATH` | `/data/query-field-values.sqlite` | Optional read-only website QueryBuilder popup choices. See [Original QueryBuilder dropdowns](#original-querybuilder-dropdowns). |
 | `FLYBASE_MCP_QUERY_EXPRESSION_PATH` | `/data/query-expression.sqlite` | Optional read-only expression statement sidecar for the named record catalog. See [Expression statement search](#expression-statement-search). |
 | `FLYBASE_MCP_QUICKSEARCH_SUGGESTIONS_PATH` | `/data/quicksearch-suggestions.sqlite` | Optional. Read-only QuickSearch suggestion dictionaries matching `FLYBASE_RELEASE`. See [QuickSearch suggestions](#quicksearch-suggestions). |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
@@ -72,6 +73,22 @@ catalog by content hash with the deployment and mount it read-only. Set
 and catalog schema before use. Deploy a schema 4 catalog with a server that
 supports the catalog's classes. Rebuild the catalog when the server adds a class. With the path unset, `query_records` reports
 `backend_unavailable`.
+
+### Original QueryBuilder dropdowns
+
+Build the dropdown index from the same release's complete website `query-ui`
+manifest, `fields.json` and dictionary files. The builder verifies the original
+field catalog and every included dictionary against the release manifest.
+
+```sh
+python3 scripts/build_query_field_values.py \
+  --query-ui /path/to/release/query-ui \
+  --output /path/to/query-field-values.sqlite
+```
+
+Mount the SQLite file read-only and set `FLYBASE_MCP_QUERY_FIELD_VALUES_PATH`.
+This index can be mounted independently of the named-record search index.
+The built-in field catalog and the dropdown file must match `FLYBASE_RELEASE`.
 
 ### Expression statement search
 

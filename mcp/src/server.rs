@@ -1,9 +1,10 @@
 use crate::{
     backends::{
         blast::BlastClient, cache::Caches, chado::Chado, interaction_network::InteractionIndex,
-        precomputed_files::PrecomputedFiles, record_xrefs::RecordXrefs,
-        reference_ris::ReferenceRis, release_images::ReleaseImages, release_terms::ReleaseTerms,
-        rnaseq_profiles::RnaSeqProfiles, rnaseq_region::RegionSignals, wiki::WikiClient,
+        precomputed_files::PrecomputedFiles, query_field_values::QueryFieldValues,
+        record_xrefs::RecordXrefs, reference_ris::ReferenceRis, release_images::ReleaseImages,
+        release_terms::ReleaseTerms, rnaseq_profiles::RnaSeqProfiles, rnaseq_region::RegionSignals,
+        wiki::WikiClient,
     },
     config::Config,
     limits::Limits,
@@ -153,6 +154,7 @@ pub struct FlyBaseServer {
     pub(crate) expression: crate::report::gene::ExpressionSources,
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
     pub(crate) query_records: Option<Arc<crate::backends::query_records::QueryRecords>>,
+    pub(crate) query_field_values: Option<Arc<QueryFieldValues>>,
     pub(crate) reference_ris: Option<Arc<ReferenceRis>>,
     pub(crate) interaction_network: Option<Arc<InteractionIndex>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
@@ -217,6 +219,7 @@ impl FlyBaseServer {
             quicksearch_suggestions: None,
             record_xrefs: None,
             query_records: None,
+            query_field_values: None,
             reference_ris: None,
             interaction_network: None,
             expression: Default::default(),
@@ -275,6 +278,12 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
                 cfg.query_expression_path.as_deref(),
             )
         })
+        .transpose()?
+        .map(Arc::new);
+    let query_field_values = cfg
+        .query_field_values_path
+        .as_deref()
+        .map(|path| QueryFieldValues::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
     let record_xrefs = cfg
@@ -403,6 +412,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.quicksearch_suggestions = quicksearch_suggestions.clone();
         server.record_xrefs = record_xrefs.clone();
         server.query_records = query_records.clone();
+        server.query_field_values = query_field_values.clone();
         server.reference_ris = reference_ris.clone();
         server.interaction_network = interaction_network.clone();
         server.release_images = release_images.clone();

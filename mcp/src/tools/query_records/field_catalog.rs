@@ -2,6 +2,7 @@ use super::{
     Envelope, QueryRecords, RecordClass, TOOL, ToolError, ToolResult, clamp_limit, invalid, paged,
     selector_metadata,
 };
+use crate::backends::query_field_values::{FIELD_CATALOG_JSON, QueryFieldValues};
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -40,8 +41,7 @@ struct WebsiteField {
 }
 
 static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../data/query_field_catalog.json"))
-        .expect("valid bundled QueryBuilder field catalog")
+    serde_json::from_str(FIELD_CATALOG_JSON).expect("valid bundled QueryBuilder field catalog")
 });
 
 impl FieldCatalogRequest {
@@ -49,6 +49,7 @@ impl FieldCatalogRequest {
         self,
         release: &str,
         backend: Option<&QueryRecords>,
+        popups: Option<&QueryFieldValues>,
         limit: Option<u32>,
         offset: Option<u32>,
     ) -> ToolResult<CallToolResult> {
@@ -99,7 +100,7 @@ impl FieldCatalogRequest {
                 }
                 let selectors =
                     backend.map(|index| typed_selectors(index, class, entry.field.as_deref()));
-                rows.push(json!({
+                let mut row = json!({
                     "dataset": source.dataset,
                     "website_field": entry.field,
                     "name": entry.name,
@@ -107,7 +108,16 @@ impl FieldCatalogRequest {
                     "session_scoped": source.dataset == "upload",
                     "data_class": class,
                     "query_records_selectors": selectors,
-                }));
+                });
+                if let Some(store) = popups {
+                    row["popup_values_available"] = json!(
+                        entry
+                            .field
+                            .as_deref()
+                            .is_some_and(|field| store.menu(&source.dataset, field).is_some())
+                    );
+                }
+                rows.push(row);
             }
         }
         let datasets: Vec<_> = CATALOG.datasets.iter().map(|d| json!({
@@ -120,6 +130,36 @@ impl FieldCatalogRequest {
             .field("fields", json!(rows));
         Ok(paged(envelope, total as i64, offset as i64, rows.len()))
     }
+}
+
+pub(super) fn popup_dataset(release: &str, dataset: &str, field: &str) -> ToolResult<&'static str> {
+    if release != CATALOG.release {
+        return Err(ToolError::BackendUnavailable {
+            tool: TOOL,
+            message: "no QueryBuilder field catalog for this release".into(),
+        });
+    }
+    let source = CATALOG
+        .datasets
+        .iter()
+        .find(|entry| entry.dataset.eq_ignore_ascii_case(dataset))
+        .ok_or_else(|| {
+            invalid(
+                "field_values.dataset",
+                "choose a website dataset from field_catalog",
+            )
+        })?;
+    if !source
+        .fields
+        .iter()
+        .any(|entry| entry.field.as_deref() == Some(field))
+    {
+        return Err(invalid(
+            "field_values.field",
+            "choose a qualified website_field for this dataset from field_catalog",
+        ));
+    }
+    Ok(&source.dataset)
 }
 
 fn typed_selectors(

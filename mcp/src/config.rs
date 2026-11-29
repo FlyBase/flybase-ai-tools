@@ -18,6 +18,8 @@ pub struct Config {
     pub record_xrefs_dir: Option<PathBuf>,
     /// Read-only QueryBuilder field and dictionary index for this release.
     pub query_records_path: Option<PathBuf>,
+    /// Read-only original QueryBuilder popup choices for this release.
+    pub query_field_values_path: Option<PathBuf>,
     /// Optional QueryBuilder expression statement sidecar for this release.
     pub query_expression_path: Option<PathBuf>,
     /// Read-only Citation Manager records for this FlyBase release.
@@ -76,6 +78,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             query_records_path: get("FLYBASE_MCP_QUERY_RECORDS_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            query_field_values_path: get("FLYBASE_MCP_QUERY_FIELD_VALUES_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             query_expression_path: get("FLYBASE_MCP_QUERY_EXPRESSION_PATH")
@@ -186,6 +191,7 @@ impl std::fmt::Debug for Config {
             .field("release_images_path", &self.release_images_path)
             .field("record_xrefs_dir", &self.record_xrefs_dir)
             .field("query_records_path", &self.query_records_path)
+            .field("query_field_values_path", &self.query_field_values_path)
             .field("query_expression_path", &self.query_expression_path)
             .field("reference_ris_path", &self.reference_ris_path)
             .field("interaction_network_path", &self.interaction_network_path)

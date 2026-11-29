@@ -1844,7 +1844,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `query_records`
 
-Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. When the expression catalog is available, use expression_context with expression_matches to match stage, anatomy, subcellular location, qualifiers and assay accessions on one statement. Use the gbrowse_exon_count field, when listed, to filter D. melanogaster genes by published GBrowse exon counts. This field requires Dmel species scope, including with within_ids. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file.
+Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. When the expression catalog is available, use expression_context with expression_matches to match stage, anatomy, subcellular location, qualifiers and assay accessions on one statement. Use the gbrowse_exon_count field, when listed, to filter D. melanogaster genes by published GBrowse exon counts. This field requires Dmel species scope, including with within_ids. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use field_values to browse original website popup choices by dataset and qualified website field, including fields without a typed predicate. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file.
 
 ```json
 {
@@ -1968,6 +1968,28 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
           ]
         }
       },
+      "type": "object"
+    },
+    "FieldValuesRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "description": "Original website dataset code, such as fbgn or fbrf.",
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        "field": {
+          "description": "Exact qualified website_field from field_catalog, such as fbgn-GO_MOLECULAR_FUNCTION.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset",
+        "field"
+      ],
       "type": "object"
     },
     "Join": {
@@ -2548,6 +2570,17 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
         }
       ],
       "description": "Browse original QueryBuilder field names and types and see which typed MCP selectors can search them. Use by itself with optional paging."
+    },
+    "field_values": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FieldValuesRequest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Browse the original popup values for a website dataset and field. Use by itself with optional paging."
     },
     "limit": {
       "description": "Page size. Defaults to 25 and is capped at 100.",
