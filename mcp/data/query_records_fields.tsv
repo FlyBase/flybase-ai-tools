@@ -231,3 +231,39 @@ sequence_feature	stocks	STOCKS	linked	extra		no	stocks	symbol
 sequence_feature	publications	PUBLICATIONS	id_list	extra		no	publications	text
 sequence_feature	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
 sequence_feature	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		no	symbol_synonyms	symbol
+reference	id	FBID_KEY	id	base	Primary FlyBase ID	no	fbid_key	id
+reference	authors	AUTHORS	word_list	extra	Authors	no	authors	text
+reference	title	TITLE	word	extra		no	title	cv
+reference	comments	COMMENTS	word	extra		no	comments	text
+reference	parent_publication_title	PARENT_PUBLICATION_TITLE	word	extra	Journal or parent publication title	no	parent_publication_title	cv
+reference	parent_publication_abbreviation	PARENT_PUBLICATION_ABBREVIATION	word	extra	Journal or parent publication abbreviation	no	parent_publication_abbreviation	cv
+reference	issue	ISSUE	word	extra		no	issue	text
+reference	pages	PAGES	word	extra		no	pages	text
+reference	volume	VOLUME	word	extra		no	volume	text
+reference	doi	DOI	external_id	extra	DOI	no	doi	text
+reference	pubmed_id	PUBMED_ID	external_id	extra	PubMed ID	no	pubmed_id	id
+reference	pmcid	PMCID	external_id	extra	PubMed Central ID	no	pmcid	text
+reference	year	YEAR	numeric	extra		no	year	int
+reference	abstract_languages	ABSTRACT_LANGUAGES	label	extra		yes	abstract_languages	cv
+reference	publication_languages	PUBLICATION_LANGUAGES	label	extra		yes	publication_languages	cv
+reference	publication_type	PUBLICATION_TYPE	label	extra		yes	publication_type	cv
+reference	parent_publication_publication_type	PARENT_PUBLICATION_PUBLICATION_TYPE	label	extra		yes	parent_publication_publication_type	cv
+reference	parent_publication_editors	PARENT_PUBLICATION_EDITORS	word_list	extra		no	parent_publication_editors	text
+reference	parent_publication_isbn	PARENT_PUBLICATION_ISBN	word_list	extra		no	parent_publication_isbn	text
+reference	parent_publication_issn	PARENT_PUBLICATION_ISSN	word_list	extra		no	parent_publication_issn	text
+reference	parent_publication_publication_year	PARENT_PUBLICATION_PUBLICATION_YEAR	label	extra		no	parent_publication_publication_year	text
+reference	also_published_as	ALSO_PUBLISHED_AS	id_list	extra		yes	also_published_as	text
+reference	related_publications	RELATED_PUBLICATIONS	id_list	extra		yes	related_publications	text
+reference	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+reference	short_citation	SHORT_CITATION	word	extra		no	short_citation	cv
+stock	id	FBID_KEY	id	base	Primary FlyBase ID	no	fbid_key	id
+stock	stock_number	STOCK_NUMBER	external_id	extra	Catalog stock number	no	stock_number	id
+stock	collection	COLLECTION	label	extra		yes	collection	cv-like
+stock	collection_type	COLLECTION_TYPE	label	extra		yes	collection_type	cv-like
+stock	stock_state	STOCK_STATE	word	extra		yes	stock_state	text
+stock	genus	GENUS	label	extra		yes	genus	cv-like
+stock	species	SPECIES	label	extra		yes	species	cv-like
+stock	species_abbreviation	SPECIES_ABBREVIATION	label	extra	Stock organism abbreviation	yes	species_abbreviation	cv-like
+stock	classification	CLASSIFICATION	word_list	extra		yes	classification	cv-like
+stock	description	DESCRIPTION	word	extra		no	description	text
+stock	genotype	GENOTYPE	symbol	extra	Stock genotype	no	genotype	symbol

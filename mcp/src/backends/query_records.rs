@@ -31,10 +31,12 @@ pub enum RecordClass {
     Balancer,
     NaturalTransposon,
     SequenceFeature,
+    Reference,
+    Stock,
 }
 
 impl RecordClass {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Gene,
         Self::Allele,
         Self::Insertion,
@@ -44,6 +46,8 @@ impl RecordClass {
         Self::Balancer,
         Self::NaturalTransposon,
         Self::SequenceFeature,
+        Self::Reference,
+        Self::Stock,
     ];
 
     pub(crate) fn key(self) -> &'static str {
@@ -57,7 +61,13 @@ impl RecordClass {
             Self::Balancer => "balancer",
             Self::NaturalTransposon => "natural_transposon",
             Self::SequenceFeature => "sequence_feature",
+            Self::Reference => "reference",
+            Self::Stock => "stock",
         }
+    }
+
+    pub(crate) fn uses_website_species_choices(self) -> bool {
+        matches!(self, Self::Reference | Self::Stock)
     }
 
     fn id_prefix(self) -> &'static str {
@@ -71,6 +81,8 @@ impl RecordClass {
             Self::Balancer => "FBba",
             Self::NaturalTransposon => "FBte",
             Self::SequenceFeature => "FBsf",
+            Self::Reference => "FBrf",
+            Self::Stock => "FBst",
         }
     }
 }
@@ -78,6 +90,7 @@ impl RecordClass {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Id,
+    ExternalId,
     GeneId,
     Symbol,
     SymbolList,
@@ -95,6 +108,7 @@ impl Mode {
     fn parse(mode: &str) -> Result<Self> {
         Ok(match mode {
             "id" => Self::Id,
+            "external_id" => Self::ExternalId,
             "gene_id" => Self::GeneId,
             "symbol" => Self::Symbol,
             "symbol_list" => Self::SymbolList,
@@ -123,7 +137,7 @@ pub(crate) struct Field {
 impl Field {
     pub(crate) fn kind(&self) -> &'static str {
         match self.mode {
-            Mode::Id | Mode::GeneId | Mode::IdList => "identifier",
+            Mode::Id | Mode::ExternalId | Mode::GeneId | Mode::IdList => "identifier",
             Mode::Symbol | Mode::SymbolList => "symbol",
             Mode::Linked => "related_record",
             Mode::Label if self.key == "location_arm" => "text",
@@ -155,7 +169,9 @@ impl Field {
                 &["equals", "prefix", "contains"]
             }
             Mode::Symbol => &["equals", "prefix", "contains", "is_null", "is_not_null"],
-            Mode::SymbolList | Mode::IdList | Mode::Label => &["equals", "is_null", "is_not_null"],
+            Mode::ExternalId | Mode::SymbolList | Mode::IdList | Mode::Label => {
+                &["equals", "is_null", "is_not_null"]
+            }
             Mode::Linked => &["related_id", "is_null", "is_not_null"],
             Mode::ControlledText => &["phrase", "contains", "is_null", "is_not_null"],
             Mode::LineLabel | Mode::Word | Mode::WordList => {
@@ -501,8 +517,16 @@ impl Query {
         let mut values = vec![class.key().to_owned().into()];
         let mut filter = "data_class = ?".to_owned();
         if let Some(species) = species {
-            filter.push_str(" AND species = ? AND species_member = 1");
-            values.push(species.to_owned().into());
+            match catalog.species_scope(class, species) {
+                SpeciesScope::ReleaseMembership => {
+                    filter.push_str(" AND species = ? AND species_member = 1");
+                    values.push(species.to_owned().into());
+                }
+                SpeciesScope::NoClassMembers | SpeciesScope::NoReleaseIndex => {
+                    filter.push_str(" AND 0");
+                }
+                SpeciesScope::AllRecords | SpeciesScope::ReferenceExempt => (),
+            }
         }
         if let Some(ids) = within_ids {
             if !(1..=MAX_WITHIN_IDS).contains(&ids.len()) {
@@ -645,10 +669,25 @@ pub(crate) struct DictionaryEntry {
     occurrences: i64,
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SpeciesScope {
+    AllRecords,
+    ReleaseMembership,
+    ReferenceExempt,
+    NoClassMembers,
+    NoReleaseIndex,
+}
+
+pub(crate) const WEBSITE_SPECIES: &str =
+    include_str!("../../data/query_records_website_species.txt");
+
 pub(crate) struct QueryRecords {
     records: [Arc<Mutex<Connection>>; 2],
     dictionary: Arc<Mutex<Connection>>,
     species: BTreeMap<RecordClass, Vec<String>>,
+    stock_species_members: Vec<String>,
+    website_species_indexes: BTreeMap<String, bool>,
     fields: BTreeMap<RecordClass, Vec<Field>>,
     known: BTreeSet<(String, String)>,
     dictionaries: BTreeMap<(String, String), DictionaryInfo>,
@@ -663,7 +702,7 @@ impl QueryRecords {
             })
         };
         ensure!(
-            metadata("schema")? == "3" && metadata("release")? == release,
+            metadata("schema")? == "4" && metadata("release")? == release,
             "incompatible query records release or schema"
         );
         for class in RecordClass::ALL {
@@ -684,16 +723,36 @@ impl QueryRecords {
             .prepare("SELECT data_class, selector FROM known_fields")?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
+        let website_species_indexes: BTreeMap<String, bool> = db
+            .prepare("SELECT name, has_index FROM website_species")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        ensure!(
+            website_species_indexes.len() == WEBSITE_SPECIES.lines().count()
+                && WEBSITE_SPECIES
+                    .lines()
+                    .all(|name| website_species_indexes.contains_key(name)),
+            "incomplete QueryBuilder website species options"
+        );
         let mut species = BTreeMap::new();
+        let mut stock_species_members = Vec::new();
         for class in RecordClass::ALL {
             let names = db
                 .prepare(
                     "SELECT DISTINCT species FROM records
-                WHERE data_class = ? AND species_member = 1 ORDER BY species COLLATE NOCASE",
+                WHERE data_class = ? AND species_member = 1 AND species IS NOT NULL
+                  ORDER BY species COLLATE NOCASE",
                 )?
                 .query_map([class.key()], |row| row.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            species.insert(class, names);
+            if class.uses_website_species_choices() {
+                species.insert(class, WEBSITE_SPECIES.lines().map(str::to_owned).collect());
+                if class == RecordClass::Stock {
+                    stock_species_members = names;
+                }
+            } else {
+                species.insert(class, names);
+            }
         }
         let dictionaries: BTreeMap<_, _> = db
             .prepare(
@@ -752,6 +811,8 @@ impl QueryRecords {
             records: records.map(|db| Arc::new(Mutex::new(db))),
             dictionary,
             species,
+            stock_species_members,
+            website_species_indexes,
             fields,
             known,
             dictionaries,
@@ -760,6 +821,33 @@ impl QueryRecords {
 
     pub(crate) fn species(&self, class: RecordClass) -> &[String] {
         &self.species[&class]
+    }
+
+    pub(crate) fn species_scope(&self, class: RecordClass, species: &str) -> SpeciesScope {
+        if species == "all" {
+            return SpeciesScope::AllRecords;
+        }
+        if class.uses_website_species_choices() {
+            if !self
+                .website_species_indexes
+                .get(species)
+                .copied()
+                .unwrap_or_default()
+            {
+                return SpeciesScope::NoReleaseIndex;
+            }
+            if class == RecordClass::Reference {
+                return SpeciesScope::ReferenceExempt;
+            }
+            if !self
+                .stock_species_members
+                .iter()
+                .any(|name| name == species)
+            {
+                return SpeciesScope::NoClassMembers;
+            }
+        }
+        SpeciesScope::ReleaseMembership
     }
 
     pub(crate) fn fields(&self, class: RecordClass) -> &[Field] {

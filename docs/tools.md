@@ -1795,7 +1795,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `query_records`
 
-Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons and sequence features by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values.
+Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references and stocks by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers and collections. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values.
 
 ```json
 {
@@ -2061,7 +2061,9 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
         "aberration",
         "balancer",
         "natural_transposon",
-        "sequence_feature"
+        "sequence_feature",
+        "reference",
+        "stock"
       ],
       "type": "string"
     }
@@ -2125,7 +2127,7 @@ Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations
       ]
     },
     "species": {
-      "description": "Filter by species abbreviation. Defaults to all with within_ids and Dmel otherwise.",
+      "description": "Website species filter. Defaults to all with within_ids and Dmel otherwise. For stock organism searches, use all with the named species_abbreviation field.",
       "type": [
         "string",
         "null"

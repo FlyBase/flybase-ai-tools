@@ -984,7 +984,7 @@ release links. For example, filter transcripts associated with the gene
 ```
 
 The supported classes are genes, alleles, insertions, transcripts, polypeptides,
-aberrations, balancers, natural transposons and sequence features. All clauses apply to the same class. Numeric comparisons
+aberrations, balancers, natural transposons, sequence features, references and stocks. All clauses apply to the same class. Numeric comparisons
 take integer thresholds, including on fields whose release values have
 decimals, such as predicted molecular weight and theoretical pI.
 
@@ -1021,6 +1021,49 @@ counts summarize the selected classes and the class counts summarize the selecte
 species. The website's `dmel` facet includes synthetic records and records with
 no assigned organism. `without_organism` counts returned IDs with no organism
 assignment. Pass the returned IDs into a table, conversion, or batch download.
+
+Find the FlyBase reference for a DOI using its complete identifier. PubMed IDs
+and PubMed Central IDs can be searched the same way using `pubmed_id` and `pmcid`.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "reference",
+    "clauses": [
+      {"field": "doi", "predicate": {"operator": "equals", "value": "10.1073/pnas.77.12.7362"}}
+    ]
+  }
+}
+```
+
+References are exempt from membership filtering when the selected website species
+index exists. A filter offered by the website with no corresponding release
+index gives an empty result and reports `species_scope: "no_release_index"`.
+Use `species: "all"` to bypass the filter.
+
+Find the *Drosophila busckii* stock with catalog number `13000-0081.00`. Pass the
+complete number as a string and use `collection` when a number needs a collection
+qualifier.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "stock",
+    "species": "all",
+    "clauses": [
+      {"field": "stock_number", "predicate": {"operator": "equals", "value": "13000-0081.00"}},
+      {"join": "and", "field": "species_abbreviation", "predicate": {"operator": "equals", "value": "Dbus"}}
+    ]
+  }
+}
+```
+
+The website defaults to the Dmel filter. The FB2026_03 website species index
+has no stock members, so a named stock filter such as Dmel or Dbus returns
+zero with `species_scope: "no_class_members"`. Use `all` together with
+`species_abbreviation` or `species` to query a stock's reported organism.
 
 ### Refine selected record IDs
 
