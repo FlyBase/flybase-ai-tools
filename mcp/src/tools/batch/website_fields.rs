@@ -20,6 +20,8 @@ const RELEASE: &str = "FB2026_03";
 const UPSTREAM_BYTES: usize = 8 * 1024 * 1024;
 const FRAGMENT_BYTES: usize = 32 * 1024;
 const MAX_ROWS: usize = 100;
+// A JSON control character can expand to six bytes. Leave room for metadata.
+const _: () = assert!(6 * FRAGMENT_BYTES + 4096 <= MAX_JSON_BYTES);
 
 #[derive(Serialize)]
 struct Field {
@@ -552,5 +554,66 @@ mod tests {
             ),
             text
         );
+    }
+
+    #[test]
+    fn row_paging_preserves_empty_cells_and_retries_the_first_row_that_did_not_fit() {
+        let large = "x".repeat(MAX_JSON_BYTES);
+        let rows = [
+            Row {
+                input: "FBrf0000001",
+                id: Some("FBrf0000001"),
+                cells: vec!["-"],
+            },
+            Row {
+                input: "FBrf9999999",
+                id: None,
+                cells: vec![""],
+            },
+            Row {
+                input: "FBrf0000002",
+                id: Some("FBrf0000002"),
+                cells: vec![&large],
+            },
+        ];
+        let mut params: BatchParams = serde_json::from_value(json!({
+            "ids":["FBrf0000001","FBrf9999999","FBrf0000002"], "fields":["TITLE"]
+        }))
+        .unwrap();
+        let base = || Envelope::new(TOOL, RELEASE);
+        let json = page(base(), &rows, &params, 0)
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(json["rows"][0]["status"], "resolved");
+        assert_eq!(json["rows"][1]["status"], "unresolved");
+        assert!(json["rows"][0]["values"]["TITLE"].is_null());
+        assert_eq!(json["next_offset"], 2);
+        params.format = Some(Format::Tsv);
+        let tsv = page(base(), &rows, &params, 0)
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(
+            tsv["tsv"],
+            "#SUBMITTED ID\tTITLE\nFBrf0000001\t-\nFBrf9999999\t\n"
+        );
+        assert_eq!(tsv["next_offset"], 2);
+        assert!(matches!(
+            page(base(), &rows[2..], &params, 2),
+            Err(ToolError::LimitExceeded { .. })
+        ));
+    }
+
+    #[test]
+    fn options_identify_the_catalog_release_even_if_the_server_uses_a_different_release() {
+        let data = options("FB2026_02", Some("FBrf"))
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(data["available"], false);
+        assert_eq!(data["catalog_release"], RELEASE);
+        assert_eq!(data["fields"].as_array().unwrap().len(), 30);
+        assert!(options(RELEASE, Some("invalid")).is_err());
     }
 }
