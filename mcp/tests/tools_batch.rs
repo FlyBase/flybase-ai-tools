@@ -304,3 +304,30 @@ async fn website_field_arguments_are_scoped_to_the_website_mode() {
         assert_eq!(error.structured_content.unwrap()["error"], "invalid_input");
     }
 }
+
+#[tokio::test]
+async fn website_construct_aliases_validate_mixed_ids_before_export() {
+    let mut cfg = support::test_config();
+    cfg.release = "FB2026_03".to_owned();
+    let base = support::server::start(cfg);
+    let c = support::server::client_at(&base).await;
+    for class in ["FBmc", "FBms"] {
+        for (ids, invalid_arg) in [
+            (vec!["FBtp0010841", "FBmc0002975", "FBms0000011"], "fields"),
+            (vec!["FBgn0000001"], "ids"),
+        ] {
+            let args =
+                json!({"mode": "website_fields", "record_class": class, "ids": ids, "fields": []});
+            let result = call_raw(&c, "batch_download", args).await.unwrap();
+            assert_eq!(result.is_error, Some(true));
+            let payload = result.structured_content.unwrap();
+            assert_eq!(payload["error"], "invalid_input");
+            assert!(
+                payload["message"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(&format!("batch_download: invalid {invalid_arg}:"))
+            );
+        }
+    }
+}

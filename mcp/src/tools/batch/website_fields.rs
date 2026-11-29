@@ -500,7 +500,8 @@ mod tests {
         }
         assert!(!valid_id("FBmc0002975000", "FBtp"));
         assert!(!valid_id("FBgn0000001", "FBtp"));
-        assert!(!valid_id("FBéé", "FBtp"));
+        assert!(!valid_id("FB", "FBtp"));
+        assert!(!valid_id("FBaé0000001", "FBtp"));
         for class in ["FBtp", "FBmc", "FBms"] {
             let result = options(RELEASE, Some(class)).unwrap();
             let payload = result.structured_content.unwrap();
@@ -511,6 +512,37 @@ mod tests {
             );
             assert_eq!(payload["fields"].as_array().unwrap().len(), 34);
         }
+    }
+
+    #[test]
+    fn options_list_only_canonical_classes_and_their_accepted_prefixes() {
+        let root = options(RELEASE, None).unwrap().structured_content.unwrap();
+        let classes = root["record_classes"].as_array().unwrap();
+        assert_eq!(classes.len(), CATALOG.len());
+        for class in CATALOG.keys() {
+            let row = classes
+                .iter()
+                .find(|r| r["record_class"] == **class)
+                .unwrap();
+            let expected = if *class == "FBtp" {
+                json!(["FBtp", "FBmc", "FBms"])
+            } else {
+                json!([class])
+            };
+            assert_eq!(row["accepted_id_prefixes"], expected);
+            let options = options(RELEASE, Some(class))
+                .unwrap()
+                .structured_content
+                .unwrap();
+            assert_eq!(options["accepted_id_prefixes"], expected);
+        }
+        assert!(matches!(
+            options(RELEASE, Some("fbmc")),
+            Err(ToolError::InvalidInput {
+                arg: "record_class",
+                ..
+            })
+        ));
     }
 
     #[test]
