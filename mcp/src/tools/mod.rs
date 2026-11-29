@@ -8,6 +8,7 @@ pub mod groups;
 pub mod interactions;
 pub mod map;
 pub mod orthologs;
+pub mod quick_search;
 pub mod report;
 pub mod resolve;
 pub mod rnaseq;
