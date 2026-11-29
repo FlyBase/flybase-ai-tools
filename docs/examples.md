@@ -984,7 +984,7 @@ release links. For example, filter transcripts associated with the gene
 ```
 
 The supported classes are genes, alleles, insertions, transcripts, polypeptides,
-aberrations, balancers, natural transposons, sequence features, references and stocks. All clauses apply to the same class. Numeric comparisons
+aberrations, balancers, natural transposons, sequence features, references, stocks, clones and libraries. All clauses apply to the same class. Numeric comparisons
 take integer thresholds, including on fields whose release values have
 decimals, such as predicted molecular weight and theoretical pI.
 
@@ -1064,6 +1064,30 @@ The website defaults to the Dmel filter. The FB2026_03 website species index
 has no stock members, so a named stock filter such as Dmel or Dbus returns
 zero with `species_scope: "no_class_members"`. Use `all` together with
 `species_abbreviation` or `species` to query a stock's reported organism.
+
+Find a clone by its 5-prime insert GenBank accession and source library.
+Match a complete accession string. Use the related library's FlyBase ID with
+`related_id` for the library predicate.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "clone",
+    "clauses": [
+      {"field": "five_prime_insert_sequence_genbank", "predicate": {"operator": "equals", "value": "BF489021"}},
+      {"join": "and", "field": "library", "predicate": {"operator": "related_id", "value": "FBlc0000001"}}
+    ]
+  }
+}
+```
+
+Choose `species: "all"` to query library records in FB2026_03. The website's
+named species filters have no library members in this release. Use the
+library's `species_abbreviation` field under All to search its reported organism.
+The library field `number_in_collection` compares the exact reported integer
+as text. The clone fields for reported insert lengths also use text
+comparisons.
 
 ### Refine selected record IDs
 

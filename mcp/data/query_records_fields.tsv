@@ -267,3 +267,47 @@ stock	species_abbreviation	SPECIES_ABBREVIATION	label	extra	Stock organism abbre
 stock	classification	CLASSIFICATION	word_list	extra		yes	classification	cv-like
 stock	description	DESCRIPTION	word	extra		no	description	text
 stock	genotype	GENOTYPE	symbol	extra	Stock genotype	no	genotype	symbol
+clone	id	FBID_KEY	id	base	Primary FlyBase ID	no	fbid_key	id
+clone	symbol	SYMBOL	symbol	base		no	symbol	symbol
+clone	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		yes	symbol_synonyms	symbol
+clone	feature_type	FEATURE_TYPE	label	extra		yes	feature_type	cv
+clone	collection_status	COLLECTION_STATUS	word_list	extra		yes	collection_status	cv-like
+clone	computed_genes	COMPUTED_GENES	linked	extra	Computed gene associations	no	computed_genes	symbol
+clone	library	LIBRARY	linked	extra	Source library	no	library	text
+clone	library_symbol_synonyms	LIBRARY_SYMBOL_SYNONYMS	controlled_text	extra	Source library symbols and aliases	yes	library_symbol_synonyms	text
+clone	library_publications	LIBRARY_PUBLICATIONS	id_list	extra	Source library publications	yes	library_publications	text
+clone	publications	PUBLICATIONS	id_list	extra		yes	publications	text
+clone	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+clone	species	SPECIES	label	extra		yes	species	cv-like
+clone	species_abbreviation	SPECIES_ABBREVIATION	label	extra		yes	species_abbreviation	cv-like
+clone	five_prime_insert_sequence_genbank	FIVE_PRIME_INSERT_SEQUENCE_GENBANK	external_id_list	extra	5-prime insert GenBank accession	yes	five_prime_insert_sequence_genbank	text
+clone	full_length_insert_sequence_genbank	FULL_LENGTH_INSERT_SEQUENCE_GENBANK	external_id_list	extra	Full-length insert GenBank accession	yes	full_length_insert_sequence_genbank	text
+clone	partial_insert_sequence_genbank	PARTIAL_INSERT_SEQUENCE_GENBANK	external_id_list	extra	Partial insert GenBank accession	no	partial_insert_sequence_genbank	text
+clone	three_prime_insert_sequence_genbank	THREE_PRIME_INSERT_SEQUENCE_GENBANK	external_id_list	extra	3-prime insert GenBank accession	no	three_prime_insert_sequence_genbank	text
+clone	five_prime_insert_sequence_total_bases	FIVE_PRIME_INSERT_SEQUENCE_TOTAL_BASES	word_list	extra	Reported 5-prime insert sequence length	yes	five_prime_insert_sequence_total_bases	text
+clone	full_length_insert_sequence_total_bases	FULL_LENGTH_INSERT_SEQUENCE_TOTAL_BASES	word_list	extra	Reported full-length insert sequence length	yes	full_length_insert_sequence_total_bases	text
+clone	partial_insert_sequence_total_bases	PARTIAL_INSERT_SEQUENCE_TOTAL_BASES	word_list	extra	Reported partial insert sequence length	yes	partial_insert_sequence_total_bases	text
+clone	three_prime_insert_sequence_total_bases	THREE_PRIME_INSERT_SEQUENCE_TOTAL_BASES	word_list	extra	Reported 3-prime insert sequence length	yes	three_prime_insert_sequence_total_bases	text
+clone	flybase_assessment	FLYBASE_ASSESSMENT	word_list	extra		yes	flybase_assessment	text
+clone	known_problems	KNOWN_PROBLEMS	word_list	extra		yes	known_problems	text
+clone	linkouts	LINKOUTS	controlled_text	extra		yes	linkouts	text
+clone	vector	VECTOR	linked	extra		no	vector	text
+library	id	FBID_KEY	id	base	Primary FlyBase ID	no	fbid_key	id
+library	symbol	SYMBOL	symbol	base		no	symbol	symbol
+library	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		yes	symbol_synonyms	symbol
+library	additional_data	ADDITIONAL_DATA	word	extra		yes	additional_data	text
+library	available_from	AVAILABLE_FROM	word_list	extra		no	available_from	cv-like
+library	comment_on_number_in_collection	COMMENT_ON_NUMBER_IN_COLLECTION	word	extra		yes	comment_on_number_in_collection	text
+library	comments	COMMENTS	word_list	extra		yes	comments	text
+library	component_collections	COMPONENT_COLLECTIONS	linked	extra		no	component_collections	text
+library	created_by	CREATED_BY	word	extra		yes	created_by	text
+library	description	DESCRIPTION	word	extra		yes	description	text
+library	experimental_protocol	EXPERIMENTAL_PROTOCOL	word	extra		yes	experimental_protocol	text
+library	genus	GENUS	label	extra		yes	genus	cv-like
+library	members	MEMBERS	word	extra		yes	members	text
+library	number_in_collection	NUMBER_IN_COLLECTION	integer_text	extra	Reported number in collection	yes	number_in_collection	text
+library	parent_collections	PARENT_COLLECTIONS	linked	extra		no	parent_collections	text
+library	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+library	species	SPECIES	label	extra		yes	species	cv-like
+library	species_abbreviation	SPECIES_ABBREVIATION	label	extra		yes	species_abbreviation	cv-like
+library	strain	STRAIN	symbol	extra	Library strain	yes	strain	symbol

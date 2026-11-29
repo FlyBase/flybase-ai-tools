@@ -26,6 +26,8 @@ CLASSES = {
     b"sequence_features__all__main": ("sequence_feature", "fbsf"),
     b"pubs__all__main": ("reference", "fbrf"),
     b"stocks__all__main": ("stock", "fbst"),
+    b"clones__all__main": ("clone", "fbcl"),
+    b"libraries__all__main": ("library", "fblc"),
 }
 BASE_COLUMNS = (
     "id", "species", "symbol", "name", "annotation_symbol", "feature_type", "location_arm",
@@ -189,6 +191,8 @@ def field_layout(args, entries):
         check_source_mapping(dataset, source, (column, source_kind), (expected_column, expected_kind))
         if mode == "numeric" and source_kind not in ("int", "digital"):
             raise ValueError(f"{dataset}-{source} is not a numeric website field")
+        if mode == "integer_text" and source_kind != "text":
+            raise ValueError(f"{dataset}-{source} is not a text-compared website field")
         if mode == "id" and (source_kind != "id" or column != "fbid_key"):
             raise ValueError(f"{dataset}-{source} is not a primary identifier")
         fields = selectable.setdefault(record_class, {})
@@ -241,6 +245,10 @@ def row_values(record_class, prefix, raw, layout, specs):
     if record_class not in ("reference", "stock") and (not isinstance(symbol, str) or not symbol.strip()):
         raise ValueError(f"invalid symbol for {identifier}")
 
+    has_scalar_symbol = record_class in ("clone", "library")
+    if has_scalar_symbol and ("\r" in symbol or "\n" in symbol):
+        raise ValueError(f"invalid multiline symbol for {identifier}")
+
     base = {"id": identifier, "species": species, "symbol": symbol}
     named = []
     populated = []
@@ -259,11 +267,18 @@ def row_values(record_class, prefix, raw, layout, specs):
             value = gene_id if selector == "associated_gene_id" else gene_symbol
         if value is not None and mode == "numeric":
             value = numeric_cell(value, selector, identifier)
+        if value is not None and mode == "integer_text":
+            # The native text predicate uses the decimal spelling of an integer column.
+            if not isinstance(value, int):
+                raise ValueError(f"invalid integer source for {identifier} {selector}")
+            value = str(value)
         if value is not None and mode != "numeric" and (
             not isinstance(value, str) or (storage == "base" and not value.strip())
         ):
             raise ValueError(f"invalid text cell for {identifier} {selector}")
-        if mode in ("line_label", "symbol_list", "id_list", "word_list") and value is not None and (
+        if has_scalar_symbol and mode == "symbol" and value is not None and ("\r" in value or "\n" in value):
+            raise ValueError(f"invalid multiline symbol for {identifier} {selector}")
+        if mode in ("line_label", "symbol_list", "id_list", "word_list", "external_id_list") and value is not None and (
             "\r" in value or any(not line.strip() for line in value.split("\n"))
         ):
             raise ValueError(f"invalid line entries for {identifier} {selector}")
@@ -434,7 +449,7 @@ def apply_species_membership(db, root, release, expected_digest):
     counts = dict(db.execute(
         "select data_class,sum(species_member) from records group by data_class"
     ))
-    if not counts or any(count == 0 for name, count in counts.items() if name != "stock"):
+    if not counts or any(count == 0 for name, count in counts.items() if name not in ("stock", "library")):
         raise ValueError("incomplete QueryBuilder species membership")
     return digest, counts
 

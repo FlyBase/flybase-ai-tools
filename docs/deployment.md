@@ -69,7 +69,7 @@ membership and dictionary checksums. It prints a receipt with the row counts and
 catalog by content hash with the deployment and mount it read-only. Set
 `FLYBASE_MCP_QUERY_RECORDS_PATH` to the mounted file. The server checks the release
 and catalog schema before use. Deploy a schema 4 catalog with a server that
-supports reference and stock searches. With the path unset, `query_records` reports
+supports the catalog's classes. Rebuild the catalog when the server adds a class. With the path unset, `query_records` reports
 `backend_unavailable`.
 
 ## Record cross-reference catalogs

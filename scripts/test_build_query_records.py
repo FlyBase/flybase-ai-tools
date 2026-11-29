@@ -105,7 +105,7 @@ class QueryRecordSourceTests(unittest.TestCase):
 
     def test_all_line_list_modes_reject_crlf_and_blank_entries(self):
         layout = dict(fbid_key=0, species_abbreviation=1, symbol=2, value=3)
-        for mode in ("line_label", "symbol_list", "id_list", "word_list"):
+        for mode in ("line_label", "symbol_list", "id_list", "word_list", "external_id_list"):
             specs = {"value": ("value", "VALUE", mode, "extra", "")}
             for value in (b"'first\\r\\nsecond'", b"'first\\n\\nsecond'"):
                 with self.subTest(mode=mode, value=value), self.assertRaisesRegex(ValueError, "line entries"):
@@ -130,6 +130,33 @@ class QueryRecordSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid species"):
             row_values("stock", "fbst", (b"'FBst0000002'", b"NULL"),
                        {"fbid_key": 0, "species_abbreviation": 1}, specs)
+
+    def test_clone_and_library_reject_multiline_scalar_symbols_but_keep_synonym_entries(self):
+        layout = dict(fbid_key=0, species_abbreviation=1, symbol=2, value=3)
+        synonym = {"symbol_synonyms": ("value", "SYMBOL_SYNONYMS", "symbol_list", "extra", "")}
+        for cls, prefix in (("clone", "fbcl"), ("library", "fblc")):
+            rid = f"FB{prefix[2:]}0000001"
+            row = (f"'{rid}'".encode(), b"'Dmel'", b"'Example'", b"'first\\nsecond'")
+            _, named, _ = row_values(cls, prefix, row, layout, synonym)
+            self.assertEqual(named, [(rid, "symbol_synonyms", "first\nsecond")])
+            with self.assertRaisesRegex(ValueError, "invalid multiline symbol"):
+                row_values(cls, prefix, (*row[:2], b"'first\\nsecond'", row[3]), layout, synonym)
+        strain = {"strain": ("value", "STRAIN", "symbol", "extra", "")}
+        with self.assertRaisesRegex(ValueError, "invalid multiline symbol"):
+            row_values("library", "fblc", row, layout, strain)
+
+    def test_integer_text_keeps_native_literal_decimal_spelling(self):
+        layout = dict(fbid_key=0, species_abbreviation=1, symbol=2, number_in_collection=3)
+        specs = {"number_in_collection": ("number_in_collection", "NUMBER_IN_COLLECTION", "integer_text", "extra", "")}
+        raw = (b"'FBlc0000001'", b"'Dmel'", b"'AT_cDNA'", b"142200000")
+        _, values, fields = row_values("library", "fblc", raw, layout, specs)
+        self.assertEqual(values, [("FBlc0000001", "number_in_collection", "142200000")])
+        self.assertEqual(fields, ["number_in_collection"])
+        _, values, _ = row_values("library", "fblc", (*raw[:3], b"18446744073709551615"), layout, specs)
+        self.assertEqual(values[0][2], "18446744073709551615")
+        for wrong in (b"'142200000'", b"142200000.5"):
+            with self.subTest(source=wrong), self.assertRaisesRegex(ValueError, "invalid integer source"):
+                row_values("library", "fblc", (*raw[:3], wrong), layout, specs)
 
     def test_species_membership_uses_native_byte_truth_and_keeps_all_records(self):
         with tempfile.TemporaryDirectory() as root:

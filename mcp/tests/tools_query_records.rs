@@ -25,7 +25,7 @@ fn catalog(path: &std::path::Path) {
             ('insertion_rows', '1'), ('transcript_rows', '3'), ('polypeptide_rows', '1'),
             ('aberration_rows', '1'), ('balancer_rows', '1'),
             ('natural_transposon_rows', '1'), ('sequence_feature_rows', '3'),
-            ('reference_rows', '2'), ('stock_rows', '2');
+            ('reference_rows', '2'), ('stock_rows', '2'), ('clone_rows', '2'), ('library_rows', '2');
          INSERT INTO records(id, data_class, species, symbol, name, location_min) VALUES
             ('FBgn0000055', 'gene', 'Dmel', 'Adh', 'Alcohol dehydrogenase', 14615552),
             ('FBgn0004647', 'gene', 'Dmel', 'N', 'Notch', 3134870),
@@ -54,7 +54,23 @@ fn catalog(path: &std::path::Path) {
             ('FBrf0036286', 'reference', null, 1),
             ('FBst0000002', 'stock', 'Dmel', 0),
             ('FBst0200009', 'stock', 'Dbus', 0);
+         INSERT INTO records(id, data_class, species, symbol, species_member) VALUES
+            ('FBcl0296897', 'clone', 'Dmel', 'AT24711', 1),
+            ('FBcl0702888', 'clone', 'Dpse', 'Dpse clone', 1),
+            ('FBlc0000001', 'library', 'Dmel', 'AT_cDNA', 0),
+            ('FBlc0000029', 'library', 'Dmel', 'Example library', 0);
          INSERT INTO named_values VALUES
+            ('FBcl0296897', 'five_prime_insert_sequence_genbank', 'BF489021
+AA012345.1'),
+            ('FBcl0296897', 'library', 'FBlc0000001'),
+            ('FBcl0296897', 'symbol_synonyms', 'First synonym
+Second synonym'),
+            ('FBlc0000001', 'symbol_synonyms', 'Library alias
+Alternate library alias'),
+            ('FBcl0296897', 'computed_genes', 'FBgn0011244'),
+            ('FBlc0000001', 'species_abbreviation', 'Dmel'),
+            ('FBlc0000029', 'species_abbreviation', 'Dmel'),
+            ('FBlc0000029', 'number_in_collection', '142200000'),
             ('FBrf0035550', 'doi', '10.1073/pnas.77.12.7362'),
             ('FBrf0035550', 'pubmed_id', '6784121'),
             ('FBrf0035550', 'year', 1980),
@@ -77,7 +93,7 @@ D.S. Hogness'),
             ('FBsf0000118447', 'associated_gene', 'FBgn0012037'),
             ('FBsf0000159861', 'associated_gene', 'FBgn0012037');
          INSERT INTO known_fields VALUES ('gene', 'antibody_information'), ('stock', 'email'),
-            ('reference', 'pubmed_abstract');
+            ('reference', 'pubmed_abstract'), ('clone', 'genus');
          INSERT INTO dictionary_catalog VALUES ('allele', 'mutagen', 2, 3, 'fixture');
          INSERT INTO dictionary VALUES
             ('allele', 'mutagen', 0, 'ethyl methanesulfonate', 1),
@@ -631,6 +647,106 @@ async fn stock_scope_distinguishes_membership_from_the_organism_field() {
             "{body}"
         );
     }
+}
+
+#[tokio::test]
+async fn clone_accessions_links_and_scope_use_the_indexed_organism() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-clone-records-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let mut accession = json!({
+        "data_class": "clone",
+        "clauses": [
+            condition("five_prime_insert_sequence_genbank", "equals", json!("aa012345.1")),
+            {"join": "and", "field": "library", "predicate": {"operator": "related_id", "value": "FBlc0000001"}},
+        ],
+    });
+    let found = call(&client, "query_records", accession.clone()).await;
+    assert_eq!(found["ids"], json!(["FBcl0296897"]));
+    assert_eq!(found["species_scope"], "release_membership");
+    accession["clauses"][0]["predicate"]["value"] = json!("AA012345");
+    let incomplete = call(&client, "query_records", accession).await;
+    assert_eq!(incomplete["total"], 0);
+
+    for (data_class, value, id) in [
+        ("clone", "Second synonym", "FBcl0296897"),
+        ("library", "Alternate library alias", "FBlc0000001"),
+    ] {
+        let result = call(
+            &client,
+            "query_records",
+            json!({
+                "data_class":data_class, "species":"all",
+                "clauses":[condition("symbol_synonyms", "equals", json!(value))],
+            }),
+        )
+        .await;
+        assert_eq!(result["ids"], json!([id]));
+    }
+
+    let mut ids = json!({"data_class": "clone", "within_ids": ["FBcl0702888", "FBcl0296897"]});
+    let all = call(&client, "query_records", ids.clone()).await;
+    assert_eq!(all["ids"], json!(["FBcl0296897", "FBcl0702888"]));
+    for (species, expected, scope) in [
+        ("Dpse", json!(["FBcl0702888"]), "release_membership"),
+        ("Dsim", json!([]), "no_class_members"),
+        ("Aech", json!([]), "no_release_index"),
+    ] {
+        ids["species"] = json!(species);
+        let result = call(&client, "query_records", ids.clone()).await;
+        assert_eq!(result["ids"], expected);
+        assert_eq!(result["species_scope"], scope);
+    }
+}
+
+#[tokio::test]
+async fn library_counts_use_literal_text_and_organism_is_separate_from_global_filter() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-library-records-{:032x}.sqlite",
+        rand::random::<u128>(),
+    )));
+    catalog(&path.0);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let mut payload = json!({
+        "data_class": "library",
+        "clauses": [
+            condition("number_in_collection", "equals", json!("142200000")),
+            {"join": "and", "field": "species_abbreviation", "predicate": {"operator": "equals", "value": "Dmel"}},
+        ],
+    });
+    let scoped = call(&client, "query_records", payload.clone()).await;
+    assert_eq!(scoped["species_scope"], "no_class_members");
+    assert_eq!(scoped["total"], 0);
+
+    payload["species"] = json!("all");
+    let data = call(&client, "query_records", payload).await;
+    assert_eq!(data["ids"], json!(["FBlc0000029"]));
+    assert_eq!(data["species_scope"], "all_records");
+
+    let invalid = call_raw(
+        &client,
+        "query_records",
+        json!({
+            "data_class": "library", "species": "Dmel",
+            "clauses": [condition("number_in_collection", "greater_than", json!(142200000))],
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(invalid.is_error, Some(true));
+    assert!(
+        invalid.structured_content.unwrap()["message"]
+            .as_str()
+            .unwrap()
+            .contains("does not support")
+    );
 }
 
 #[tokio::test]

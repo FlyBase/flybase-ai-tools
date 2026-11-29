@@ -33,10 +33,12 @@ pub enum RecordClass {
     SequenceFeature,
     Reference,
     Stock,
+    Clone,
+    Library,
 }
 
 impl RecordClass {
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Gene,
         Self::Allele,
         Self::Insertion,
@@ -48,6 +50,8 @@ impl RecordClass {
         Self::SequenceFeature,
         Self::Reference,
         Self::Stock,
+        Self::Clone,
+        Self::Library,
     ];
 
     pub(crate) fn key(self) -> &'static str {
@@ -63,11 +67,16 @@ impl RecordClass {
             Self::SequenceFeature => "sequence_feature",
             Self::Reference => "reference",
             Self::Stock => "stock",
+            Self::Clone => "clone",
+            Self::Library => "library",
         }
     }
 
     pub(crate) fn uses_website_species_choices(self) -> bool {
-        matches!(self, Self::Reference | Self::Stock)
+        matches!(
+            self,
+            Self::Reference | Self::Stock | Self::Clone | Self::Library
+        )
     }
 
     fn id_prefix(self) -> &'static str {
@@ -83,6 +92,8 @@ impl RecordClass {
             Self::SequenceFeature => "FBsf",
             Self::Reference => "FBrf",
             Self::Stock => "FBst",
+            Self::Clone => "FBcl",
+            Self::Library => "FBlc",
         }
     }
 }
@@ -91,6 +102,8 @@ impl RecordClass {
 enum Mode {
     Id,
     ExternalId,
+    ExternalIdList,
+    IntegerText,
     GeneId,
     Symbol,
     SymbolList,
@@ -109,6 +122,8 @@ impl Mode {
         Ok(match mode {
             "id" => Self::Id,
             "external_id" => Self::ExternalId,
+            "external_id_list" => Self::ExternalIdList,
+            "integer_text" => Self::IntegerText,
             "gene_id" => Self::GeneId,
             "symbol" => Self::Symbol,
             "symbol_list" => Self::SymbolList,
@@ -137,7 +152,9 @@ pub(crate) struct Field {
 impl Field {
     pub(crate) fn kind(&self) -> &'static str {
         match self.mode {
-            Mode::Id | Mode::ExternalId | Mode::GeneId | Mode::IdList => "identifier",
+            Mode::Id | Mode::ExternalId | Mode::ExternalIdList | Mode::GeneId | Mode::IdList => {
+                "identifier"
+            }
             Mode::Symbol | Mode::SymbolList => "symbol",
             Mode::Linked => "related_record",
             Mode::Label if self.key == "location_arm" => "text",
@@ -151,7 +168,7 @@ impl Field {
                 "number"
             }
             Mode::Numeric => "integer",
-            Mode::Word | Mode::WordList => "text",
+            Mode::IntegerText | Mode::Word | Mode::WordList => "text",
         }
     }
 
@@ -169,9 +186,12 @@ impl Field {
                 &["equals", "prefix", "contains"]
             }
             Mode::Symbol => &["equals", "prefix", "contains", "is_null", "is_not_null"],
-            Mode::ExternalId | Mode::SymbolList | Mode::IdList | Mode::Label => {
-                &["equals", "is_null", "is_not_null"]
-            }
+            Mode::ExternalId
+            | Mode::ExternalIdList
+            | Mode::IntegerText
+            | Mode::SymbolList
+            | Mode::IdList
+            | Mode::Label => &["equals", "is_null", "is_not_null"],
             Mode::Linked => &["related_id", "is_null", "is_not_null"],
             Mode::ControlledText => &["phrase", "contains", "is_null", "is_not_null"],
             Mode::LineLabel | Mode::Word | Mode::WordList => {
@@ -424,7 +444,11 @@ impl Predicate {
                     Self::Equals { .. }
                         if matches!(
                             field.mode,
-                            Mode::LineLabel | Mode::SymbolList | Mode::IdList | Mode::WordList
+                            Mode::LineLabel
+                                | Mode::SymbolList
+                                | Mode::IdList
+                                | Mode::WordList
+                                | Mode::ExternalIdList
                         ) =>
                     {
                         format!(
@@ -686,7 +710,7 @@ pub(crate) struct QueryRecords {
     records: [Arc<Mutex<Connection>>; 2],
     dictionary: Arc<Mutex<Connection>>,
     species: BTreeMap<RecordClass, Vec<String>>,
-    stock_species_members: Vec<String>,
+    named_scope_members: BTreeMap<RecordClass, Vec<String>>,
     website_species_indexes: BTreeMap<String, bool>,
     fields: BTreeMap<RecordClass, Vec<Field>>,
     known: BTreeSet<(String, String)>,
@@ -735,7 +759,7 @@ impl QueryRecords {
             "incomplete QueryBuilder website species options"
         );
         let mut species = BTreeMap::new();
-        let mut stock_species_members = Vec::new();
+        let mut named_scope_members = BTreeMap::new();
         for class in RecordClass::ALL {
             let names = db
                 .prepare(
@@ -747,9 +771,7 @@ impl QueryRecords {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             if class.uses_website_species_choices() {
                 species.insert(class, WEBSITE_SPECIES.lines().map(str::to_owned).collect());
-                if class == RecordClass::Stock {
-                    stock_species_members = names;
-                }
+                named_scope_members.insert(class, names);
             } else {
                 species.insert(class, names);
             }
@@ -811,7 +833,7 @@ impl QueryRecords {
             records: records.map(|db| Arc::new(Mutex::new(db))),
             dictionary,
             species,
-            stock_species_members,
+            named_scope_members,
             website_species_indexes,
             fields,
             known,
@@ -839,8 +861,7 @@ impl QueryRecords {
             if class == RecordClass::Reference {
                 return SpeciesScope::ReferenceExempt;
             }
-            if !self
-                .stock_species_members
+            if !self.named_scope_members[&class]
                 .iter()
                 .any(|name| name == species)
             {
