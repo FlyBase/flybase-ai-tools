@@ -14,12 +14,13 @@ use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, LazyLock},
     time::Duration,
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 
 const SEARCH: &str = "https://flybase.org/search/";
 const REFERENCES: &str = "https://flybase.org/search/references";
@@ -31,6 +32,10 @@ const PAGE: &str = "https://flybase.org/api/hitlist/page/";
 const MAX_SEARCH_HTML: usize = 2 * 1024 * 1024;
 const MAX_PAGE_JSON: usize = 8 * 1024 * 1024;
 const MAX_MATCHES: usize = 50_000;
+const MAX_BROAD_MATCHES: usize = 350_000;
+// A native page calculates facets across its whole result set. Reserve at most
+// one website request for the opt-in broad lane at any time.
+static BROAD_REQUEST: Semaphore = Semaphore::const_new(1);
 const REQUEST_BUDGET: Duration = Duration::from_secs(40);
 static YEAR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:(?:not\s+|!\s*)?(?:[0-9]{4}(?:(?:--|-|\.\.)[0-9]{4})?|[<>]\s*[0-9]{4}))$")
@@ -151,6 +156,7 @@ pub enum SpeciesCategory {
 
 #[derive(Clone, Hash, PartialEq, Eq)]
 struct SearchForm {
+    broad: bool,
     url: String,
     fields: Vec<(&'static str, String)>,
 }
@@ -199,6 +205,7 @@ struct PageFilters<'a> {
 
 #[derive(Clone, Copy)]
 struct PageOptions<'a> {
+    broad_snapshot: Option<&'a str>,
     classes: &'a [RecordClass],
     species: Option<&'a [SpeciesCategory]>,
     offset: usize,
@@ -341,13 +348,14 @@ impl SearchForm {
         // Let the website finish collecting before classification. Its optional
         // rows cap acts before classification and cannot establish completeness.
         Ok(Self {
+            broad: p.broad_snapshot.is_some(),
             url: url.into(),
             fields,
         })
     }
 }
 
-fn parse_snapshot(html: &str, release: &str) -> ToolResult<Snapshot> {
+fn parse_snapshot(html: &str, release: &str, broad: bool) -> ToolResult<Snapshot> {
     website::check_release(TOOL, html, release)?;
     let invalid_response = || unavailable("unrecognized FlyBase QuickSearch snapshot");
     let marker = "var FlyBaseHitList = ";
@@ -372,12 +380,20 @@ fn parse_snapshot(html: &str, release: &str) -> ToolResult<Snapshot> {
     if snapshot.release != release {
         return Err(unavailable("could not verify the FlyBase website release"));
     }
-    if snapshot.total > MAX_MATCHES {
+    let ceiling = if broad {
+        MAX_BROAD_MATCHES
+    } else {
+        MAX_MATCHES
+    };
+    if snapshot.total > ceiling {
         return Err(ToolError::LimitExceeded {
             tool: TOOL,
-            message:
+            message: if broad {
+                "more than 350,000 matching records; narrow the text or search a single data class"
+            } else {
                 "more than 50,000 matching records; narrow the text or search a single data class"
-                    .into(),
+            }
+            .into(),
         });
     }
     Ok(snapshot)
@@ -499,7 +515,7 @@ async fn load_snapshot(form: &SearchForm, release: &str) -> ToolResult<Snapshot>
         .await
         .map_err(|_| unavailable("could not reach FlyBase QuickSearch"))?;
     let html = read_body(resp, "text/html", MAX_SEARCH_HTML).await?;
-    parse_snapshot(&html, release)
+    parse_snapshot(&html, release, form.broad)
 }
 
 async fn load_page(
@@ -533,16 +549,82 @@ async fn load_page(
     parse_page(&body, snapshot, &request, options.record_class).map(Some)
 }
 
+pub(super) fn validate_broad_request(p: &QuickParams) -> ToolResult<()> {
+    let Some(value) = p.broad_snapshot.as_deref() else {
+        return Ok(());
+    };
+    if !matches!(p.mode, QuickMode::Everything | QuickMode::IdSymbolName)
+        || p.record_class.is_some()
+    {
+        return Err(invalid(
+            "broad_snapshot",
+            "use an unscoped Everything or ID/Symbol/Name search; result_classes and species_categories can filter the result",
+        ));
+    }
+    if value == "open" && p.offset.unwrap_or(0) == 0 {
+        return Ok(());
+    }
+    if value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Ok(());
+    }
+    Err(invalid(
+        "broad_snapshot",
+        "use open at offset 0, or the snapshot returned by a prior page",
+    ))
+}
+
+fn continuation(
+    form: &SearchForm,
+    snapshot: &Snapshot,
+    options: PageOptions<'_>,
+) -> ToolResult<Option<String>> {
+    let Some(requested) = options.broad_snapshot else {
+        return Ok(None);
+    };
+    // The website token is content-addressed. Canonicalize filter sets so
+    // equivalent filters in a different order preserve page continuity.
+    let classes = options.classes.iter().collect::<BTreeSet<_>>();
+    let species = options
+        .species
+        .unwrap_or(&snapshot.filters.species.selected)
+        .iter()
+        .collect::<BTreeSet<_>>();
+    let binding = serde_json::to_vec(&(
+        "flybase-quicksearch-v1",
+        &snapshot.release,
+        &snapshot.token,
+        snapshot.total,
+        &form.url,
+        &form.fields,
+        classes,
+        species,
+    ))
+    .map_err(|_| unavailable("could not identify the FlyBase snapshot"))?;
+    let token = format!("{:x}", Sha256::digest(binding));
+    if requested != "open" && requested != token {
+        return Err(invalid(
+            "broad_snapshot",
+            "search, filters or website membership changed; repeat the search at offset 0 using open",
+        ));
+    }
+    Ok(Some(token))
+}
+
 async fn page_with_refresh(
     current: &Mutex<Snapshot>,
     form: &SearchForm,
     options: PageOptions<'_>,
     release: &str,
     url: &str,
-) -> ToolResult<Page> {
+) -> ToolResult<(Page, Option<String>)> {
     let first = current.lock().await.clone();
+    let first_token = continuation(form, &first, options)?;
     if let Some(page) = load_page(&first, options, url).await? {
-        return Ok(page);
+        return Ok((page, first_token));
     }
     let renewed = {
         let mut current = current.lock().await;
@@ -551,9 +633,11 @@ async fn page_with_refresh(
         }
         current.clone()
     };
-    load_page(&renewed, options, url)
+    let renewed_token = continuation(form, &renewed, options)?;
+    let page = load_page(&renewed, options, url)
         .await?
-        .ok_or_else(|| unavailable("FlyBase QuickSearch snapshot expired; repeat the search"))
+        .ok_or_else(|| unavailable("FlyBase QuickSearch snapshot expired; repeat the search"))?;
+    Ok((page, renewed_token))
 }
 
 pub(super) async fn search(server: &FlyBaseServer, p: &QuickParams) -> ToolResult<CallToolResult> {
@@ -576,6 +660,7 @@ pub(super) async fn search(server: &FlyBaseServer, p: &QuickParams) -> ToolResul
         _ => p.record_class,
     };
     let options = PageOptions {
+        broad_snapshot: p.broad_snapshot.as_deref(),
         classes,
         species,
         offset,
@@ -583,8 +668,17 @@ pub(super) async fn search(server: &FlyBaseServer, p: &QuickParams) -> ToolResul
         record_class: class,
     };
 
+    let _broad_permit = if form.broad {
+        Some(
+            BROAD_REQUEST
+                .try_acquire()
+                .map_err(|_| unavailable("another broad QuickSearch is running; retry shortly"))?,
+        )
+    } else {
+        None
+    };
     let _permit = server.limits.website(TOOL).await?;
-    let page = tokio::time::timeout(REQUEST_BUDGET, async {
+    let (page, continuation) = tokio::time::timeout(REQUEST_BUDGET, async {
         let cache = SNAPSHOTS
             .try_get_with((server.release.clone(), form.clone()), async {
                 load_snapshot(&form, &server.release)
@@ -599,7 +693,7 @@ pub(super) async fn search(server: &FlyBaseServer, p: &QuickParams) -> ToolResul
     .map_err(|_| unavailable("FlyBase QuickSearch request timed out"))??;
 
     let next_offset = offset.saturating_add(page.ids.len());
-    Ok(Envelope::new(TOOL, &server.release)
+    let response = Envelope::new(TOOL, &server.release)
         .summary(format!(
             "{} matching FlyBase records after filters ({} before filters); returning {}.",
             page.filtered,
@@ -617,8 +711,12 @@ pub(super) async fn search(server: &FlyBaseServer, p: &QuickParams) -> ToolResul
             "next_offset",
             json!((next_offset < page.filtered).then_some(next_offset)),
         )
-        .field("ids", json!(page.ids))
-        .finish())
+        .field("ids", json!(page.ids));
+    Ok(match continuation {
+        Some(token) => response.field("broad_snapshot", json!(token)),
+        None => response,
+    }
+    .finish())
 }
 
 #[cfg(test)]
@@ -750,29 +848,38 @@ mod tests {
     fn validates_snapshot_body_and_result_ceiling() {
         let token = "a".repeat(64);
         let normal = snapshot_html(&token, MAX_MATCHES, RELEASE);
-        assert_eq!(parse_snapshot(&normal, RELEASE).unwrap().total, MAX_MATCHES);
+        assert_eq!(
+            parse_snapshot(&normal, RELEASE, false).unwrap().total,
+            MAX_MATCHES
+        );
         let empty = snapshot_html(&token, 0, RELEASE);
-        assert_eq!(parse_snapshot(&empty, RELEASE).unwrap().total, 0);
+        assert_eq!(parse_snapshot(&empty, RELEASE, false).unwrap().total, 0);
         assert!(matches!(
-            parse_snapshot(&snapshot_html(&token, MAX_MATCHES + 1, RELEASE), RELEASE),
+            parse_snapshot(
+                &snapshot_html(&token, MAX_MATCHES + 1, RELEASE),
+                RELEASE,
+                false
+            ),
             Err(ToolError::LimitExceeded { .. })
         ));
-        assert!(parse_snapshot(&normal, "FB2026_04").is_err());
-        assert!(parse_snapshot(&normal.replace(&token, "invalid"), RELEASE).is_err());
-        assert!(parse_snapshot(&format!("{normal}{normal}"), RELEASE).is_err());
-        assert!(parse_snapshot(&normal.replace(';', ""), RELEASE).is_err());
+        assert!(parse_snapshot(&normal, "FB2026_04", false).is_err());
+        assert!(parse_snapshot(&normal.replace(&token, "invalid"), RELEASE, false).is_err());
+        assert!(parse_snapshot(&format!("{normal}{normal}"), RELEASE, false).is_err());
+        assert!(parse_snapshot(&normal.replace(';', ""), RELEASE, false).is_err());
         let declaration = normal.split_once("</script>").unwrap().0;
-        assert!(parse_snapshot(&format!("{declaration}</script>{normal}"), RELEASE).is_err());
+        assert!(
+            parse_snapshot(&format!("{declaration}</script>{normal}"), RELEASE, false).is_err()
+        );
         let embedded = normal.replacen(
             r#""total":"#,
             r#""query":{"term":"var FlyBaseHitList = pathway"},"total":"#,
             1,
         );
         assert_ne!(embedded, normal);
-        assert!(parse_snapshot(&embedded, RELEASE).is_ok());
+        assert!(parse_snapshot(&embedded, RELEASE, false).is_ok());
         let mismatched_body =
             normal.replacen(r#""release":"FB2026_03""#, r#""release":"FB2026_04""#, 1);
-        assert!(parse_snapshot(&mismatched_body, RELEASE).is_err());
+        assert!(parse_snapshot(&mismatched_body, RELEASE, false).is_err());
     }
 
     #[tokio::test]
@@ -824,7 +931,7 @@ mod tests {
     #[test]
     fn validates_filtered_page_ids_and_facets() {
         let token = "a".repeat(64);
-        let snapshot = parse_snapshot(&snapshot_html(&token, 3, RELEASE), RELEASE).unwrap();
+        let snapshot = parse_snapshot(&snapshot_html(&token, 3, RELEASE), RELEASE, false).unwrap();
         let req = PageRequest {
             token: &token,
             offset: 0,
@@ -943,7 +1050,7 @@ mod tests {
         }
 
         let snapshot =
-            parse_snapshot(&snapshot_html(&"a".repeat(64), 1, RELEASE), RELEASE).unwrap();
+            parse_snapshot(&snapshot_html(&"a".repeat(64), 1, RELEASE), RELEASE, false).unwrap();
         let request = PageRequest {
             token: &snapshot.token,
             offset: 0,
@@ -968,7 +1075,7 @@ mod tests {
     #[test]
     fn rejects_page_ids_that_outnumber_their_facet_counts() {
         let snapshot =
-            parse_snapshot(&snapshot_html(&"a".repeat(64), 3, RELEASE), RELEASE).unwrap();
+            parse_snapshot(&snapshot_html(&"a".repeat(64), 3, RELEASE), RELEASE, false).unwrap();
         let mut result = page_response(GENE, "dmel");
         result["page"]["filtered"] = json!(2);
         result["page"]["ids"] = json!([GENE, "FBgn0003444"]);
@@ -998,11 +1105,113 @@ mod tests {
         assert!(parse_page(&result.to_string(), &snapshot, &request, None).is_ok());
     }
 
+    #[test]
+    fn broad_requests_are_opt_in_and_limited_to_the_two_general_forms() {
+        let check = |v| validate_broad_request(&serde_json::from_value::<QuickParams>(v).unwrap());
+        for mode in ["everything", "id_symbol_name"] {
+            assert!(check(json!({"mode":mode,"query":"UAS","broad_snapshot":"open"})).is_ok());
+            assert!(
+                check(json!({"mode":mode,"offset":50_000,"broad_snapshot":"a".repeat(64)})).is_ok()
+            );
+        }
+        for v in [
+            json!({"mode":"everything","offset":50_000,"broad_snapshot":"open"}),
+            json!({"mode":"everything","broad_snapshot":"A".repeat(64)}),
+            json!({"mode":"id_symbol_name","record_class":"FBgn","broad_snapshot":"open"}),
+            json!({"mode":"protein_domain","broad_snapshot":"open"}),
+        ] {
+            assert!(check(v).is_err());
+        }
+        let token = "a".repeat(64);
+        let html = snapshot_html(&token, MAX_BROAD_MATCHES, RELEASE);
+        assert!(parse_snapshot(&html, RELEASE, true).is_ok());
+        assert!(parse_snapshot(&html, RELEASE, false).is_err());
+        assert!(
+            parse_snapshot(
+                &snapshot_html(&token, MAX_BROAD_MATCHES + 1, RELEASE),
+                RELEASE,
+                true
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn broad_continuation_binds_form_membership_and_effective_filters() {
+        let html = snapshot_html(&"a".repeat(64), 166936, RELEASE);
+        let snap = parse_snapshot(&html, RELEASE, true).unwrap();
+        let params = serde_json::from_value(
+            json!({"mode":"everything","query":"UAS","broad_snapshot":"open"}),
+        )
+        .unwrap();
+        let mut form = SearchForm::from_params(&params).unwrap();
+        let options = PageOptions {
+            broad_snapshot: Some("open"),
+            classes: &[RecordClass::Gene, RecordClass::Stock],
+            species: None,
+            offset: 0,
+            limit: 1,
+            record_class: None,
+        };
+        let token = continuation(&form, &snap, options).unwrap().unwrap();
+        let same = PageOptions {
+            broad_snapshot: Some(&token),
+            classes: &[RecordClass::Stock, RecordClass::Gene, RecordClass::Stock],
+            species: Some(&[
+                SpeciesCategory::Other,
+                SpeciesCategory::Hsap,
+                SpeciesCategory::Dmel,
+            ]),
+            offset: 50_000,
+            limit: 3,
+            ..options
+        };
+        assert_eq!(
+            continuation(&form, &snap, same).unwrap(),
+            Some(token.clone())
+        );
+        assert!(
+            continuation(
+                &form,
+                &snap,
+                PageOptions {
+                    species: Some(&[]),
+                    ..same
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            continuation(
+                &form,
+                &snap,
+                PageOptions {
+                    classes: &[],
+                    ..same
+                }
+            )
+            .is_err()
+        );
+        form.fields.push(("query", "different".into()));
+        assert!(continuation(&form, &snap, same).is_err());
+    }
+
     #[tokio::test]
     async fn expired_snapshot_reopens_once_and_checks_the_new_page() {
+        check_expired_snapshot(false, true).await;
+        check_expired_snapshot(true, false).await;
+        check_expired_snapshot(true, true).await;
+    }
+
+    async fn check_expired_snapshot(broad: bool, rotate: bool) {
         let old_token = "a".repeat(64);
-        let new_token = "b".repeat(64);
-        let initial = parse_snapshot(&snapshot_html(&old_token, 3, RELEASE), RELEASE).unwrap();
+        let new_token = if rotate {
+            "b".repeat(64)
+        } else {
+            old_token.clone()
+        };
+        let initial =
+            parse_snapshot(&snapshot_html(&old_token, 3, RELEASE), RELEASE, false).unwrap();
         let reopened = snapshot_html(&new_token, 3, RELEASE);
         let starts = Arc::new(AtomicUsize::new(0));
         let pages = Arc::new(AtomicUsize::new(0));
@@ -1051,23 +1260,36 @@ mod tests {
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let snapshot = Mutex::new(initial);
         let form = SearchForm {
+            broad,
             url: format!("{base}/open"),
             fields: Vec::new(),
         };
         let options = PageOptions {
+            broad_snapshot: broad.then_some("open"),
             classes: &[RecordClass::Gene],
             species: Some(&[SpeciesCategory::Dmel]),
             offset: 0,
             limit: 1,
             record_class: None,
         };
-        let result = page_with_refresh(&snapshot, &form, options, RELEASE, &format!("{base}/page"))
-            .await
-            .unwrap();
-        assert_eq!(result.ids, [GENE]);
+        let expected = continuation(&form, &*snapshot.lock().await, options).unwrap();
+        let options = PageOptions {
+            broad_snapshot: expected.as_deref(),
+            ..options
+        };
+        let result =
+            page_with_refresh(&snapshot, &form, options, RELEASE, &format!("{base}/page")).await;
+        if broad && rotate {
+            assert!(result.is_err());
+            assert_eq!(pages.load(Ordering::Relaxed), 1);
+        } else {
+            let (page, token) = result.unwrap();
+            assert_eq!(page.ids, [GENE]);
+            assert_eq!(token, expected);
+            assert_eq!(pages.load(Ordering::Relaxed), 2);
+        }
         assert_eq!(snapshot.lock().await.token, new_token);
         assert_eq!(starts.load(Ordering::Relaxed), 1);
-        assert_eq!(pages.load(Ordering::Relaxed), 2);
         task.abort();
     }
 }

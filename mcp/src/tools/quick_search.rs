@@ -74,6 +74,8 @@ pub struct QuickParams {
     pub criteria: Option<curated::Criteria>,
     /// Search text. In expression_driver mode use a FlyBase gene ID or symbol here, or use expression criteria instead. Required for protein_domain, everything and id_symbol_name. In references mode, query searches any reference field and can be combined with other publication fields. Wildcards may accompany regular website searches. Driver mode uses exact gene symbols or complete FBgn identifiers. An empty name-based driver search is ambiguous; retry with complete IDs.
     pub query: Option<String>,
+    /// Opt in to sparse pages of a large Everything or ID/Symbol/Name search (up to 350,000 classified records). Use "open" at offset 0, then pass the returned broad_snapshot with the same search and filters at any offset. After expiration, reopen the search if its membership changed.
+    pub broad_snapshot: Option<String>,
     /// GO only. Search all branches by default, or select molecular_function, biological_process, or cellular_component.
     pub go_aspect: Option<GoAspect>,
     /// Website Data Class selector for everything/id_symbol_name. FBtp includes FBmc and FBms, as in the website Data Class tab.
@@ -249,6 +251,7 @@ impl FlyBaseServer {
     ) -> Result<CallToolResult, ErrorData> {
         let started = Instant::now();
         let result = async {
+            snapshot::validate_broad_request(&p)?;
             if p.go_aspect.is_some() && p.mode != QuickMode::Go {
                 return Err(invalid("go_aspect", "use go mode to select a GO aspect"));
             }

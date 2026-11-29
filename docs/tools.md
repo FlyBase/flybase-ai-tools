@@ -2367,6 +2367,13 @@ Search using FlyBase website QuickSearch. Select everything for full text, id_sy
         "null"
       ]
     },
+    "broad_snapshot": {
+      "description": "Opt in to sparse pages of a large Everything or ID/Symbol/Name search (up to 350,000 classified records). Use \"open\" at offset 0, then pass the returned broad_snapshot with the same search and filters at any offset. After expiration, reopen the search if its membership changed.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "criteria": {
       "anyOf": [
         {
