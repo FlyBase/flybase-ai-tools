@@ -190,6 +190,13 @@ def build(args):
             counts = capture_tables(snapshot, args.release, stage)
             if counts != {PUBS: args.publications, AUTHORS: args.authors}:
                 raise ValueError(f"Release source counts do not match the expected tables: {counts}")
+            orphan = stage.execute("""
+                SELECT authors.id FROM authors
+                WHERE NOT EXISTS (SELECT 1 FROM publications WHERE publications.id = authors.id)
+                LIMIT 1
+            """).fetchone()
+            if orphan:
+                raise ValueError(f"Author row has no matching publication: {orphan[0]}")
             with closing(sqlite3.connect(temporary)) as db:
                 db.executescript("""
                     CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL) WITHOUT ROWID;
