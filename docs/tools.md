@@ -1648,7 +1648,7 @@ List organisms in FlyBase with their abbreviations (Dmel, Dsim, ...) and the Mul
 
 ## `map_features`
 
-List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Use when you need what lies in a region; use cytosearch for cytological bands and get_sequence for the bases.
+List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Use cytosearch for cytological bands and get_sequence for the bases.
 
 ```json
 {
@@ -1675,6 +1675,13 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
         "tss",
         "origin_of_replication",
         "bac"
+      ],
+      "type": "string"
+    },
+    "MapSource": {
+      "enum": [
+        "chado",
+        "feature_mapper"
       ],
       "type": "string"
     },
@@ -1719,6 +1726,18 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "feature_mapper_types": {
+      "description": "FeatureMapper only. Exact feature names from list_options. Omit for the website defaults.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "feature_types": {
       "description": "Feature types to return (default gene, mrna, insertion). Pass list_options=true to see them.",
       "items": {
@@ -1733,6 +1752,25 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
       "description": "A located FlyBase feature (FBgn, FBti, FBtr, FBsf, ...) whose span is the range. Provide this or `region`.",
       "type": [
         "string",
+        "null"
+      ]
+    },
+    "ids": {
+      "description": "FeatureMapper only. Submit 1 to 8 exact selected FlyBase IDs, including repeats.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "include_overlaps": {
+      "description": "FeatureMapper only. Include features that overlap landmark boundaries (default true).",
+      "type": [
+        "boolean",
         "null"
       ]
     },
@@ -1780,6 +1818,17 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
         }
       ],
       "description": "Genomic range, 1-based inclusive, max 500 kb. Provide this or `id`."
+    },
+    "source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MapSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Set feature_mapper to export GFF for selected Dmel landmarks. Defaults to chado."
     },
     "species": {
       "description": "Species for `region` (default Dmel).",

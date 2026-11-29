@@ -130,9 +130,28 @@ impl FeatureType {
     }
 }
 
+mod feature_mapper;
+
+#[derive(Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MapSource {
+    Chado,
+    FeatureMapper,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MapParams {
+    /// Set feature_mapper to export GFF for selected Dmel landmarks. Defaults to chado.
+    pub source: Option<MapSource>,
+    /// FeatureMapper only. Submit 1 to 8 exact selected FlyBase IDs, including repeats.
+    #[schemars(length(min = 1, max = 8))]
+    pub ids: Option<Vec<String>>,
+    /// FeatureMapper only. Exact feature names from list_options. Omit for the website defaults.
+    #[schemars(length(min = 1, max = 50))]
+    pub feature_mapper_types: Option<Vec<String>>,
+    /// FeatureMapper only. Include features that overlap landmark boundaries (default true).
+    pub include_overlaps: Option<bool>,
     /// Genomic range, 1-based inclusive, max 500 kb. Provide this or `id`.
     pub region: Option<Region>,
     /// A located FlyBase feature (FBgn, FBti, FBtr, FBsf, ...) whose span is the range. Provide this or `region`.
@@ -227,7 +246,7 @@ pub async fn overlaps(
 impl FlyBaseServer {
     #[tool(
         name = "map_features",
-        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Use when you need what lies in a region; use cytosearch for cytological bands and get_sequence for the bases."
+        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Use cytosearch for cytological bands and get_sequence for the bases."
     )]
     pub async fn map_features(
         &self,
@@ -240,6 +259,20 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
+                    if p.source == Some(MapSource::FeatureMapper) {
+                        return feature_mapper::run(self, p).await;
+                    }
+                    if p.ids.is_some()
+                        || p.feature_mapper_types.is_some()
+                        || p.include_overlaps.is_some()
+                    {
+                        return Err(ToolError::InvalidInput {
+                            tool: T,
+                            arg: "source",
+                            message: "use source=feature_mapper for selected landmark export"
+                                .into(),
+                        });
+                    }
                     if p.list_options.unwrap_or(false) {
                         return Ok(Envelope::new(T, &self.release)
                             .summary("Feature types you can pass in `feature_types`.")
