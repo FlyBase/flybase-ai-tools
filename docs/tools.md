@@ -3220,13 +3220,13 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
         "first_sample": {
           "description": "One-based sample number. Use last_sample for an inclusive range.",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "last_sample": {
           "description": "Optional end of an inclusive sample range. Reversed ranges are normalized.",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": [
             "integer",
             "null"

@@ -40,8 +40,10 @@ pub struct WebsiteLeg {
 #[serde(deny_unknown_fields)]
 struct WebsiteCondition {
     /// One-based sample number. Use last_sample for an inclusive range.
+    #[schemars(range(min = 1))]
     first_sample: usize,
     /// Optional end of an inclusive sample range. Reversed ranges are normalized.
+    #[schemars(range(min = 1))]
     last_sample: Option<usize>,
     comparison: Comparison,
     /// Website expression level bin, from 1 to 8.
@@ -247,8 +249,7 @@ fn matching_ids<'a>(
     data: &'a RnaSeqProfiles,
     legs: &[WebsiteLeg],
 ) -> ToolResult<(BTreeSet<&'a str>, Option<usize>)> {
-    let mut result: Option<BTreeSet<&str>> = None;
-    for (index, leg) in legs.iter().enumerate() {
+    for leg in legs {
         let width = data.dataset(leg.dataset).labels().len();
         if !(1..=MAX_CONDITIONS).contains(&leg.conditions.len())
             || !leg
@@ -265,7 +266,10 @@ fn matching_ids<'a>(
                 ),
             ));
         }
+    }
 
+    let mut result: Option<BTreeSet<&str>> = None;
+    for (index, leg) in legs.iter().enumerate() {
         let matches: BTreeSet<_> = data
             .dataset(leg.dataset)
             .profiles
@@ -435,6 +439,39 @@ mod tests {
         assert!(!low.matches(&[1, 8, 2]));
         assert!(low.matches(&[1, 2, 2]));
         assert!(!high.valid(2));
+    }
+
+    #[test]
+    fn validates_all_legs_before_matching_and_preserves_the_last_nonempty_result() {
+        let data = RnaSeqProfiles::single_dataset_fixture(
+            DatasetId::Stages,
+            &[("gene_a", &[7, 2]), ("gene_b", &[5, 1])],
+        );
+        let leg = |sample, bin| WebsiteLeg {
+            dataset: DatasetId::Stages,
+            conditions: vec![WebsiteCondition {
+                first_sample: sample,
+                last_sample: None,
+                comparison: Comparison::AtLeast,
+                bin,
+            }],
+        };
+        for first_bin in [1, 8] {
+            for invalid_sample in [0, 99] {
+                assert!(matches!(
+                    matching_ids(&data, &[leg(1, first_bin), leg(invalid_sample, 1)]),
+                    Err(ToolError::InvalidInput { arg: "legs", .. })
+                ));
+            }
+        }
+        assert_eq!(
+            matching_ids(&data, &[leg(1, 5), leg(2, 2)]).unwrap(),
+            (BTreeSet::from(["gene_a"]), None)
+        );
+        assert_eq!(
+            matching_ids(&data, &[leg(1, 5), leg(2, 8)]).unwrap(),
+            (BTreeSet::from(["gene_a", "gene_b"]), Some(2))
+        );
     }
 
     #[test]

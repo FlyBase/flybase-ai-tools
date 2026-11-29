@@ -104,6 +104,29 @@ pub(crate) struct RnaSeqProfiles {
 }
 
 impl RnaSeqProfiles {
+    #[cfg(test)]
+    pub(crate) fn single_dataset_fixture(id: DatasetId, rows: &[(&str, &[u8])]) -> Self {
+        let dataset = Dataset {
+            options: DatasetOptions {
+                labels: vec!["first".into(), "second".into()],
+                groups: vec![],
+                gene_count: rows.len(),
+            },
+            profiles: rows
+                .iter()
+                .map(|(id, bins)| BinProfile {
+                    id: (*id).to_owned(),
+                    bins: bins.to_vec(),
+                })
+                .collect(),
+        };
+        Self {
+            datasets: HashMap::from([(id, dataset)]),
+            symbols: HashMap::new(),
+            aliases: HashMap::new(),
+        }
+    }
+
     pub(crate) fn load(path: &Path, release: &str) -> Result<Self> {
         let bytes = path.metadata()?.len();
         ensure!(
