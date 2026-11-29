@@ -9,6 +9,7 @@ pub mod hitlist;
 pub mod interactions;
 pub mod map;
 pub mod orthologs;
+pub mod query_records;
 pub mod quick_search;
 pub mod report;
 pub mod resolve;

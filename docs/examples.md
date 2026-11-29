@@ -731,6 +731,72 @@ The category key `NULL` selects the empty-field category when it appears.
 Use `list_options=true` with a `record_class` such as `FBgn` or `FBrf` to find field names.
 Pass `next_offset` as `offset` with the same inputs to continue through either tool's results.
 
+## Search named record fields
+
+Call `query_records` with `list_options: true` to see field names, operators, and
+species. The tool defaults to `Dmel`. Use `all` for any species.
+
+To find alleles associated with `Adh` while excluding alleles whose mutagen is
+listed as spontaneous, combine two clauses.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "allele",
+    "clauses": [
+      {"field": "associated_gene", "predicate": {"operator": "equals", "value": "Adh"}},
+      {"join": "but_not", "field": "mutagen", "predicate": {"operator": "phrase", "value": "spontaneous"}}
+    ],
+    "limit": 25
+  }
+}
+```
+
+The tool applies joins in order from left to right. A record with no mutagen
+does not match the exclusion predicate. Each page returns `ids` and the exact
+`total`. Pass `next_offset` as `offset` to continue. Pass selected IDs to
+`batch_download` for report fields, or to `get_report` for a single record.
+
+Text comparisons are literal and case-insensitive for ASCII by default. For
+supported text fields, use `case_sensitive: true` inside the predicate.
+`equals` compares the full value of a scalar field or one entry in a field
+that lists synonyms, identifiers or mutagens.
+`prefix` matches the beginning of a symbol. `phrase` uses the website's
+directional ASCII word boundaries, with a word character at both ends of the
+phrase. Dictionary responses include the `predicate_operator` to use with a returned value.
+`contains` matches a literal substring. Gene coordinate comparisons take
+integers, and `between` includes both endpoints.
+
+Use a published dictionary value to search a controlled field. For example,
+`{"data_class":"gene","dictionary":"feature_type"}` lists the website's original
+Sequence Ontology values and occurrence counts. A dictionary with
+`dictionary_is_sampled: true` contains the website's published selection.
+`source_total` reports the count declared by the website dictionary, while
+`total` counts the values available through its published selection.
+
+Use `related_id` on linked-record fields. This matches an ID in that field's
+release links. For example, filter transcripts associated with the gene
+`FBgn0031081` to those longer than 3,200 nucleotides.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "transcript",
+    "clauses": [
+      {"field": "associated_gene", "predicate": {"operator": "related_id", "value": "FBgn0031081"}},
+      {"join": "and", "field": "length", "predicate": {"operator": "greater_than", "value": 3200}}
+    ]
+  }
+}
+```
+
+The supported classes are genes, alleles, insertions, transcripts and
+polypeptides. All clauses apply to the same class. Numeric comparisons
+take integer thresholds, including on fields whose release values have
+decimals, such as predicted molecular weight and theoretical pI.
+
 ## Wiki
 
 `search_wiki`, `get_wiki_page`

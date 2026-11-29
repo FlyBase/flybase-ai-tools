@@ -1,0 +1,195 @@
+use crate::{
+    backends::query_records::{Clause, MAX_CLAUSES, QueryRecords, RecordClass, TOOL, invalid},
+    error::{ToolError, ToolResult},
+    limits::clamp_limit,
+    output::{Envelope, complete},
+    server::FlyBaseServer,
+};
+use rmcp::{
+    ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QueryRecordsParams {
+    /// The single input and output record class.
+    pub data_class: Option<RecordClass>,
+    /// One to eight field predicates. Specify join on every clause after the first.
+    #[schemars(length(min = 1, max = 8))]
+    pub clauses: Option<Vec<Clause>>,
+    /// Filter the record search to a species abbreviation. Default Dmel. Use all for any species.
+    pub species: Option<String>,
+    /// Browse the website's dictionary for this field. Use without clauses or species.
+    pub dictionary: Option<String>,
+    /// Return supported fields, comparisons, dictionary availability and species.
+    pub list_options: Option<bool>,
+    /// Page size. Defaults to 25 and is capped at 100.
+    pub limit: Option<u32>,
+    /// Zero-based page offset. For matching records and dictionaries.
+    pub offset: Option<u32>,
+}
+
+#[tool_router(router = tool_router_query_records, vis = "pub")]
+impl FlyBaseServer {
+    #[tool(
+        name = "query_records",
+        description = "Query FlyBase genes, alleles, insertions, transcripts or polypeptides by named fields from website QueryBuilder. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length. Combine up to eight predicates left to right using and, or and but_not. Returns an exact total and FlyBase IDs ordered for paging and batch_download. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values."
+    )]
+    pub async fn query_records(
+        &self,
+        Parameters(p): Parameters<QueryRecordsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let started = std::time::Instant::now();
+        Ok(complete(TOOL, started, self.query_records_impl(p).await))
+    }
+
+    async fn query_records_impl(&self, p: QueryRecordsParams) -> ToolResult<CallToolResult> {
+        let backend = self
+            .query_records
+            .as_ref()
+            .ok_or_else(|| ToolError::BackendUnavailable {
+                tool: TOOL,
+                message: "the release query index is unavailable".into(),
+            })?;
+        let envelope = Envelope::new(TOOL, &self.release);
+        if p.list_options.unwrap_or_default() {
+            if p.clauses.is_some()
+                || p.dictionary.is_some()
+                || p.species.is_some()
+                || p.limit.is_some()
+                || p.offset.is_some()
+            {
+                return Err(invalid("list_options", "use alone or with data_class"));
+            }
+            return Ok(envelope
+                .summary("Supported fields and comparisons for named FlyBase record searches.")
+                .field("options", query_options(backend, p.data_class))
+                .field("max_clauses", json!(MAX_CLAUSES))
+                .field("default_species", json!("Dmel"))
+                .finish());
+        }
+
+        let class = p
+            .data_class
+            .ok_or_else(|| invalid("data_class", "choose a record class from list_options"))?;
+        let limit = clamp_limit(p.limit);
+        let offset = i64::from(p.offset.unwrap_or_default());
+        let envelope = envelope
+            .field("data_class", json!(class))
+            .field("limit", json!(limit))
+            .field("offset", json!(offset));
+        if let Some(field) = p.dictionary {
+            if p.clauses.is_some() || p.species.is_some() {
+                return Err(invalid(
+                    "dictionary",
+                    "use with data_class and optional paging",
+                ));
+            }
+            let metadata = backend.field(class, &field, "dictionary")?;
+            let info = backend.dictionary_info(class, &field).ok_or_else(|| {
+                invalid(
+                    "dictionary",
+                    "no website dictionary is available for this class and field",
+                )
+            })?;
+            let _permit = self.limits.light(TOOL).await?;
+            let values = backend
+                .dictionary_page(class, field.clone(), limit, offset)
+                .await?;
+            return Ok(paged(
+                envelope
+                    .summary(format!(
+                        "{} published dictionary values for {} {}.",
+                        info.available,
+                        class.key(),
+                        metadata.label
+                    ))
+                    .field("field", json!(field))
+                    .field("predicate_operator", json!(metadata.dictionary_operator()))
+                    .field("source_total", json!(info.source_total))
+                    .field(
+                        "dictionary_is_sampled",
+                        json!(info.available < info.source_total),
+                    )
+                    .field("values", json!(values)),
+                info.available,
+                offset,
+                values.len(),
+            ));
+        }
+
+        let clauses = p
+            .clauses
+            .ok_or_else(|| invalid("clauses", "provide named field predicates"))?;
+        let species = p.species.as_deref().unwrap_or("Dmel").trim();
+        let selected = if species.eq_ignore_ascii_case("all") {
+            None
+        } else {
+            Some(
+                backend
+                    .species(class)
+                    .iter()
+                    .find(|known| known.eq_ignore_ascii_case(species))
+                    .map(String::as_str)
+                    .ok_or_else(|| invalid("species", "use a species from list_options, or all"))?,
+            )
+        };
+        let query = backend.compile(class, selected, &clauses)?;
+        let _permit = self.limits.heavy(TOOL).await?;
+        let (total, ids) = backend.records_page(query, limit, offset).await?;
+        Ok(paged(
+            envelope
+                .summary(format!("{total} matching {} records.", class.key()))
+                .field("species", json!(selected.unwrap_or("all")))
+                .field("ids", json!(ids)),
+            total,
+            offset,
+            ids.len(),
+        ))
+    }
+}
+
+fn paged(envelope: Envelope, total: i64, offset: i64, length: usize) -> CallToolResult {
+    let returned = length as i64;
+    let next = offset + returned;
+    let has_more = next < total;
+    envelope
+        .field("total", json!(total))
+        .field("returned", json!(returned))
+        .field("has_more", json!(has_more))
+        .field("next_offset", json!(has_more.then_some(next)))
+        .finish()
+}
+
+fn query_options(backend: &QueryRecords, selected: Option<RecordClass>) -> Value {
+    let options = RecordClass::ALL
+        .into_iter()
+        .filter(|class| selected.is_none_or(|value| value == *class))
+        .map(|class| {
+            let fields: Vec<_> = backend
+                .fields(class)
+                .iter()
+                .map(|field| {
+                    json!({
+                        "field": field.key,
+                        "website_field": field.website_field,
+                        "label": field.label,
+                        "kind": field.kind(),
+                        "operators": field.operators(),
+                        "dictionary": backend.dictionary_info(class, field.key).is_some(),
+                        "dictionary_operator": field.dictionary_operator(),
+                    })
+                })
+                .collect();
+            json!({
+                "data_class": class,
+                "fields": fields,
+                "species": backend.species(class),
+            })
+        })
+        .collect::<Vec<_>>();
+    json!(options)
+}

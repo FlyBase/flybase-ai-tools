@@ -1,0 +1,121 @@
+# record_class	selector	website_field	mode	storage	label	dictionary	source_column	native_kind
+gene	id	FBID_KEY	id	base	Primary FlyBase ID	no	fbid_key	id
+gene	symbol	SYMBOL	symbol	base	Current symbol	yes	symbol	symbol
+gene	name	NAME	word	base	Name	yes	name	text
+gene	annotation_symbol	ANNOTATION_SYMBOL	symbol	base	Annotation symbol	no	annotation_symbol	symbol
+gene	feature_type	FEATURE_TYPE	label	base	Sequence Ontology feature type	yes	feature_type	cv
+gene	location_arm	LOCATION_ARM	label	base	Chromosome arm or scaffold	yes	location_arm	text
+gene	location_min	LOCATION_MIN	numeric	base	Lower genomic coordinate (1-based)	no	location_min	int
+gene	location_max	LOCATION_MAX	numeric	base	Upper genomic coordinate (1-based)	no	location_max	int
+gene	location_strand	LOCATION_STRAND	numeric	base	Genomic strand	no	location_strand	int
+gene	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		yes	symbol_synonyms	symbol
+gene	name_synonyms	NAME_SYNONYMS	word_list	extra		yes	name_synonyms	text
+gene	gene_model_comment	GENE_MODEL_COMMENT	word	extra		yes	gene_model_comment	text
+gene	gene_snapshot	GENE_SNAPSHOT	word	extra		yes	gene_snapshot	text
+gene	discoverer	DISCOVERER	word	extra		yes	discoverer	text
+gene	etymology	ETYMOLOGY	word	extra		yes	etymology	text
+gene	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+gene	publications	PUBLICATIONS	id_list	extra		no	publications	text
+gene	characterization_status	CHARACTERIZATION_STATUS	label	extra		yes	characterization_status	cv-like
+gene	gene_model_status	GENE_MODEL_STATUS	label	extra		yes	gene_model_status	cv-like
+gene	genus	GENUS	label	extra		yes	genus	cv-like
+gene	species	SPECIES	label	extra		yes	species	cv-like
+gene	alleles_carried_on_transgenic_constructs	ALLELES_CARRIED_ON_TRANSGENIC_CONSTRUCTS	linked	extra		no	alleles_carried_on_transgenic_constructs	symbol
+gene	annotated_polypeptides	ANNOTATED_POLYPEPTIDES	linked	extra		no	annotated_polypeptides	symbol
+gene	annotated_transcripts	ANNOTATED_TRANSCRIPTS	linked	extra		no	annotated_transcripts	symbol
+gene	classical_alleles	CLASSICAL_ALLELES	linked	extra		no	classical_alleles	symbol
+gene	component_genes	COMPONENT_GENES	linked	extra		no	component_genes	symbol
+gene	disrupted_in	DISRUPTED_IN	linked	extra		no	disrupted_in	symbol
+gene	duplicated_in	DUPLICATED_IN	linked	extra		no	duplicated_in	symbol
+gene	encoded_by	ENCODED_BY	linked	extra		no	encoded_by	symbol
+gene	expression_deduced_from_reporters	EXPRESSION_DEDUCED_FROM_REPORTERS	linked	extra		no	expression_deduced_from_reporters	symbol
+gene	genomic_clones	GENOMIC_CLONES	linked	extra		no	genomic_clones	symbol
+gene	member_gene_of	MEMBER_GENE_OF	linked	extra		no	member_gene_of	symbol
+gene	partially_disrupted_in	PARTIALLY_DISRUPTED_IN	linked	extra		no	partially_disrupted_in	symbol
+gene	partially_duplicated_in	PARTIALLY_DUPLICATED_IN	linked	extra		no	partially_duplicated_in	symbol
+allele	id	FBID_KEY	id	base	Primary FlyBase ID	no	fbid_key	id
+allele	symbol	SYMBOL	symbol	base	Current symbol	yes	symbol	symbol
+allele	name	NAME	word	base	Name	yes	name	text
+allele	associated_gene	ASSOCIATED_GENE	symbol	base	Associated gene symbol	yes	associated_gene	symbol
+allele	associated_gene_id	ASSOCIATED_GENE	gene_id	base	Associated gene FlyBase ID	no	associated_gene	symbol
+allele	mutagen	MUTAGEN	line_label	base	Mutagen	yes	mutagen	cv
+allele	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		yes	symbol_synonyms	symbol
+allele	name_synonyms	NAME_SYNONYMS	word_list	extra		yes	name_synonyms	text
+allele	comments	COMMENTS	word	extra		yes	comments	text
+allele	discoverer	DISCOVERER	word	extra		yes	discoverer	text
+allele	nature_of_lesion	NATURE_OF_LESION	word	extra		yes	nature_of_lesion	text
+allele	notes_on_origin	NOTES_ON_ORIGIN	word	extra		yes	notes_on_origin	text
+allele	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+allele	publications	PUBLICATIONS	id_list	extra		no	publications	text
+allele	type	TYPE	label	extra		yes	type	cv
+allele	genus	GENUS	label	extra		yes	genus	cv-like
+allele	species	SPECIES	label	extra		yes	species	cv-like
+allele	allele_class	ALLELE_CLASS	controlled_text	extra		yes	allele_class	cv
+allele	phenotypic_class	PHENOTYPIC_CLASS	controlled_text	extra		yes	phenotypic_class	cv
+allele	promoted_class	PROMOTED_CLASS	controlled_text	extra		yes	promoted_class	cv
+allele	phenotype_manifest_in	PHENOTYPE_MANIFEST_IN	controlled_text	extra		yes	phenotype_manifest_in	cv
+allele	associated_insertion	ASSOCIATED_INSERTION	linked	extra		no	associated_insertion	text
+allele	associated_sequence_features	ASSOCIATED_SEQUENCE_FEATURES	linked	extra		no	associated_sequence_features	text
+allele	carried_in_construct	CARRIED_IN_CONSTRUCT	linked	extra		no	carried_in_construct	symbol
+allele	caused_by_aberration	CAUSED_BY_ABERRATION	linked	extra		no	caused_by_aberration	symbol
+allele	complements	COMPLEMENTS	linked	extra		no	complements	symbol
+allele	fails_to_complement	FAILS_TO_COMPLEMENT	linked	extra		no	fails_to_complement	symbol
+allele	partially_complements	PARTIALLY_COMPLEMENTS	linked	extra		no	partially_complements	symbol
+allele	progenitor	PROGENITOR	linked	extra		no	progenitor	symbol
+insertion	id	FBID_KEY	id	base		no	fbid_key	id
+insertion	symbol	SYMBOL	symbol	base		yes	symbol	symbol
+insertion	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		yes	symbol_synonyms	symbol
+insertion	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+insertion	publications	PUBLICATIONS	id_list	extra		no	publications	text
+insertion	feature_type	FEATURE_TYPE	label	base		yes	feature_type	cv
+insertion	location_arm	LOCATION_ARM	label	base		yes	location_arm	text
+insertion	chromosomal_location_arm	CHROMOSOMAL_LOCATION_ARM	label	extra		yes	chromosomal_location_arm	text
+insertion	genus	GENUS	label	extra		yes	genus	cv-like
+insertion	species	SPECIES	label	extra		yes	species	cv-like
+insertion	location_min	LOCATION_MIN	numeric	base		no	location_min	int
+insertion	location_max	LOCATION_MAX	numeric	base		no	location_max	int
+insertion	location_strand	LOCATION_STRAND	numeric	base		no	location_strand	int
+insertion	affected_genes	AFFECTED_GENES	linked	extra		no	affected_genes	symbol
+insertion	associated_alleles	ASSOCIATED_ALLELES	linked	extra		no	associated_alleles	text
+insertion	inserted_element	INSERTED_ELEMENT	linked	extra		no	inserted_element	symbol
+insertion	inserted_element_component_alleles	INSERTED_ELEMENT_COMPONENT_ALLELES	linked	extra		no	inserted_element_component_alleles	text
+insertion	modified_descendant_of	MODIFIED_DESCENDANT_OF	linked	extra		no	modified_descendant_of	symbol
+insertion	recombinant_descendant_of	RECOMBINANT_DESCENDANT_OF	linked	extra		no	recombinant_descendant_of	symbol
+insertion	related_aberration	RELATED_ABERRATION	linked	extra		no	related_aberration	symbol
+insertion	related_balancer	RELATED_BALANCER	linked	extra		no	related_balancer	symbol
+insertion	replacement_descendant_of	REPLACEMENT_DESCENDANT_OF	linked	extra		no	replacement_descendant_of	symbol
+insertion	transposed_descendant_of	TRANSPOSED_DESCENDANT_OF	linked	extra		no	transposed_descendant_of	symbol
+polypeptide	id	FBID_KEY	id	base		no	fbid_key	id
+polypeptide	symbol	SYMBOL	symbol	base		no	symbol	symbol
+polypeptide	annotation_symbol	ANNOTATION_SYMBOL	symbol	base		no	annotation_symbol	symbol
+polypeptide	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		yes	symbol_synonyms	symbol
+polypeptide	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+polypeptide	publications	PUBLICATIONS	id_list	extra		no	publications	text
+polypeptide	genus	GENUS	label	extra		yes	genus	cv-like
+polypeptide	species	SPECIES	label	extra		yes	species	cv-like
+polypeptide	length	LENGTH	numeric	extra		no	length	int
+polypeptide	predicted_mw	PREDICTED_MW	numeric	extra		no	predicted_mw	digital
+polypeptide	theoretical_pi	THEORETICAL_PI	numeric	extra		no	theoretical_pi	digital
+polypeptide	associated_gene	ASSOCIATED_GENE	linked	extra		no	associated_gene	symbol
+polypeptide	polypeptides_of_other_transcripts	POLYPEPTIDES_OF_OTHER_TRANSCRIPTS	linked	extra		no	polypeptides_of_other_transcripts	symbol
+polypeptide	transcripts_of_other_polypeptides	TRANSCRIPTS_OF_OTHER_POLYPEPTIDES	linked	extra		no	transcripts_of_other_polypeptides	symbol
+polypeptide	transcripts_of_this_polypeptide	TRANSCRIPTS_OF_THIS_POLYPEPTIDE	linked	extra		no	transcripts_of_this_polypeptide	symbol
+transcript	id	FBID_KEY	id	base		no	fbid_key	id
+transcript	symbol	SYMBOL	symbol	base		no	symbol	symbol
+transcript	annotation_symbol	ANNOTATION_SYMBOL	symbol	base		no	annotation_symbol	symbol
+transcript	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		yes	symbol_synonyms	symbol
+transcript	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
+transcript	publications	PUBLICATIONS	id_list	extra		no	publications	text
+transcript	feature_type	FEATURE_TYPE	label	base		yes	feature_type	cv
+transcript	genus	GENUS	label	extra		yes	genus	cv-like
+transcript	species	SPECIES	label	extra		yes	species	cv-like
+transcript	length	LENGTH	numeric	extra		no	length	int
+transcript	associated_gene	ASSOCIATED_GENE	linked	extra		no	associated_gene	symbol
+transcript	other_transcripts_of_gene	OTHER_TRANSCRIPTS_OF_GENE	linked	extra		no	other_transcripts_of_gene	symbol
+transcript	polypeptides_of_transcript	POLYPEPTIDES_OF_TRANSCRIPT	linked	extra		no	polypeptides_of_transcript	symbol
+transcript	polypeptides_of_other_transcripts	POLYPEPTIDES_OF_OTHER_TRANSCRIPTS	linked	extra		no	polypeptides_of_other_transcripts	symbol
+transcript	clones_end_sequenced_contained_within	CLONES_END_SEQUENCED_CONTAINED_WITHIN	linked	extra		no	clones_end_sequenced_contained_within	symbol
+transcript	clones_end_sequenced_ends_extend_beyond	CLONES_END_SEQUENCED_ENDS_EXTEND_BEYOND	linked	extra		no	clones_end_sequenced_ends_extend_beyond	symbol
+transcript	clones_fully_sequenced_contained_within	CLONES_FULLY_SEQUENCED_CONTAINED_WITHIN	linked	extra		no	clones_fully_sequenced_contained_within	symbol
+transcript	clones_fully_sequenced_ends_extend_beyond	CLONES_FULLY_SEQUENCED_ENDS_EXTEND_BEYOND	linked	extra		no	clones_fully_sequenced_ends_extend_beyond	symbol
+transcript	clones_fully_sequenced_exact_match	CLONES_FULLY_SEQUENCED_EXACT_MATCH	linked	extra		no	clones_fully_sequenced_exact_match	symbol
