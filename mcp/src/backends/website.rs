@@ -1,0 +1,79 @@
+//! Shared transport for fixed first-party FlyBase website requests.
+use crate::error::{ToolError, ToolResult};
+use reqwest::{Client, Response};
+use std::{sync::LazyLock, time::Duration};
+
+static CLIENT: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| {
+    Client::builder()
+        .user_agent("FlyBase-MCP/website")
+        .connect_timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(25))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+});
+
+pub(crate) fn unavailable(tool: &'static str, message: &str) -> ToolError {
+    ToolError::BackendUnavailable {
+        tool,
+        message: message.into(),
+    }
+}
+
+pub(crate) fn client(tool: &'static str) -> ToolResult<&'static Client> {
+    CLIENT
+        .as_ref()
+        .map_err(|_| unavailable(tool, "could not initialize FlyBase website client"))
+}
+
+/// Read a successful response inside the caller's decoded byte budget.
+pub(crate) async fn body(
+    tool: &'static str,
+    mut response: Response,
+    max_bytes: usize,
+) -> ToolResult<String> {
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(unavailable(
+            tool,
+            "FlyBase website did not return a successful response",
+        ));
+    }
+    let too_large = || ToolError::LimitExceeded {
+        tool,
+        message: "FlyBase website response exceeds the read limit; narrow the request".into(),
+    };
+    if response
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| unavailable(tool, "incomplete FlyBase website response"))?
+    {
+        if chunk.len() > max_bytes - bytes.len() {
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| unavailable(tool, "invalid text in FlyBase website response"))
+}
+
+pub(crate) fn check_release(tool: &'static str, html: &str, release: &str) -> ToolResult<()> {
+    let mut markers = html.match_indices("<strong id=\"release\">version ");
+    if let Some((i, marker)) = markers.next()
+        && markers.next().is_none()
+        && html[i + marker.len()..]
+            .split_once(',')
+            .is_some_and(|(version, _)| version == release)
+    {
+        return Ok(());
+    }
+    Err(unavailable(
+        tool,
+        "could not verify the FlyBase website release",
+    ))
+}
