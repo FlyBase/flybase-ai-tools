@@ -1379,14 +1379,91 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
 
 ## `quick_search`
 
-Find D. melanogaster genes by InterPro domain ID, signature name or UniProt protein family using FlyBase QuickSearch. Set mode to protein_domain. Returns the exact matching gene IDs in website order with a total and paged results. Pass the IDs to batch_download to export gene fields.
+Search using FlyBase website QuickSearch. Select everything for full text, id_symbol_name for IDs, symbols and names, references for publication fields, or protein_domain for D. melanogaster genes by InterPro domain ID, signature name or UniProt protein family. Select disease for disease terms, models and associated genes or alleles. Select gene_group, pathway or complex for the respective annotation types. Select go to find Gene Ontology terms by name, synonym, accession and optional aspect. Search a website data class with record_class in the general text modes. Paged IDs are returned in website order. Website HitList results include counts and support class and species filters.
 
 ```json
 {
   "$defs": {
+    "GoAspect": {
+      "enum": [
+        "all",
+        "molecular_function",
+        "biological_process",
+        "cellular_component"
+      ],
+      "type": "string"
+    },
     "QuickMode": {
       "enum": [
-        "protein_domain"
+        "protein_domain",
+        "everything",
+        "id_symbol_name",
+        "references",
+        "disease",
+        "gene_group",
+        "pathway",
+        "complex",
+        "go"
+      ],
+      "type": "string"
+    },
+    "RecordClass": {
+      "enum": [
+        "CHEBI",
+        "DOID",
+        "FBab",
+        "FBal",
+        "FBba",
+        "FBbi",
+        "FBbt",
+        "FBch",
+        "FBcl",
+        "FBco",
+        "FBcv",
+        "FBdv",
+        "FBgg",
+        "FBgn",
+        "FBhh",
+        "FBig",
+        "FBim",
+        "FBlc",
+        "FBmc",
+        "FBms",
+        "FBpp",
+        "FBrf",
+        "FBsf",
+        "FBsn",
+        "FBst",
+        "FBsv",
+        "FBtc",
+        "FBte",
+        "FBti",
+        "FBto",
+        "FBtp",
+        "FBtr",
+        "GO",
+        "MI",
+        "SO"
+      ],
+      "type": "string"
+    },
+    "SpeciesCategory": {
+      "enum": [
+        "dmel",
+        "dsim",
+        "dsec",
+        "dyak",
+        "dere",
+        "dana",
+        "dpse",
+        "dper",
+        "dwil",
+        "dmoj",
+        "dvir",
+        "dgri",
+        "other_dros",
+        "hsap",
+        "other"
       ],
       "type": "string"
     }
@@ -1394,6 +1471,38 @@ Find D. melanogaster genes by InterPro domain ID, signature name or UniProt prot
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "abstract": {
+      "description": "References only. Text to search in the publication title or abstract.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "author": {
+      "description": "References only. Author text accepts website Boolean operators, e.g. Nusslein-Volhard NOT Wieschaus.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "go_aspect": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GoAspect"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "GO only. Search all branches by default, or select molecular_function, biological_process, or cellular_component."
+    },
+    "journal": {
+      "description": "References only. Publication journal name or abbreviation.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "limit": {
       "description": "Hits per page (default 25, maximum 100).",
       "format": "uint32",
@@ -1405,7 +1514,7 @@ Find D. melanogaster genes by InterPro domain ID, signature name or UniProt prot
     },
     "mode": {
       "$ref": "#/$defs/QuickMode",
-      "description": "protein_domain searches annotated domains and protein families in D. melanogaster genes."
+      "description": "protein_domain searches Dmel protein domains and families. everything searches full website text. id_symbol_name uses the website's ID, Symbol, Name fields. references searches publication fields. disease, gene_group, pathway, complex and go use their respective QuickSearch tabs."
     },
     "offset": {
       "description": "Number of IDs to skip. Continue using next_offset.",
@@ -1417,13 +1526,69 @@ Find D. melanogaster genes by InterPro domain ID, signature name or UniProt prot
       ]
     },
     "query": {
-      "description": "InterPro accession, domain signature or UniProt protein family name. A wildcard may accompany text.",
-      "type": "string"
+      "description": "Search text. In references mode, query searches any reference field and can be combined with other publication fields. In other modes query is required. Wildcards may accompany text.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "record_class": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RecordClass"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Website Data Class selector for everything/id_symbol_name. FBtp includes FBmc and FBms, as in the website Data Class tab."
+    },
+    "reference_id": {
+      "description": "References only. FlyBase FBrf ID, PMID, PMCID or DOI.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "result_classes": {
+      "description": "Class facet filters over the resulting hit list, independent of record_class. Omit or pass [] to include all matching classes. Unavailable in go and protein_domain.",
+      "items": {
+        "$ref": "#/$defs/RecordClass"
+      },
+      "maxItems": 35,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "species_categories": {
+      "description": "Website species categories. Omit for the website default selection, pass [] for every category, or list specific categories. Unavailable in go and protein_domain.",
+      "items": {
+        "$ref": "#/$defs/SpeciesCategory"
+      },
+      "maxItems": 15,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "type": {
+      "description": "References only. Publication type, e.g. paper or review.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "year": {
+      "description": "References only. Publication year, range, inclusive < or > bound, or exclusion using NOT or !.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
-    "mode",
-    "query"
+    "mode"
   ],
   "type": "object"
 }

@@ -1,6 +1,6 @@
 //! Shared transport for fixed first-party FlyBase website requests.
 use crate::error::{ToolError, ToolResult};
-use reqwest::{Client, Response};
+use reqwest::{Client, Response, header};
 use std::{sync::LazyLock, time::Duration};
 
 static CLIENT: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| {
@@ -23,6 +23,23 @@ pub(crate) fn client(tool: &'static str) -> ToolResult<&'static Client> {
     CLIENT
         .as_ref()
         .map_err(|_| unavailable(tool, "could not initialize FlyBase website client"))
+}
+
+pub(crate) fn check_content_type(
+    tool: &'static str,
+    response: &Response,
+    expected: &str,
+) -> ToolResult<()> {
+    if response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case(expected))
+    {
+        return Ok(());
+    }
+    Err(unavailable(tool, "unexpected FlyBase website content type"))
 }
 
 /// Read a successful response inside the caller's decoded byte budget.
