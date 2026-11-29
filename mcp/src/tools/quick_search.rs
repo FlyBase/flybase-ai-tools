@@ -24,6 +24,11 @@ const TOOL: &str = "quick_search";
 const DOMAIN_FORM: &str = "https://flybase.org/cgi-bin/uniquery.pl";
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_IDS: usize = 50_000;
+const EMPTY_TITLE: &str = r#"<span id="page-name">No matches</span>"#;
+const EMPTY_HEADING: &str = concat!(
+    "<h3>Your query produced no matches&lt;p&gt;Please try ",
+    "&lt;a href=&quot;/static_pages/search/site_search.html&quot;&gt;Site Search&lt;/a&gt;</h3>",
+);
 type DomainIds = Arc<Vec<String>>;
 type DomainCache = Cache<(String, String), DomainIds>;
 static DOMAINS: LazyLock<DomainCache> = LazyLock::new(|| {
@@ -88,11 +93,13 @@ fn domain_ids(html: &str, release: &str) -> ToolResult<Vec<String>> {
     website::check_release(TOOL, html, release)?;
     let invalid = || unavailable("unrecognized FlyBase domain-search result");
     let marker = "var FlyBaseHitList = ";
-    let empty = html.contains("<h3>Your query produced no matches&lt;p&gt;");
+    let empty = html.contains(EMPTY_TITLE)
+        && html.contains(EMPTY_HEADING)
+        && html.trim_end().ends_with("</html>");
     let Some((_, tail)) = html.split_once(marker) else {
         return if empty { Ok(vec![]) } else { Err(invalid()) };
     };
-    if empty || tail.contains(marker) {
+    if html.contains(EMPTY_TITLE) || html.contains(EMPTY_HEADING) || tail.contains(marker) {
         return Err(invalid());
     }
     let mut json = serde_json::Deserializer::from_str(tail).into_iter::<HitList>();
@@ -192,7 +199,7 @@ impl FlyBaseServer {
             let ids = match p.mode {
                 QuickMode::ProteinDomain => DOMAINS
                     .try_get_with((self.release.clone(), query.to_owned()), async {
-                        let _permit = self.limits.heavy(TOOL).await?;
+                        let _permit = self.limits.website(TOOL).await?;
                         load_domains(query, &self.release).await
                     })
                     .await
@@ -236,12 +243,16 @@ mod tests {
         let check = |body: &str| domain_ids(&format!("{VERSION}{body}"), "FB2026_03");
         assert_eq!(check(LIST).unwrap(), ["FBgn0001085", "FBgn0003444"]);
         assert!(
-            check("<h3>Your query produced no matches&lt;p&gt;")
+            check(&format!("{EMPTY_TITLE}{EMPTY_HEADING}</html>"))
                 .unwrap()
                 .is_empty()
         );
         for bad in [
             String::new(),
+            "<h3>Your query produced no matches&lt;p&gt;".into(),
+            format!("{EMPTY_TITLE}{EMPTY_HEADING}"),
+            format!("{LIST}{EMPTY_TITLE}"),
+            format!("{EMPTY_HEADING}</html>"),
             LIST.replace("count\":2", "count\":1"),
             LIST.replace("0003444", "0001085"),
             LIST.replace("0001085", "9999999"),

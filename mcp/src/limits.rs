@@ -10,6 +10,8 @@ pub const BLAST_PERMITS: usize = 2;
 pub const BLAST_POLL_PERMITS: usize = 8;
 /// Permits for the wiki tools, which wait on HTTP and must never hold a chado permit.
 pub const WIKI_PERMITS: usize = 4;
+/// Slow requests to website search forms must leave database queries free to run.
+pub const WEBSITE_PERMITS: usize = 4;
 pub const MAX_JSON_BYTES: usize = 256 * 1024;
 pub const MAX_FASTA_BYTES: usize = 512 * 1024;
 pub const MAX_ROWS: i64 = 1000;
@@ -25,6 +27,7 @@ pub struct Limits {
     blast: Arc<Semaphore>,
     blast_poll: Arc<Semaphore>,
     wiki: Arc<Semaphore>,
+    website: Arc<Semaphore>,
 }
 
 impl Limits {
@@ -35,6 +38,7 @@ impl Limits {
             blast: Arc::new(Semaphore::new(BLAST_PERMITS)),
             blast_poll: Arc::new(Semaphore::new(BLAST_POLL_PERMITS)),
             wiki: Arc::new(Semaphore::new(WIKI_PERMITS)),
+            website: Arc::new(Semaphore::new(WEBSITE_PERMITS)),
         }
     }
     pub async fn light(&self, tool: &'static str) -> ToolResult<OwnedSemaphorePermit> {
@@ -51,6 +55,9 @@ impl Limits {
     }
     pub async fn wiki(&self, tool: &'static str) -> ToolResult<OwnedSemaphorePermit> {
         acquire(&self.wiki, tool).await
+    }
+    pub async fn website(&self, tool: &'static str) -> ToolResult<OwnedSemaphorePermit> {
+        acquire(&self.website, tool).await
     }
     /// (light, heavy, blast, blast_poll, wiki) permits currently free.
     pub fn available(&self) -> (usize, usize, usize, usize, usize) {
@@ -183,6 +190,16 @@ mod tests {
         );
         drop(held);
         assert!(l.wiki("search_wiki").await.is_ok());
+    }
+    #[tokio::test(start_paused = true)]
+    async fn slow_website_requests_leave_database_permits_free() {
+        let limits = Limits::new();
+        let mut held = Vec::new();
+        for _ in 0..WEBSITE_PERMITS {
+            held.push(limits.website("quick_search").await.unwrap());
+        }
+        assert!(limits.website("quick_search").await.is_err());
+        assert!(limits.heavy("batch_download").await.is_ok());
     }
     #[test]
     fn clamp() {
