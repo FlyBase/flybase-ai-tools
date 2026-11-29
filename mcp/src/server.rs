@@ -176,6 +176,7 @@ impl FlyBaseServer {
             + Self::tool_router_hitlist()
             + Self::tool_router_reference_citations()
             + Self::tool_router_hitlist_table()
+            + Self::tool_router_hitlist_filter()
             + Self::tool_router_map()
             + Self::tool_router_cyto()
             + Self::tool_router_entities()

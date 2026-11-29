@@ -949,6 +949,23 @@ Find aberrations reported to delete or disrupt *Ubx* in complementation tests or
 }
 ```
 
+### Filter a selected list by class or species
+
+`filter_hitlist` applies FlyBase's HitList class and species facets to up to
+5,000 submitted IDs, including repeats. Each ID keeps its first position. Find
+the exact filter choices with `list_options=true`.
+This example selects the genes in the non-melanogaster *Drosophila* group.
+
+```json
+{"name": "filter_hitlist", "arguments": {"ids": ["FBgn0000490", "FBgn0005662", "FBrf0259457"], "classes": ["FBgn"], "species": ["dros"]}}
+```
+
+`ids` contains the entire filtered selection in its original order. The species
+counts summarize the selected classes and the class counts summarize the selected
+species. The website's `dmel` facet includes synthetic records and records with
+no assigned organism. `without_organism` counts returned IDs with no organism
+assignment. Pass the returned IDs into a table, conversion, or batch download.
+
 ## Wiki
 
 `search_wiki`, `get_wiki_page`

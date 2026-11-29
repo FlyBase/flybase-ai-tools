@@ -1,0 +1,36 @@
+record_class	label
+CHEBI	ChEBI
+DOID	Disease Ontology
+FBab	Aberration
+FBal	Allele
+FBba	Balancer
+FBbi	Image Method Ontology
+FBbt	Anatomy Ontology
+FBch	Chemical
+FBcl	Clone
+FBco	Split System Combination
+FBcv	FlyBase Ontology
+FBdv	Development Ontology
+FBgg	Gene Group
+FBgn	Gene
+FBhh	Human Disease Model
+FBig	Physical Interaction
+FBim	Image
+FBlc	Dataset Metadata
+FBmc	Molecular Construct
+FBms	Molecular Segment
+FBpp	Polypeptide
+FBrf	Reference
+FBsf	Sequence Feature
+FBsn	Strain
+FBst	Stock
+FBsv	Stock Ontology
+FBtc	Cell Line
+FBte	Natural Transposon
+FBti	Insertion
+FBto	Experimental Tool
+FBtp	Transgenic Construct
+FBtr	Transcript
+GO	Gene Ontology
+MI	Molecular Interaction Ontology
+SO	Sequence Ontology

@@ -120,7 +120,7 @@ fn table_options(catalog: &'static ViewCatalog, class: &str) -> ToolResult<&'sta
     })
 }
 
-fn source_class(id: &str) -> Option<&str> {
+pub(super) fn source_class(id: &str) -> Option<&str> {
     if let Some(class) = record_id_class(id) {
         return Some(class);
     }
