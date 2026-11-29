@@ -351,6 +351,47 @@ impl RecordXrefs {
             "FBst" => "stock_objects",
             _ => "general",
         };
+        self.scan_associations(id, source, bytes_left, |group| {
+            (targets.is_empty() || targets.contains(group))
+                && match source {
+                    "references" => [
+                        "FBgn", "FBal", "FBtr", "FBpp", "FBtp", "FBti", "FBab", "FBba",
+                    ]
+                    .contains(&group),
+                    "stock_objects" => ["FBgn", "FBal", "FBti", "FBab", "FBba"].contains(&group),
+                    _ => true,
+                }
+        })
+    }
+
+    /// Read the catalog used by the website's HitList Convert action. Its
+    /// directions differ from the record cross-reference table's columns.
+    pub(crate) fn conversion_targets(
+        &self,
+        id: &str,
+        target: &str,
+        bytes_left: &mut u64,
+    ) -> Result<Option<BTreeSet<String>>> {
+        ensure!(target != "FBst", "stock targets use separate release data");
+        let source = if id.starts_with("FBrf") || target == "FBrf" {
+            "references"
+        } else if id.starts_with("FBst") {
+            "stock_objects"
+        } else {
+            "general"
+        };
+        Ok(self
+            .scan_associations(id, source, bytes_left, |group| group == target)?
+            .map(|mut groups| groups.remove(target).unwrap_or_default()))
+    }
+
+    fn scan_associations(
+        &self,
+        id: &str,
+        source: &'static str,
+        bytes_left: &mut u64,
+        include: impl Fn(&str) -> bool,
+    ) -> Result<Option<Groups>> {
         let position: Option<i64> = self
             .offsets
             .lock()
@@ -418,16 +459,7 @@ impl RecordXrefs {
                 "FBmc" | "FBms" => "FBtp",
                 _ => prefix,
             };
-            if (targets.is_empty() || targets.contains(group))
-                && match source {
-                    "references" => [
-                        "FBgn", "FBal", "FBtr", "FBpp", "FBtp", "FBti", "FBab", "FBba",
-                    ]
-                    .contains(&group),
-                    "stock_objects" => ["FBgn", "FBal", "FBti", "FBab", "FBba"].contains(&group),
-                    _ => true,
-                }
-            {
+            if include(group) {
                 groups
                     .entry(group.to_owned())
                     .or_default()

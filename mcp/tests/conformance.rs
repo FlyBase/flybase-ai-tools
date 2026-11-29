@@ -28,12 +28,14 @@ async fn lists_tools_and_calls_list_species() {
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
     names.sort_unstable();
-    assert_eq!(names.len(), 27, "tool count: {names:?}");
+    assert_eq!(names.len(), 29, "tool count: {names:?}");
     for t in [
         "list_species",
         "convert_coordinates",
         "rnaseq_by_region",
         "quick_search",
+        "convert_records",
+        "record_frequencies",
         "rnaseq_profile_search",
         "rnaseq_similar_genes",
         "blast_submit",

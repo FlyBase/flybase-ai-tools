@@ -1,0 +1,45 @@
+record_class	field	label
+FBab	CLASS_OF_ABERRATION	Class of Aberration
+FBab	MUTAGEN	Mutagen
+FBal	MUTAGEN	Mutagen
+FBal	PHENOTYPE_MANIFEST_IN	Anatomy Terms
+FBal	PHENOTYPIC_CLASS	Phenotypic Class
+FBba	ALLELES	Alleles
+FBba	INSERTIONS	Insertions
+FBba	PARENT_ABERRATION	Parent Aberration
+FBcl	COMPUTED_GENES	Computed Genes
+FBcl	LIBRARY	Library
+FBcl	STRAIN	Strain
+FBcl	TISSUE_SOURCE	Tissue Source
+FBcl	TYPE	Type
+FBcl	VECTOR	Vector
+FBgn	FBex:ANATOMY	Expression: Tissue/Location
+FBgn	FBex:ASSAY	Expression: Assay
+FBgn	FBex:STAGE	Expression: Developmental Stage
+FBgn	GO_BIOLOGICAL_PROCESS	Biological Process (GO)
+FBgn	GO_CELLULAR_COMPONENT	Cellular Component (GO)
+FBgn	GO_MOLECULAR_FUNCTION	Molecular Function (GO)
+FBgn	INTERPRO_DOMAINS	InterPro Domains
+FBgn	LOCATION_ARM	Chromosome arm
+FBrf	AUTHORS	Authors
+FBrf	PARENT_PUBLICATION_ABBREVIATION	Journal
+FBrf	PUBLICATION_TYPE	Publication Type
+FBrf	YEAR	Year
+FBsf	COLLECTION	Collection
+FBsf	FEATURE_TYPE	Feature Type
+FBst	COLLECTION	Collection
+FBst	SPECIES	Species
+FBst	STOCK_STATE	Stock State
+FBti	EXPRESSION_STAGE_TISSUE_POSITION	Expression Stage Tissue Position
+FBti	LETHALITY	Lethality
+FBti	LOCATION_ARM	Chromosome Arm
+FBti	PHENOTYPE_MANIFEST_IN	Phenotype Manifest in
+FBti	STERILITY	Sterility
+FBti	VIABILITY_FERTILITY	Viability/Fertility
+FBtp	EXPRESSION_ASSAY_MODE	Expression Assay Mode
+FBtp	EXPRESSION_STAGE	Expression Stage
+FBtp	EXPRESSION_TISSUE_POSITION	Expression Tissue Position
+FBtp	PHENOTYPE_MANIFEST_IN	Phenotype Manifest in
+FBtp	PHENOTYPIC_CLASS	Phenotypic Class
+FBtp	USES	Uses
+FBtr	EVIDENCE_SCORE	Evidence Score

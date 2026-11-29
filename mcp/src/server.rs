@@ -35,7 +35,7 @@ fn prometheus() -> Option<metrics_exporter_prometheus::PrometheusHandle> {
     .clone()
 }
 
-pub const INSTRUCTIONS: &str = "FlyBase MCP server. Start with `resolve` to turn a gene, allele, or other symbol into a FlyBase ID (FBgn..., FBal...); use `validate_ids` for a batch of exact IDs or symbols and `search` for free text. Use `quick_search` to find Dmel genes by protein domain or family. \
+pub const INSTRUCTIONS: &str = "FlyBase MCP server. Start with `resolve` to turn a gene, allele, or other symbol into a FlyBase ID (FBgn..., FBal...); use `validate_ids` for a batch of exact IDs or symbols and `search` for free text. Use `quick_search` to find Dmel genes by protein domain or family. For a list of record IDs, `convert_records` returns related IDs and `record_frequencies` counts field values or returns the members of a category. \
 Use `get_report` with an ID and request only the sections you need; `list_options=true` lists them. `batch_download` returns a table for many IDs. \
 Genome: `get_sequence` (FASTA), `map_features` (what lies in a range), `cytosearch` (cytological bands), `convert_coordinates` (positions between Dmel releases 5 and 6). \
 Vocabularies: `search_vocabulary`, `get_term`, `entities_for_term` with term IDs such as GO:0007219, FBbt:00004729, DOID:162. \
@@ -165,6 +165,7 @@ impl FlyBaseServer {
             + Self::tool_router_vocabulary()
             + Self::tool_router_validate()
             + Self::tool_router_batch()
+            + Self::tool_router_hitlist()
             + Self::tool_router_map()
             + Self::tool_router_cyto()
             + Self::tool_router_entities()

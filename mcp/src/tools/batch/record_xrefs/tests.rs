@@ -71,16 +71,14 @@ impl Fixture {
             writeln!(general, "{source}\tFBal{i:07}").unwrap();
         }
         let mut sources = serde_json::Map::new();
+        let references = "FBrf0015431\tFBgn0000055\n\t\tFBst0000002\n\t\tFBch0000012\n";
+        let bidirectional_references = format!("{references}FBgn0000055\tFBrf0015431\n");
         for (name, contents, records) in [
             ("general", general.as_str(), 3),
-            (
-                "references",
-                "FBrf0015431\tFBgn0000055\n\t\tFBst0000002\n",
-                1,
-            ),
+            ("references", bidirectional_references.as_str(), 2),
             (
                 "stock_objects",
-                "FBst0000002\tFBal0000021\nFBst0000002\nFBst0000002\tFBal0000078_bad_target\nFBst0000002\tFBal0005583\nFBst0000002\tFBba0000025\nFBst0000002\tFBsv:0000101\nFBst0000002\tFBsn0000277\n",
+                "FBst0000002\tFBal0000021\nFBst0000002\nFBst0000002\tFBal0000078_bad_target\nFBst0000002\tFBal0005583\nFBst0000002\tFBba0000025\nFBst0000002\tFBsv:0000101\nFBst0000002\tFBsn0000277\nFBst0000002\tFBco0000001\n",
                 1,
             ),
         ] {
@@ -103,6 +101,12 @@ impl Fixture {
                 "create table offsets(source text,id text,position integer,primary key(source,id));\
              insert into offsets values ('general','FBgn0000055',0),\
                ('references','FBrf0015431',0),('stock_objects','FBst0000002',0);",
+            )
+            .unwrap();
+        offsets
+            .execute(
+                "insert into offsets values ('references','FBgn0000055',?1)",
+                [references.len() as i64],
             )
             .unwrap();
         offsets
@@ -413,6 +417,47 @@ async fn batch_dispatches_both_modes_and_validates_mode_specific_inputs() {
         json!({"mode": "record_cross_references", "ids": ["Fbxl4", "bad\ttoken"], "limit": 1}),
     ] {
         assert_eq!(call_batch(&server, args).await["error"], "invalid_input");
+    }
+}
+
+#[tokio::test]
+async fn hitlist_conversion_uses_its_own_catalog_directions_and_pages_distinct_ids() {
+    let fixture = Fixture::new();
+    let mut server = batch_server().await;
+    server.record_xrefs = Some(Arc::new(fixture.load()));
+    for (inputs, class, expected) in [
+        (vec!["FBgn0000055", "FBgn0000055"], "FBrf", "FBrf0015431"),
+        (vec!["FBrf0015431"], "FBch", "FBch0000012"),
+        (vec!["FBst0000002"], "FBco", "FBco0000001"),
+    ] {
+        let params = serde_json::from_value(json!({"ids": inputs, "target_class": class})).unwrap();
+        let result = server
+            .convert_records(Parameters(params))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(result["ids"], json!([expected]));
+        assert_eq!(result["selected_count"], 1);
+        assert_eq!(result["total"], 1);
+        assert!(result["next_offset"].is_null());
+    }
+    for (offset, expected, next) in [
+        (0, "FBal0000021", json!(1)),
+        (1, "FBal0005583", Value::Null),
+    ] {
+        let params = serde_json::from_value(json!({
+            "ids": ["FBst0000002", "FBst0000002"], "target_class": "FBal", "limit": 1, "offset": offset,
+        })).unwrap();
+        let result = server
+            .convert_records(Parameters(params))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(result["ids"], json!([expected]));
+        assert_eq!(result["total"], 2);
+        assert_eq!(result["next_offset"], next);
     }
 }
 

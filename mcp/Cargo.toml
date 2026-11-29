@@ -42,6 +42,7 @@ sha2 = "0.10"
 regex = "1"
 rusqlite = { version = "0.41", features = ["bundled"] }
 rand = "0.9"
+scraper = { version = "0.29", default-features = false }
 
 [dev-dependencies]
 rmcp = { version = "3.9", features = ["client", "transport-streamable-http-client-reqwest"] }
