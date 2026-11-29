@@ -206,6 +206,20 @@ Use the website QueryBuilder to open the original syntax.
 Regenerate the bundled release catalog with
 `python3 scripts/build_query_templates.py --query-ui /path/to/query-ui --output mcp/data/query_templates.json`.
 
+### QueryBuilder field catalog
+
+Pass `{"field_catalog":{"dataset":"fbal","text":"associated_gene"}}` to
+`query_records` to look up a website field by ID or displayed name. Omit the
+filters to page through every field in website dataset and menu order.
+Each response includes the available datasets and their website defaults.
+The `query_records_selectors` array lists the output record class, typed fields, operators and
+dictionary availability in the installed query index. An empty array means
+the field has no corresponding typed selector. A null value means the index
+is unavailable. The website assigns upload field IDs per browser session.
+
+Regenerate the bundled menu with
+`python3 scripts/build_query_field_catalog.py --query-ui /path/to/query-ui --output mcp/data/query_field_catalog.json`.
+
 ### Saved QueryBuilder files
 
 Within `query_records`, pass `{"saved_query":{"action":"open","query_text":"..."}}`

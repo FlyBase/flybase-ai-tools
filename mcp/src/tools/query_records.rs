@@ -1,10 +1,12 @@
+mod field_catalog;
 mod saved_query;
 mod templates;
 
 use self::templates::TemplateRequest;
 use crate::{
     backends::query_records::{
-        Clause, MAX_CLAUSES, MAX_WITHIN_IDS, QueryRecords, RecordClass, SpeciesScope, TOOL, invalid,
+        Clause, Field, MAX_CLAUSES, MAX_WITHIN_IDS, QueryRecords, RecordClass, SpeciesScope, TOOL,
+        invalid,
     },
     error::{ToolError, ToolResult},
     limits::clamp_limit,
@@ -21,6 +23,8 @@ use serde_json::{Value, json};
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueryRecordsParams {
+    /// Browse original QueryBuilder field names and types and see which typed MCP selectors can search them. Use by itself with optional paging.
+    pub field_catalog: Option<field_catalog::FieldCatalogRequest>,
     /// Open, edit, start or run a portable website query file. Run also accepts paging and within_ids.
     pub saved_query: Option<saved_query::SavedQuery>,
     /// Browse original website QueryBuilder templates by target and keyword, or retrieve one by ID. Use by itself with optional paging on lists.
@@ -49,7 +53,7 @@ pub struct QueryRecordsParams {
 impl FlyBaseServer {
     #[tool(
         name = "query_records",
-        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file."
+        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file."
     )]
     pub async fn query_records(
         &self,
@@ -65,6 +69,21 @@ impl FlyBaseServer {
             || p.species.is_some()
             || p.dictionary.is_some()
             || p.list_options.is_some();
+        if let Some(request) = p.field_catalog {
+            if has_field_args
+                || p.within_ids.is_some()
+                || p.saved_query.is_some()
+                || p.templates.is_some()
+            {
+                return Err(invalid("field_catalog", "use alone with optional paging"));
+            }
+            return request.respond(
+                &self.release,
+                self.query_records.as_deref(),
+                p.limit,
+                p.offset,
+            );
+        }
         let mut saved_text = None;
         if let Some(request) = p.saved_query.take() {
             let is_run = matches!(request, saved_query::SavedQuery::Run { .. });
@@ -241,6 +260,18 @@ fn paged(envelope: Envelope, total: i64, offset: i64, length: usize) -> CallTool
         .finish()
 }
 
+fn selector_metadata(backend: &QueryRecords, class: RecordClass, field: &Field) -> Value {
+    json!({
+        "field": field.key,
+        "website_field": field.website_field,
+        "label": field.label,
+        "kind": field.kind(),
+        "operators": field.operators(),
+        "dictionary": backend.dictionary_info(class, field.key).is_some(),
+        "dictionary_operator": field.dictionary_operator(),
+    })
+}
+
 fn query_options(backend: &QueryRecords, selected: Option<RecordClass>) -> Value {
     let options = RecordClass::ALL
         .into_iter()
@@ -249,17 +280,7 @@ fn query_options(backend: &QueryRecords, selected: Option<RecordClass>) -> Value
             let fields: Vec<_> = backend
                 .fields(class)
                 .iter()
-                .map(|field| {
-                    json!({
-                        "field": field.key,
-                        "website_field": field.website_field,
-                        "label": field.label,
-                        "kind": field.kind(),
-                        "operators": field.operators(),
-                        "dictionary": backend.dictionary_info(class, field.key).is_some(),
-                        "dictionary_operator": field.dictionary_operator(),
-                    })
-                })
+                .map(|field| selector_metadata(backend, class, field))
                 .collect();
             let mut species = Vec::new();
             if class.uses_website_species_choices() {

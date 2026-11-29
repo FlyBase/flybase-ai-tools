@@ -1,0 +1,3023 @@
+{
+  "release": "FB2026_03",
+  "datasets": [
+    {
+      "dataset": "fbgn",
+      "default": "fbgn-all",
+      "fields": [
+        {
+          "field": "fbgn-ALLELES_CARRIED_ON_TRANSGENIC_CONSTRUCTS",
+          "name": "Symbol: alleles carried on transgenic constructs",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-ANNOTATED_POLYPEPTIDES",
+          "name": "Symbol: annotated polypeptides",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-ANNOTATED_TRANSCRIPTS",
+          "name": "Symbol: annotated transcripts",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-ANNOTATION_SYMBOL",
+          "name": "Symbol: annotation symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-ANTIBODY_INFORMATION",
+          "name": "Text: antibody information",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-ARTHROPODA_ORTHOLOGS",
+          "name": "Text: ARTHROPODA_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-CDNA_CLONES_END_SEQUENCED_BDGP",
+          "name": "Text: cDNA clones end sequenced bdgp",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-CDNA_CLONES_END_SEQUENCED_OTHER",
+          "name": "Text: cDNA clones end sequenced other",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-CDNA_CLONES_FULLY_SEQUENCED_BDGP",
+          "name": "Text: cDNA clones fully sequenced bdgp",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-CDNA_CLONES_FULLY_SEQUENCED_OTHER",
+          "name": "Text: cDNA clones fully sequenced other",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-CHARACTERIZATION_CONSTRUCT",
+          "name": "Symbol: characterization construct",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-CHARACTERIZATION_STATUS",
+          "name": "CV-like: characterization status",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbgn-CLASSICAL_ALLELES",
+          "name": "Symbol: classical alleles",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-COMPONENT_GENES",
+          "name": "Symbol: component genes",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-CROSS_REFERENCES",
+          "name": "cross references",
+          "type": "id"
+        },
+        {
+          "field": "fbgn-CYTOGENETIC_MAP",
+          "name": "Map: cytogenetic map",
+          "type": "cloc"
+        },
+        {
+          "field": "fbgn-C_ELEGANS_ORTHOLOGS",
+          "name": "Text: C_ELEGANS_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-DIPTERA_ORTHOLOGS",
+          "name": "Text: DIPTERA_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-DISCOVERER",
+          "name": "Text: discoverer",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-DISRUPTED_IN",
+          "name": "Symbol: disrupted in",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-DROSOPHILA_ORTHOLOGS",
+          "name": "Text: DROSOPHILA_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-DUPLICATED_IN",
+          "name": "Symbol: duplicated in",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-D_MELANOGASTER_ORTHOLOGS",
+          "name": "Text: D_MELANOGASTER_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-D_RERIO_ORTHOLOGS",
+          "name": "Text: D_RERIO_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-ENCODED_BY",
+          "name": "Symbol: encoded by",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-ETYMOLOGY",
+          "name": "Text: etymology",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-EXPERIMENTAL_CYTOLOGY",
+          "name": "Text: experimental cytology",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-EXPERIMENTAL_CYTOLOGY_NOTE",
+          "name": "Text: experimental cytology note",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-EXPERIMENTAL_RECOMBINATION_DATA",
+          "name": "Text: experimental recombination data",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-EXPERIMENTAL_RECOMBINATION_LEFT_OF",
+          "name": "Text: experimental recombination left of",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-EXPERIMENTAL_RECOMBINATION_NOTE",
+          "name": "Text: experimental recombination note",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-EXPERIMENTAL_RECOMBINATION_RIGHT_OF",
+          "name": "Text: experimental recombination right of",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-EXPRESSION_CLUSTERS",
+          "name": "Text: EXPRESSION_CLUSTERS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-EXPRESSION_DEDUCED_FROM_REPORTERS",
+          "name": "Symbol: expression deduced from reporters",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbgn-FEATURE_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbgn-GENE_MODEL_COMMENT",
+          "name": "Text: gene model comment",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-GENE_MODEL_STATUS",
+          "name": "CV-like: gene model status",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbgn-GENE_SNAPSHOT",
+          "name": "Text: GENE_SNAPSHOT",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-GENOMIC_CLONES",
+          "name": "Symbol: genomic clones",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbgn-GO_BIOLOGICAL_PROCESS",
+          "name": "CV: GO biological process",
+          "type": "cv"
+        },
+        {
+          "field": "fbgn-GO_CELLULAR_COMPONENT",
+          "name": "CV: GO cellular component",
+          "type": "cv"
+        },
+        {
+          "field": "fbgn-GO_MOLECULAR_FUNCTION",
+          "name": "CV: GO molecular function",
+          "type": "cv"
+        },
+        {
+          "field": "fbgn-HEAT_SHOCK_CONSTRUCT",
+          "name": "Symbol: heat shock construct",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-H_SAPIENS_ORTHOLOGS",
+          "name": "Text: H_SAPIENS_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-IDENTIFICATION",
+          "name": "Text: identification",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-INSECTA_ORTHOLOGS",
+          "name": "Text: INSECTA_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-INSERTION_OF_ENHANCER_TRAP",
+          "name": "Symbol: insertion of enhancer trap",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-INSERTION_OF_ENHANCER_TRAP_BINARY_SYSTEM",
+          "name": "Symbol: insertion of enhancer trap binary system",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-INSERTION_OF_MOBILE_ACTIVATING_ELEMENT",
+          "name": "Symbol: insertion of mobile activating element",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-INTERPRO_DOMAINS",
+          "name": "interpro domains",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbgn-LINKOUTS",
+          "name": "linkouts",
+          "type": "id"
+        },
+        {
+          "field": "fbgn-LOCATION_ARM",
+          "name": "Text: Map: location arm",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-LOCATION_MAX",
+          "name": "Map: location max",
+          "type": "int"
+        },
+        {
+          "field": "fbgn-LOCATION_MIN",
+          "name": "Map: location min",
+          "type": "int"
+        },
+        {
+          "field": "fbgn-LOCATION_STRAND",
+          "name": "Map: location strand",
+          "type": "int"
+        },
+        {
+          "field": "fbgn-MAPPED_FEATURES_MUTATIONS",
+          "name": "Text: mapped features mutations",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-MEMBER_GENE_OF",
+          "name": "Symbol: member gene of",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-METAZOA_ORTHOLOGS",
+          "name": "Text: METAZOA_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-ME_30_DT_TEXT_SUMMARY",
+          "name": "Text: ME_30_DT_TEXT_SUMMARY",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-MISC_INSERTIONS",
+          "name": "Symbol: misc insertions",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-M_MUSCULUS_ORTHOLOGS",
+          "name": "Text: M_MUSCULUS_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-NAME",
+          "name": "Text: name",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-NAME_SYNONYMS",
+          "name": "Text: name synonyms",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-NOT_DISRUPTED_IN",
+          "name": "Symbol: not disrupted in",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-NOT_DUPLICATED_IN",
+          "name": "Symbol: not duplicated in",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-NUMBER_OF_TRANSCRIPTS",
+          "name": "Text: NUMBER_OF_TRANSCRIPTS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-NUMBER_OF_UNIQUE_POLYPEPTIDES",
+          "name": "Text: NUMBER_OF_UNIQUE_POLYPEPTIDES",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-OTHER_OTHER_COMMENTS",
+          "name": "Text: other comments",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-PARTIALLY_DISRUPTED_IN",
+          "name": "Symbol: partially disrupted in",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-PARTIALLY_DUPLICATED_IN",
+          "name": "Symbol: partially duplicated in",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-PATHWAY",
+          "name": "Text: PATHWAY",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-POLYPEPTIDE_COMMENTS",
+          "name": "Text: polypeptide comments",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-POLYPEPTIDE_EXPRESSION",
+          "name": "Text: POLYPEPTIDE_EXPRESSION",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-POLYPEPTIDE_EXPRESSION_ADDITIONAL_DATA",
+          "name": "Text: polypeptide expression additional data",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-POLYPEPTIDE_EXPRESSION_MARKER_FOR",
+          "name": "Text: polypeptide expression marker for",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-RECOMBINATION_MAP",
+          "name": "Text: recombination map",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-REFSEQ_POLYPEPTIDE",
+          "name": "RefSeq polypeptide",
+          "type": "id"
+        },
+        {
+          "field": "fbgn-REFSEQ_TRANSCRIPT",
+          "name": "RefSeq transcript",
+          "type": "id"
+        },
+        {
+          "field": "fbgn-RELATIONSHIP_TO_OTHER_GENES_ADDITIONAL_COMMENTS",
+          "name": "Text: relationship to other genes additional comments",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-REPORTED_POLYPEPTIDE_SIZES",
+          "name": "Text: reported polypeptide sizes",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-REPORTED_TRANSCRIPT_SIZES",
+          "name": "Text: reported transcript sizes",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-REPORTER_CONSTRUCT",
+          "name": "Symbol: reporter construct",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-R_NORVEGICUS_ORTHOLOGS",
+          "name": "Text: R_NORVEGICUS_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbgn-SEQUENCES_SUPPORTING_GENE_MODEL",
+          "name": "Text: sequences supporting gene model",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-SOURCE_FOR_DATABASE_IDENTITY_OF",
+          "name": "Text: source for database identity of",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-SOURCE_FOR_DATABASE_MERGE_OF",
+          "name": "Text: source for database merge of",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-SO_TERMS",
+          "name": "CV: SO terms",
+          "type": "cv"
+        },
+        {
+          "field": "fbgn-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbgn-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbgn-STOCKS",
+          "name": "Symbol: stocks",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-STOCK_NOTES_ON_AVAILABILITY",
+          "name": "Text: stock notes on availability",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-SUBUNIT_STRUCTURE",
+          "name": "Text: SUBUNIT_STRUCTURE",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-SUMMARY_GENETIC_INTERACTIONS",
+          "name": "Text: summary genetic interactions",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-SUMMARY_PHYSICAL_INTERACTIONS",
+          "name": "Text: SUMMARY_PHYSICAL_INTERACTIONS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-S_CEREVISIAE_ORTHOLOGS",
+          "name": "Text: S_CEREVISIAE_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-S_POMBE_ORTHOLOGS",
+          "name": "Text: S_POMBE_ORTHOLOGS",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-TAGS",
+          "name": "Text: tags",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-TAG_OR_FOREIGN_GENE_DATA",
+          "name": "Text: TAG_OR_FOREIGN_GENE_DATA",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-TRANSCRIPT_COMMENTS",
+          "name": "Text: transcript comments",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-TRANSCRIPT_EXPRESSION",
+          "name": "Text: TRANSCRIPT_EXPRESSION",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-TRANSCRIPT_EXPRESSION_ADDITIONAL_DATA",
+          "name": "Text: transcript expression additional data",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-TRANSCRIPT_EXPRESSION_MARKER_FOR",
+          "name": "Text: transcript expression marker for",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-TRANSCRIPT_SUBCELLULAR_LOCALIZATION_CVTERM",
+          "name": "CV: transcript subcellular localization cvterm",
+          "type": "cv"
+        },
+        {
+          "field": "fbgn-UAS_CONSTRUCT",
+          "name": "Symbol: uas construct",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-UNIPROT_FUNCTION",
+          "name": "Text: UNIPROT_FUNCTION",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-UNIPROT_PROTEIN_FAMILY",
+          "name": "Text: UNIPROT_PROTEIN_FAMILY",
+          "type": "text"
+        },
+        {
+          "field": "fbgn-VITAL_REPORTER_CONSTRUCT",
+          "name": "Symbol: vital reporter construct",
+          "type": "symbol"
+        },
+        {
+          "field": "fbgn-X_TROPICALIS_ORTHOLOGS",
+          "name": "Text: X_TROPICALIS_ORTHOLOGS",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "dataset": "fbal",
+      "default": "fbal-all",
+      "fields": [
+        {
+          "field": "fbal-ALLELE_CLASS",
+          "name": "CV: allele class",
+          "type": "cv"
+        },
+        {
+          "field": "fbal-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbal-ASSOCIATED_GENE",
+          "name": "Symbol: associated gene",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-ASSOCIATED_INSERTION",
+          "name": "Text: ASSOCIATED_INSERTION",
+          "type": "text"
+        },
+        {
+          "field": "fbal-ASSOCIATED_SEQUENCE_FEATURES",
+          "name": "Text: ASSOCIATED_SEQUENCE_FEATURES",
+          "type": "text"
+        },
+        {
+          "field": "fbal-CARRIED_IN_CONSTRUCT",
+          "name": "Symbol: carried in construct",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-CAUSED_BY_ABERRATION",
+          "name": "Symbol: caused by aberration",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbal-COMPLEMENTATION_RESCUE_COMMENTS",
+          "name": "Text: complementation rescue comments",
+          "type": "text"
+        },
+        {
+          "field": "fbal-COMPLEMENTS",
+          "name": "Symbol: complements",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-CROSS_REFERENCES",
+          "name": "cross references",
+          "type": "id"
+        },
+        {
+          "field": "fbal-CYTOLOGY",
+          "name": "Text: cytology",
+          "type": "text"
+        },
+        {
+          "field": "fbal-DISCOVERER",
+          "name": "Text: discoverer",
+          "type": "text"
+        },
+        {
+          "field": "fbal-FAILS_TO_COMPLEMENT",
+          "name": "Symbol: fails to complement",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-FAILS_TO_RESCUE",
+          "name": "Symbol: fails to rescue",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbal-GENBANK_DATA",
+          "name": "Text: genbank data",
+          "type": "text"
+        },
+        {
+          "field": "fbal-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbal-HUMAN_DISEASE_INTERACTIONS",
+          "name": "CV: human disease interactions",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbal-HUMAN_DISEASE_MODELS",
+          "name": "CV: Human disease models",
+          "type": "cv"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_ENHANCED_BY",
+          "name": "Text: interactions phenotype class enhanced by",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_ENHANCER_OF",
+          "name": "Text: interactions phenotype class enhancer of",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_NOT_ENHANCED_BY",
+          "name": "Text: interactions phenotype class not enhanced by",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_NOT_ENHANCER_OF",
+          "name": "Text: interactions phenotype class not enhancer of",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_NOT_SUPPRESSED_BY",
+          "name": "Text: interactions phenotype class not suppressed by",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_NOT_SUPPRESSOR_OF",
+          "name": "Text: interactions phenotype class not suppressor of",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_OTHER",
+          "name": "Text: interactions phenotype class other",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_SUPPRESSED_BY",
+          "name": "Text: interactions phenotype class suppressed by",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_CLASS_SUPPRESSOR_OF",
+          "name": "Text: interactions phenotype class suppressor of",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_ENHANCED_BY",
+          "name": "Text: interactions phenotype manifest enhanced by",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_ENHANCER_OF",
+          "name": "Text: interactions phenotype manifest enhancer of",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_NOT_ENHANCED_BY",
+          "name": "Text: interactions phenotype manifest not enhanced by",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_NOT_ENHANCER_OF",
+          "name": "Text: interactions phenotype manifest not enhancer of",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_NOT_SUPPRESSED_BY",
+          "name": "Text: interactions phenotype manifest not suppressed by",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_NOT_SUPPRESSOR_OF",
+          "name": "Text: interactions phenotype manifest not suppressor of",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_OTHER",
+          "name": "Text: interactions phenotype manifest other",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_SUPPRESSED_BY",
+          "name": "Text: interactions phenotype manifest suppressed by",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTIONS_PHENOTYPE_MANIFEST_SUPPRESSOR_OF",
+          "name": "Text: interactions phenotype manifest suppressor of",
+          "type": "text"
+        },
+        {
+          "field": "fbal-INTERACTION_COMMENTS",
+          "name": "Text: interaction comments",
+          "type": "text"
+        },
+        {
+          "field": "fbal-LINKOUTS",
+          "name": "linkouts",
+          "type": "id"
+        },
+        {
+          "field": "fbal-MUTAGEN",
+          "name": "CV: mutagen",
+          "type": "cv"
+        },
+        {
+          "field": "fbal-MUTATIONS_MAPPED_TO_GENOME",
+          "name": "Text: MUTATIONS_MAPPED_TO_GENOME",
+          "type": "text"
+        },
+        {
+          "field": "fbal-NAME",
+          "name": "Text: name",
+          "type": "text"
+        },
+        {
+          "field": "fbal-NAME_SYNONYMS",
+          "name": "Text: name synonyms",
+          "type": "text"
+        },
+        {
+          "field": "fbal-NATURE_OF_LESION",
+          "name": "Text: nature of lesion",
+          "type": "text"
+        },
+        {
+          "field": "fbal-NOTES_ON_ORIGIN",
+          "name": "Text: notes on origin",
+          "type": "text"
+        },
+        {
+          "field": "fbal-NOT_RESCUED_BY",
+          "name": "Symbol: not rescued by",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-PARTIALLY_COMPLEMENTS",
+          "name": "Symbol: partially complements",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-PARTIALLY_RESCUED_BY",
+          "name": "Symbol: partially rescued by",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-PARTIALLY_RESCUES",
+          "name": "Symbol: partially rescues",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-PHENOTYPE_DETAILED_DESCRIPTION",
+          "name": "Text: phenotype detailed description",
+          "type": "text"
+        },
+        {
+          "field": "fbal-PHENOTYPE_MANIFEST_IN",
+          "name": "CV: phenotype manifest in",
+          "type": "cv"
+        },
+        {
+          "field": "fbal-PHENOTYPIC_CLASS",
+          "name": "CV: phenotypic class",
+          "type": "cv"
+        },
+        {
+          "field": "fbal-PROGENITOR",
+          "name": "Symbol: progenitor",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-PROMOTED_CLASS",
+          "name": "CV: promoted class",
+          "type": "cv"
+        },
+        {
+          "field": "fbal-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbal-RESCUED_BY",
+          "name": "Symbol: rescued by",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-RESCUES",
+          "name": "Symbol: rescues",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbal-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbal-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbal-STOCKS",
+          "name": "Symbol: stocks",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-STOCK_NOTES_ON_AVAILABILITY",
+          "name": "Text: stock notes on availability",
+          "type": "text"
+        },
+        {
+          "field": "fbal-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fbal-TAGGED_WITH",
+          "name": "Text: tagged with",
+          "type": "text"
+        },
+        {
+          "field": "fbal-TAGS",
+          "name": "Text: tags",
+          "type": "text"
+        },
+        {
+          "field": "fbal-TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbal-XENOGENETIC_INTERACTION_COMMENTS",
+          "name": "Text: xenogenetic interaction comments",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "dataset": "fbab",
+      "default": "fbab-all",
+      "fields": [
+        {
+          "field": "fbab-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbab-BALANCER_GENOTYPE_VARIANTS",
+          "name": "Symbol: balancer genotype variants",
+          "type": "symbol"
+        },
+        {
+          "field": "fbab-BREAKPOINTS",
+          "name": "Text: breakpoints",
+          "type": "text"
+        },
+        {
+          "field": "fbab-CARRIES_ALLELES",
+          "name": "Symbol: carries alleles",
+          "type": "symbol"
+        },
+        {
+          "field": "fbab-CAUSES_ALLELES",
+          "name": "Symbol: causes alleles",
+          "type": "symbol"
+        },
+        {
+          "field": "fbab-CLASS_OF_ABERRATION",
+          "name": "CV: class of aberration",
+          "type": "cv"
+        },
+        {
+          "field": "fbab-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMMENTS_ON_CYTOLOGY",
+          "name": "Text: comments on cytology",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMPLEMENTATION_DELETED_DISRUPTED",
+          "name": "Text: complementation deleted disrupted",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMPLEMENTATION_DUPLICATED",
+          "name": "Text: complementation duplicated",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMPLEMENTATION_NOT_DELETED_DISRUPTED",
+          "name": "Text: complementation not deleted disrupted",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMPLEMENTATION_NOT_DUPLICATED",
+          "name": "Text: complementation not duplicated",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMPLEMENTATION_PARTIALLY_DELETED_DISRUPTED",
+          "name": "Text: complementation partially deleted disrupted",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMPLEMENTATION_PARTIALLY_DUPLICATED",
+          "name": "Text: complementation partially duplicated",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMPUTED_AFFECTED_GENES",
+          "name": "Text: COMPUTED_AFFECTED_GENES",
+          "type": "text"
+        },
+        {
+          "field": "fbab-COMPUTED_BREAKPOINTS",
+          "name": "Text: computed breakpoints",
+          "type": "text"
+        },
+        {
+          "field": "fbab-CROSS_REFERENCES",
+          "name": "cross references",
+          "type": "id"
+        },
+        {
+          "field": "fbab-CYTOLOGICAL_ORDER",
+          "name": "Text: cytological order",
+          "type": "text"
+        },
+        {
+          "field": "fbab-DELETED_SEGMENT",
+          "name": "Text: deleted segment",
+          "type": "text"
+        },
+        {
+          "field": "fbab-DISCOVERER",
+          "name": "Text: discoverer",
+          "type": "text"
+        },
+        {
+          "field": "fbab-DUPLICATED_SEGMENT",
+          "name": "Text: duplicated segment",
+          "type": "text"
+        },
+        {
+          "field": "fbab-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbab-FEATURE_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbab-FORMALIZED_GENETIC_DATA",
+          "name": "Text: formalized genetic data",
+          "type": "text"
+        },
+        {
+          "field": "fbab-GENETIC_MAPPING_INFO",
+          "name": "Text: genetic mapping info",
+          "type": "text"
+        },
+        {
+          "field": "fbab-GENE_DELETION_DUPLICATION_COMMENTS",
+          "name": "Text: gene deletion duplication comments",
+          "type": "text"
+        },
+        {
+          "field": "fbab-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbab-IN_COMBINATION_WITH_OTHER_ABERRATIONS",
+          "name": "Text: in combination with other aberrations",
+          "type": "text"
+        },
+        {
+          "field": "fbab-LINKOUTS",
+          "name": "linkouts",
+          "type": "id"
+        },
+        {
+          "field": "fbab-MEMBER_OF_LARGE_SCALE_DATASET",
+          "name": "Text: MEMBER_OF_LARGE_SCALE_DATASET",
+          "type": "text"
+        },
+        {
+          "field": "fbab-MOLECULAR_DELETES",
+          "name": "Text: molecular deletes",
+          "type": "text"
+        },
+        {
+          "field": "fbab-MOLECULAR_DUPLICATED",
+          "name": "Text: molecular duplicated",
+          "type": "text"
+        },
+        {
+          "field": "fbab-MOLECULAR_NOT_DELETED",
+          "name": "Text: molecular not deleted",
+          "type": "text"
+        },
+        {
+          "field": "fbab-MOLECULAR_NOT_DUPLICATED",
+          "name": "Text: molecular not duplicated",
+          "type": "text"
+        },
+        {
+          "field": "fbab-MOLECULAR_PARTIALLY_DELETES",
+          "name": "Text: molecular partially deletes",
+          "type": "text"
+        },
+        {
+          "field": "fbab-MOLECULAR_PARTIALLY_DUPLICATED",
+          "name": "Text: molecular partially duplicated",
+          "type": "text"
+        },
+        {
+          "field": "fbab-MUTAGEN",
+          "name": "CV: mutagen",
+          "type": "cv"
+        },
+        {
+          "field": "fbab-NAME",
+          "name": "Text: name",
+          "type": "text"
+        },
+        {
+          "field": "fbab-NAME_SYNONYMS",
+          "name": "Text: name synonyms",
+          "type": "text"
+        },
+        {
+          "field": "fbab-NOT_IN_COMBINATION_WITH_OTHER_ABERRATIONS",
+          "name": "Text: not in combination with other aberrations",
+          "type": "text"
+        },
+        {
+          "field": "fbab-ORIGIN_COMMENTS",
+          "name": "Text: origin comments",
+          "type": "text"
+        },
+        {
+          "field": "fbab-OTHER_COMMENTS",
+          "name": "Text: other comments",
+          "type": "text"
+        },
+        {
+          "field": "fbab-PROGENITORS",
+          "name": "Symbol: progenitors",
+          "type": "symbol"
+        },
+        {
+          "field": "fbab-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbab-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbab-SEGMENT_OF_INTEREST",
+          "name": "Text: SEGMENT_OF_INTEREST",
+          "type": "text"
+        },
+        {
+          "field": "fbab-SEPARABLE_COMPONENTS",
+          "name": "Symbol: separable components",
+          "type": "symbol"
+        },
+        {
+          "field": "fbab-SEQUENCE_COORDINATES",
+          "name": "Text: sequence coordinates",
+          "type": "text"
+        },
+        {
+          "field": "fbab-SEQUENCE_CROSSREFERENCES",
+          "name": "sequence crossreferences",
+          "type": "id"
+        },
+        {
+          "field": "fbab-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbab-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbab-STOCKS",
+          "name": "Symbol: stocks",
+          "type": "symbol"
+        },
+        {
+          "field": "fbab-STOCK_NOTES_ON_AVAILABILITY",
+          "name": "Text: stock notes on availability",
+          "type": "text"
+        },
+        {
+          "field": "fbab-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbab-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fbab-TRANSPOSON_INSERTIONS",
+          "name": "Symbol: transposon insertions",
+          "type": "symbol"
+        }
+      ]
+    },
+    {
+      "dataset": "fbba",
+      "default": "fbba-all",
+      "fields": [
+        {
+          "field": "fbba-ALLELES",
+          "name": "Symbol: alleles",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbba-DESCRIBED_AS_BALANCER",
+          "name": "described as balancer",
+          "type": "int"
+        },
+        {
+          "field": "fbba-DISCOVERER",
+          "name": "Text: discoverer",
+          "type": "text"
+        },
+        {
+          "field": "fbba-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbba-FEATURE_TYPE",
+          "name": "Text: FEATURE_TYPE",
+          "type": "text"
+        },
+        {
+          "field": "fbba-GENES_NOT_SUBJECT_TO_PEV",
+          "name": "Symbol: genes not subject to pev",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-GENES_SHOWING_DOMINANT_PEV",
+          "name": "Symbol: genes showing dominant pev",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-GENES_SUBJECT_TO_PEV",
+          "name": "Symbol: genes subject to pev",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbba-INSERTIONS",
+          "name": "Symbol: insertions",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-NAME_SYNONYMS",
+          "name": "Text: name synonyms",
+          "type": "text"
+        },
+        {
+          "field": "fbba-OTHER_INFORMATION",
+          "name": "Text: other information",
+          "type": "text"
+        },
+        {
+          "field": "fbba-PARENT_ABERRATION",
+          "name": "Symbol: parent aberration",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-PARENT_CYTOLOGY",
+          "name": "Text: parent cytology",
+          "type": "text"
+        },
+        {
+          "field": "fbba-PROGENITOR",
+          "name": "Symbol: progenitor",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbba-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbba-SHORT_GENOTYPE",
+          "name": "Symbol: short genotype",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbba-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbba-STOCKS",
+          "name": "Symbol: stocks",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-STOCK_NOTES_ON_AVAILABILITY",
+          "name": "Text: stock notes on availability",
+          "type": "text"
+        },
+        {
+          "field": "fbba-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbba-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        }
+      ]
+    },
+    {
+      "dataset": "fbtp",
+      "default": "fbtp-all",
+      "fields": [
+        {
+          "field": "fbtp-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-ASSOCIATED_INSERTIONS",
+          "name": "Symbol: associated insertions",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtp-ASSOCIATED_SEQUENCE_DATA",
+          "name": "Text: associated sequence data",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-ASSOCIATED_SEQUENCE_FEATURES",
+          "name": "Text: ASSOCIATED_SEQUENCE_FEATURES",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-CLONING_SITES",
+          "name": "Text: cloning sites",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-COMPONENT_ALLELES",
+          "name": "Symbol: component alleles",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtp-DESCENDANTS",
+          "name": "Symbol: descendants",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtp-DESCRIPTION",
+          "name": "Text: description",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-EXPRESSION_ADDITIONAL_INFORMATION",
+          "name": "Text: EXPRESSION_ADDITIONAL_INFORMATION",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-EXPRESSION_DATA",
+          "name": "Text: expression data",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-EXPRESSION_MARKER_FOR",
+          "name": "Text: expression marker for",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbtp-FEATURE_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbtp-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbtp-HAS_IMAGE",
+          "name": "Text: HAS_IMAGE",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-LEFT_END",
+          "name": "Text: left end",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-NAME",
+          "name": "Text: name",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-NAME_SYNONYMS",
+          "name": "Text: name synonyms",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-OTHER_INFORMATION",
+          "name": "Text: other information",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-PHENOTYPE_MANIFEST_IN",
+          "name": "CV: phenotype manifest in",
+          "type": "cv"
+        },
+        {
+          "field": "fbtp-PHENOTYPIC_CLASS",
+          "name": "CV: phenotypic class",
+          "type": "cv"
+        },
+        {
+          "field": "fbtp-PROGENITORS",
+          "name": "Symbol: progenitors",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtp-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-REFLECTS_EXPRESSION_OF",
+          "name": "Text: reflects expression of",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-REPORTER_EXPRESSION",
+          "name": "Text: REPORTER_EXPRESSION",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-RIGHT_END",
+          "name": "Text: right end",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbtp-SEGMENTS",
+          "name": "Symbol: segments",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtp-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbtp-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbtp-STOCKS",
+          "name": "Symbol: stocks",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtp-STOCK_NOTES_ON_AVAILABILITY",
+          "name": "Text: stock notes on availability",
+          "type": "text"
+        },
+        {
+          "field": "fbtp-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtp-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtp-TOTAL_SIZE",
+          "name": "total size",
+          "type": "int"
+        },
+        {
+          "field": "fbtp-USES",
+          "name": "CV: uses",
+          "type": "cv-like"
+        }
+      ]
+    },
+    {
+      "dataset": "fbte",
+      "default": "fbte-all",
+      "fields": [
+        {
+          "field": "fbte-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbte-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbte-COMPLETE_ELEMENT",
+          "name": "Text: complete element",
+          "type": "text"
+        },
+        {
+          "field": "fbte-COMPONENT_GENES",
+          "name": "Symbol: component genes",
+          "type": "symbol"
+        },
+        {
+          "field": "fbte-COPY_NUMBER_AND_COMMENTS",
+          "name": "Text: copy number and comments",
+          "type": "text"
+        },
+        {
+          "field": "fbte-CROSS_REFERENCES",
+          "name": "cross references",
+          "type": "id"
+        },
+        {
+          "field": "fbte-CURATED_DROSOPHILID_ORTHOLOGS",
+          "name": "Symbol: curated drosophilid orthologs",
+          "type": "symbol"
+        },
+        {
+          "field": "fbte-ETYMOLOGY",
+          "name": "Text: etymology",
+          "type": "text"
+        },
+        {
+          "field": "fbte-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbte-FEATURE_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbte-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbte-INSERTIONS_IN_OTHER_GENOMES",
+          "name": "Symbol: insertions in other genomes",
+          "type": "symbol"
+        },
+        {
+          "field": "fbte-INSERTIONS_IN_SEQUENCED_GENOME",
+          "name": "Symbol: insertions in sequenced genome",
+          "type": "symbol"
+        },
+        {
+          "field": "fbte-LINKOUTS",
+          "name": "linkouts",
+          "type": "id"
+        },
+        {
+          "field": "fbte-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbte-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbte-SIZE",
+          "name": "size",
+          "type": "int"
+        },
+        {
+          "field": "fbte-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbte-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbte-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbte-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fbte-TERMINAL_REPEAT",
+          "name": "Text: terminal repeat",
+          "type": "text"
+        },
+        {
+          "field": "fbte-TRANSPOSON_TYPE",
+          "name": "CV: transposon type",
+          "type": "cv"
+        }
+      ]
+    },
+    {
+      "dataset": "fbti",
+      "default": "fbti-all",
+      "fields": [
+        {
+          "field": "fbti-AFFECTED_GENES",
+          "name": "Symbol: affected genes",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbti-ASSOCIATED_ALLELES",
+          "name": "Text: ASSOCIATED_ALLELES",
+          "type": "text"
+        },
+        {
+          "field": "fbti-CHROMOSOMAL_LOCATION_ARM",
+          "name": "Text: Map: chromosomal location arm",
+          "type": "text"
+        },
+        {
+          "field": "fbti-CHROMOSOMAL_LOCATION_CYTOLOCATION",
+          "name": "Map: chromosomal location cytolocation",
+          "type": "cloc"
+        },
+        {
+          "field": "fbti-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbti-COMMENTS_CONCERNING_LOCATION",
+          "name": "Text: COMMENTS_CONCERNING_LOCATION",
+          "type": "text"
+        },
+        {
+          "field": "fbti-COMPUTED_CYTOLOGICAL_LOCATION",
+          "name": "Map: computed cytological location",
+          "type": "cloc"
+        },
+        {
+          "field": "fbti-COMPUTED_CYTOLOGICAL_LOCATION_COMMENT",
+          "name": "Text: computed cytological location comment",
+          "type": "text"
+        },
+        {
+          "field": "fbti-CROSS_REFERENCES",
+          "name": "cross references",
+          "type": "id"
+        },
+        {
+          "field": "fbti-EXPRESSION_DATA",
+          "name": "Text: expression data",
+          "type": "text"
+        },
+        {
+          "field": "fbti-EXPRESSION_MARKER_FOR",
+          "name": "Text: expression marker for",
+          "type": "text"
+        },
+        {
+          "field": "fbti-EXPRESSION_STAGE_TISSUE_POSITION",
+          "name": "Text: expression stage tissue position",
+          "type": "text"
+        },
+        {
+          "field": "fbti-EXPRESSION_STATEMENT",
+          "name": "Text: expression statement",
+          "type": "text"
+        },
+        {
+          "field": "fbti-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbti-FEATURE_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbti-FLANKING_SEQUENCE",
+          "name": "Text: flanking sequence",
+          "type": "text"
+        },
+        {
+          "field": "fbti-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbti-GOLDEN_PATH",
+          "name": "Text: GOLDEN_PATH",
+          "type": "text"
+        },
+        {
+          "field": "fbti-INSERTED_ELEMENT",
+          "name": "Symbol: inserted element",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-INSERTED_ELEMENT_COMPONENT_ALLELES",
+          "name": "Text: INSERTED_ELEMENT_COMPONENT_ALLELES",
+          "type": "text"
+        },
+        {
+          "field": "fbti-INSERTED_ELEMENT_LOCATION_DEPENDENT_ROLE",
+          "name": "inserted element location dependent role",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbti-INSERTED_ELEMENT_SIZE",
+          "name": "inserted element size",
+          "type": "int"
+        },
+        {
+          "field": "fbti-LETHALITY",
+          "name": "CV: lethality",
+          "type": "cv"
+        },
+        {
+          "field": "fbti-LINE_ID",
+          "name": "Text: line id",
+          "type": "text"
+        },
+        {
+          "field": "fbti-LINKOUTS",
+          "name": "linkouts",
+          "type": "id"
+        },
+        {
+          "field": "fbti-LOCATION_ARM",
+          "name": "Text: Map: location arm",
+          "type": "text"
+        },
+        {
+          "field": "fbti-LOCATION_MAX",
+          "name": "Map: location max",
+          "type": "int"
+        },
+        {
+          "field": "fbti-LOCATION_MIN",
+          "name": "Map: location min",
+          "type": "int"
+        },
+        {
+          "field": "fbti-LOCATION_STRAND",
+          "name": "Map: location strand",
+          "type": "int"
+        },
+        {
+          "field": "fbti-MEMBER_OF_LARGE_SCALE_DATASET",
+          "name": "Text: MEMBER_OF_LARGE_SCALE_DATASET",
+          "type": "text"
+        },
+        {
+          "field": "fbti-MODIFIED_DESCENDANT_OF",
+          "name": "Symbol: modified descendant of",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-NAME",
+          "name": "Text: name",
+          "type": "text"
+        },
+        {
+          "field": "fbti-NAME_SYNONYMS",
+          "name": "Text: name synonyms",
+          "type": "text"
+        },
+        {
+          "field": "fbti-ORIENTATION",
+          "name": "Text: Map: orientation",
+          "type": "text"
+        },
+        {
+          "field": "fbti-ORIGIN_AS_MULTIPLE_INSERTION_LINE",
+          "name": "origin as multiple insertion line",
+          "type": "int"
+        },
+        {
+          "field": "fbti-PHENOTYPE_DESCRIPTION",
+          "name": "Text: phenotype description",
+          "type": "text"
+        },
+        {
+          "field": "fbti-PHENOTYPE_MANIFEST_IN",
+          "name": "CV: phenotype manifest in",
+          "type": "cv"
+        },
+        {
+          "field": "fbti-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbti-RECOMBINANT_DESCENDANT_OF",
+          "name": "Symbol: recombinant descendant of",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-REFLECTS_EXPRESSION_OF",
+          "name": "Text: reflects expression of",
+          "type": "text"
+        },
+        {
+          "field": "fbti-RELATED_ABERRATION",
+          "name": "Symbol: related aberration",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-RELATED_BALANCER",
+          "name": "Symbol: related balancer",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-REPLACEMENT_DESCENDANT_OF",
+          "name": "Symbol: replacement descendant of",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-REPORTED_CYTOLOGICAL_LOCATION",
+          "name": "Text: Map: reported cytological location",
+          "type": "text"
+        },
+        {
+          "field": "fbti-REPORTER_CONSTRUCT_USED_IN_ASSAY",
+          "name": "Text: REPORTER_CONSTRUCT_USED_IN_ASSAY",
+          "type": "text"
+        },
+        {
+          "field": "fbti-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbti-SEQUENCE_LOCATION",
+          "name": "Map: Sequence location",
+          "type": "seqloc"
+        },
+        {
+          "field": "fbti-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbti-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbti-STERILITY",
+          "name": "CV: sterility",
+          "type": "cv"
+        },
+        {
+          "field": "fbti-STOCKS",
+          "name": "Symbol: stocks",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-STOCK_NOTES_ON_AVAILABILITY",
+          "name": "Text: stock notes on availability",
+          "type": "text"
+        },
+        {
+          "field": "fbti-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-TARGET_DOCKING_SITE",
+          "name": "Text: TARGET_DOCKING_SITE",
+          "type": "text"
+        },
+        {
+          "field": "fbti-TRANSPOSED_DESCENDANT_OF",
+          "name": "Symbol: transposed descendant of",
+          "type": "symbol"
+        },
+        {
+          "field": "fbti-VIABILITY_FERTILITY",
+          "name": "CV-like: viability fertility",
+          "type": "cv-like"
+        }
+      ]
+    },
+    {
+      "dataset": "fbtr",
+      "default": "fbtr-all",
+      "fields": [
+        {
+          "field": "fbtr-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbtr-ANNOTATION_SYMBOL",
+          "name": "Symbol: annotation symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-ASSOCIATED_GENE",
+          "name": "Symbol: associated gene",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-CLONES_END_SEQUENCED_CONTAINED_WITHIN",
+          "name": "Symbol: clones end sequenced contained within",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-CLONES_END_SEQUENCED_ENDS_EXTEND_BEYOND",
+          "name": "Symbol: clones end sequenced ends extend beyond",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-CLONES_FULLY_SEQUENCED_CONTAINED_WITHIN",
+          "name": "Symbol: clones fully sequenced contained within",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-CLONES_FULLY_SEQUENCED_ENDS_EXTEND_BEYOND",
+          "name": "Symbol: clones fully sequenced ends extend beyond",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-CLONES_FULLY_SEQUENCED_EXACT_MATCH",
+          "name": "Symbol: clones fully sequenced exact match",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbtr-CROSS_REFERENCES",
+          "name": "cross references",
+          "type": "id"
+        },
+        {
+          "field": "fbtr-EVIDENCE_RANK",
+          "name": "Text: evidence rank",
+          "type": "text"
+        },
+        {
+          "field": "fbtr-EVIDENCE_SCORE",
+          "name": "evidence score",
+          "type": "int"
+        },
+        {
+          "field": "fbtr-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbtr-FEATURE_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbtr-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbtr-LENGTH",
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "field": "fbtr-LINKOUTS",
+          "name": "linkouts",
+          "type": "id"
+        },
+        {
+          "field": "fbtr-OTHER_TRANSCRIPTS_OF_GENE",
+          "name": "Symbol: other transcripts of gene",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-POLYPEPTIDES_OF_OTHER_TRANSCRIPTS",
+          "name": "Symbol: polypeptides of other transcripts",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-POLYPEPTIDES_OF_TRANSCRIPT",
+          "name": "Symbol: polypeptides of transcript",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbtr-REFSEQ",
+          "name": "Text: REFSEQ",
+          "type": "text"
+        },
+        {
+          "field": "fbtr-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbtr-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbtr-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbtr-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbtr-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        }
+      ]
+    },
+    {
+      "dataset": "fbpp",
+      "default": "fbpp-all",
+      "fields": [
+        {
+          "field": "fbpp-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbpp-ANNOTATION_SYMBOL",
+          "name": "Symbol: annotation symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbpp-ASSOCIATED_GENE",
+          "name": "Symbol: associated gene",
+          "type": "symbol"
+        },
+        {
+          "field": "fbpp-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbpp-CROSS_REFERENCES",
+          "name": "cross references",
+          "type": "id"
+        },
+        {
+          "field": "fbpp-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbpp-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbpp-LENGTH",
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "field": "fbpp-LINKOUTS",
+          "name": "linkouts",
+          "type": "id"
+        },
+        {
+          "field": "fbpp-POLYPEPTIDES_OF_OTHER_TRANSCRIPTS",
+          "name": "Symbol: polypeptides of other transcripts",
+          "type": "symbol"
+        },
+        {
+          "field": "fbpp-PREDICTED_MW",
+          "name": "predicted mw",
+          "type": "digital"
+        },
+        {
+          "field": "fbpp-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbpp-REFSEQ",
+          "name": "Text: REFSEQ",
+          "type": "text"
+        },
+        {
+          "field": "fbpp-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbpp-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbpp-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbpp-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbpp-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fbpp-THEORETICAL_PI",
+          "name": "theoretical pi",
+          "type": "digital"
+        },
+        {
+          "field": "fbpp-TRANSCRIPTS_OF_OTHER_POLYPEPTIDES",
+          "name": "Symbol: transcripts of other polypeptides",
+          "type": "symbol"
+        },
+        {
+          "field": "fbpp-TRANSCRIPTS_OF_THIS_POLYPEPTIDE",
+          "name": "Symbol: transcripts of this polypeptide",
+          "type": "symbol"
+        }
+      ]
+    },
+    {
+      "dataset": "fbst",
+      "default": "fbst-all",
+      "fields": [
+        {
+          "field": "fbst-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbst-CLASSIFICATION",
+          "name": "classification",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbst-COLLECTION",
+          "name": "collection",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbst-COLLECTION_TYPE",
+          "name": "collection type",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbst-CONTACT_NAME",
+          "name": "Text: contact name",
+          "type": "text"
+        },
+        {
+          "field": "fbst-DESCRIPTION",
+          "name": "Text: description",
+          "type": "text"
+        },
+        {
+          "field": "fbst-EMAIL",
+          "name": "Text: email",
+          "type": "text"
+        },
+        {
+          "field": "fbst-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbst-GENOTYPE",
+          "name": "Symbol: genotype",
+          "type": "symbol"
+        },
+        {
+          "field": "fbst-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbst-HOMEPAGE_URL",
+          "name": "Text: homepage url",
+          "type": "text"
+        },
+        {
+          "field": "fbst-ORDER_URL",
+          "name": "Text: order url",
+          "type": "text"
+        },
+        {
+          "field": "fbst-REQUEST_TEXT",
+          "name": "Text: request text",
+          "type": "text"
+        },
+        {
+          "field": "fbst-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbst-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbst-STOCK_NUMBER",
+          "name": "stock number",
+          "type": "id"
+        },
+        {
+          "field": "fbst-STOCK_STATE",
+          "name": "Text: stock state",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "dataset": "fbcl",
+      "default": "fbcl-all",
+      "fields": [
+        {
+          "field": "fbcl-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-COLLECTION_STATUS",
+          "name": "CV-like: collection status",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbcl-COMPUTED_GENES",
+          "name": "Symbol: computed genes",
+          "type": "symbol"
+        },
+        {
+          "field": "fbcl-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbcl-FEATURE_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbcl-FIVE_PRIME_INSERT_SEQUENCE_GENBANK",
+          "name": "Text: five prime insert sequence genbank",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-FIVE_PRIME_INSERT_SEQUENCE_TOTAL_BASES",
+          "name": "Text: five prime insert sequence total bases",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-FLYBASE_ASSESSMENT",
+          "name": "Text: FLYBASE_ASSESSMENT",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-FULL_LENGTH_INSERT_SEQUENCE_GENBANK",
+          "name": "Text: full length insert sequence genbank",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-FULL_LENGTH_INSERT_SEQUENCE_TOTAL_BASES",
+          "name": "Text: full length insert sequence total bases",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbcl-KNOWN_PROBLEMS",
+          "name": "Text: known problems",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-LIBRARY",
+          "name": "Text: library",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-LIBRARY_COMMENTS",
+          "name": "Text: library comments",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-LIBRARY_PUBLICATIONS",
+          "name": "Text: library publications",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-LIBRARY_SYMBOL_SYNONYMS",
+          "name": "Text: library symbol synonyms",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-LINKOUTS",
+          "name": "Text: linkouts",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-PARTIAL_INSERT_SEQUENCE_GENBANK",
+          "name": "Text: PARTIAL_INSERT_SEQUENCE_GENBANK",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-PARTIAL_INSERT_SEQUENCE_TOTAL_BASES",
+          "name": "Text: PARTIAL_INSERT_SEQUENCE_TOTAL_BASES",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbcl-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbcl-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbcl-STAGE",
+          "name": "Text: STAGE",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-STRAIN",
+          "name": "Text: strain",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbcl-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fbcl-THREE_PRIME_INSERT_SEQUENCE_GENBANK",
+          "name": "Text: three prime insert sequence genbank",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-THREE_PRIME_INSERT_SEQUENCE_TOTAL_BASES",
+          "name": "Text: three prime insert sequence total bases",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-TISSUE_SOURCE",
+          "name": "Text: tissue source",
+          "type": "text"
+        },
+        {
+          "field": "fbcl-VECTOR",
+          "name": "Text: vector",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "dataset": "fblc",
+      "default": "fblc-all",
+      "fields": [
+        {
+          "field": "fblc-ADDITIONAL_DATA",
+          "name": "Text: additional data",
+          "type": "text"
+        },
+        {
+          "field": "fblc-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fblc-AVAILABLE_FROM",
+          "name": "available from",
+          "type": "cv-like"
+        },
+        {
+          "field": "fblc-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fblc-COMMENT_ON_NUMBER_IN_COLLECTION",
+          "name": "Text: COMMENT_ON_NUMBER_IN_COLLECTION",
+          "type": "text"
+        },
+        {
+          "field": "fblc-COMPONENT_COLLECTIONS",
+          "name": "Text: COMPONENT_COLLECTIONS",
+          "type": "text"
+        },
+        {
+          "field": "fblc-CREATED_BY",
+          "name": "Text: created by",
+          "type": "text"
+        },
+        {
+          "field": "fblc-DATASET_TYPE",
+          "name": "Text: DATASET_TYPE",
+          "type": "text"
+        },
+        {
+          "field": "fblc-DESCRIPTION",
+          "name": "Text: description",
+          "type": "text"
+        },
+        {
+          "field": "fblc-EXPERIMENTAL_PROTOCOL",
+          "name": "Text: experimental protocol",
+          "type": "text"
+        },
+        {
+          "field": "fblc-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fblc-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fblc-MEMBERS",
+          "name": "Text: MEMBERS",
+          "type": "text"
+        },
+        {
+          "field": "fblc-NUMBER_IN_COLLECTION",
+          "name": "Text: NUMBER_IN_COLLECTION",
+          "type": "text"
+        },
+        {
+          "field": "fblc-PARENT_COLLECTIONS",
+          "name": "Text: PARENT_COLLECTIONS",
+          "type": "text"
+        },
+        {
+          "field": "fblc-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fblc-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fblc-SOURCE",
+          "name": "CV: source",
+          "type": "cv"
+        },
+        {
+          "field": "fblc-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fblc-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fblc-STAGE",
+          "name": "CV: stage",
+          "type": "cv-like"
+        },
+        {
+          "field": "fblc-STRAIN",
+          "name": "Symbol: strain",
+          "type": "symbol"
+        },
+        {
+          "field": "fblc-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fblc-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        },
+        {
+          "field": "fblc-VECTOR",
+          "name": "Symbol: vector",
+          "type": "symbol"
+        }
+      ]
+    },
+    {
+      "dataset": "fbsf",
+      "default": "fbsf-all",
+      "fields": [
+        {
+          "field": "fbsf-ADDITIONAL_DATA",
+          "name": "Text: additional data",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-ASSOCIATED_ALLELES",
+          "name": "Symbol: associated alleles",
+          "type": "symbol"
+        },
+        {
+          "field": "fbsf-ASSOCIATED_CONSTRUCTS",
+          "name": "Symbol: associated constructs",
+          "type": "symbol"
+        },
+        {
+          "field": "fbsf-ASSOCIATED_GENE",
+          "name": "Symbol: associated gene",
+          "type": "symbol"
+        },
+        {
+          "field": "fbsf-ASSOCIATED_POLYPEPTIDES",
+          "name": "Text: ASSOCIATED_POLYPEPTIDES",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-ASSOCIATED_TRANSCRIPTS",
+          "name": "Text: ASSOCIATED_TRANSCRIPTS",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-AVAILABILITY",
+          "name": "availability",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-COLLECTION",
+          "name": "collection",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-COLLECTION_GENUS",
+          "name": "collection genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-COLLECTION_SPECIES",
+          "name": "collection species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-COLLECTION_SPECIES_ABBREVIATION",
+          "name": "collection species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-COLLECTION_STAGE",
+          "name": "CV: collection stage",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-COLLECTION_TISSUE_SOURCE",
+          "name": "CV: collection tissue source",
+          "type": "cv"
+        },
+        {
+          "field": "fbsf-COLLECTION_VECTOR",
+          "name": "Symbol: collection vector",
+          "type": "symbol"
+        },
+        {
+          "field": "fbsf-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-CROSS_REFERENCES",
+          "name": "cross references",
+          "type": "id"
+        },
+        {
+          "field": "fbsf-DESCRIPTION",
+          "name": "Text: description",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbsf-FEATURE_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbsf-GENES_TARGETED_LOCAL",
+          "name": "Text: GENES_TARGETED_LOCAL",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-GENUS",
+          "name": "genus",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-LINKOUTS",
+          "name": "linkouts",
+          "type": "id"
+        },
+        {
+          "field": "fbsf-LOCATION",
+          "name": "Text: LOCATION",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-PCR_TEMPLATE",
+          "name": "CV-like: pcr template",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-PRIMER_1",
+          "name": "Symbol: primer 1",
+          "type": "symbol"
+        },
+        {
+          "field": "fbsf-PRIMER_2",
+          "name": "Symbol: primer 2",
+          "type": "symbol"
+        },
+        {
+          "field": "fbsf-PRIMER_COMMENTS",
+          "name": "Text: primer comments",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-PUBLICATIONS",
+          "name": "Text: publications",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbsf-SEQUENCE_COMMENTS",
+          "name": "Text: sequence comments",
+          "type": "text"
+        },
+        {
+          "field": "fbsf-SEQUENCE_LENGTH",
+          "name": "sequence length",
+          "type": "int"
+        },
+        {
+          "field": "fbsf-SPECIES",
+          "name": "species",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-SPECIES_ABBREVIATION",
+          "name": "species abbreviation",
+          "type": "cv-like"
+        },
+        {
+          "field": "fbsf-STOCKS",
+          "name": "Symbol: stocks",
+          "type": "symbol"
+        },
+        {
+          "field": "fbsf-SYMBOL",
+          "name": "Symbol: symbol",
+          "type": "symbol"
+        },
+        {
+          "field": "fbsf-SYMBOL_SYNONYMS",
+          "name": "Symbol: symbol synonyms",
+          "type": "symbol"
+        }
+      ]
+    },
+    {
+      "dataset": "fbrf",
+      "default": "fbrf-all",
+      "fields": [
+        {
+          "field": "fbrf-ABSTRACT_LANGUAGES",
+          "name": "CV: abstract languages",
+          "type": "cv"
+        },
+        {
+          "field": "fbrf-ALLTEXT",
+          "name": "Text: ALLTEXT",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-ALSO_PUBLISHED_AS",
+          "name": "Text: also published as",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-ASSOCIATED_FILES",
+          "name": "Text: associated files",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-AUTHORS",
+          "name": "Text: authors",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-COMMENTS",
+          "name": "Text: comments",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-DOI",
+          "name": "Text: DOI",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-FBID_KEY",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "fbrf-ISBN",
+          "name": "ISBN",
+          "type": "id"
+        },
+        {
+          "field": "fbrf-ISSUE",
+          "name": "Text: issue",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PAGES",
+          "name": "Text: pages",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PARENT_PUBLICATION_ABBREVIATION",
+          "name": "CV: published in abbreviation",
+          "type": "cv"
+        },
+        {
+          "field": "fbrf-PARENT_PUBLICATION_ASSOCIATED_FILES",
+          "name": "Text: published in associated files",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PARENT_PUBLICATION_EDITORS",
+          "name": "Text: parent publication editors",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PARENT_PUBLICATION_ISBN",
+          "name": "Text: published in ISBN",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PARENT_PUBLICATION_ISSN",
+          "name": "Text: published in ISSN",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PARENT_PUBLICATION_PUBLICATION_TYPE",
+          "name": "CV: parent publication publication type",
+          "type": "cv"
+        },
+        {
+          "field": "fbrf-PARENT_PUBLICATION_PUBLICATION_YEAR",
+          "name": "Text: parent publication publication year",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PARENT_PUBLICATION_TITLE",
+          "name": "CV: published in title",
+          "type": "cv"
+        },
+        {
+          "field": "fbrf-PMCID",
+          "name": "Text: PMCID",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PUBLICATION_LANGUAGES",
+          "name": "CV: publication languages",
+          "type": "cv"
+        },
+        {
+          "field": "fbrf-PUBLICATION_TYPE",
+          "name": "CV: type",
+          "type": "cv"
+        },
+        {
+          "field": "fbrf-PUBMED_ABSTRACT",
+          "name": "Text: pubmed abstract",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-PUBMED_ID",
+          "name": "pubmed id",
+          "type": "id"
+        },
+        {
+          "field": "fbrf-RELATED_PUBLICATIONS",
+          "name": "Text: related publications",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-SECONDARY_IDS",
+          "name": "secondary ids",
+          "type": "id"
+        },
+        {
+          "field": "fbrf-SHORT_CITATION",
+          "name": "CV: short citation",
+          "type": "cv"
+        },
+        {
+          "field": "fbrf-TEXT_OF_PERSONAL_COMMUNICATION",
+          "name": "text of personal communication",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-TITLE",
+          "name": "CV: title",
+          "type": "cv"
+        },
+        {
+          "field": "fbrf-URL",
+          "name": "Text: URL",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-VOLUME",
+          "name": "Text: volume",
+          "type": "text"
+        },
+        {
+          "field": "fbrf-YEAR",
+          "name": "year",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "dataset": "go",
+      "default": "go-id",
+      "fields": [
+        {
+          "field": "go-id",
+          "name": "CV term",
+          "type": "id"
+        }
+      ]
+    },
+    {
+      "dataset": "expression",
+      "default": "expression-id",
+      "fields": [
+        {
+          "field": "expression-id",
+          "name": "CV compound statement",
+          "type": "id"
+        }
+      ]
+    },
+    {
+      "dataset": "gbrowse",
+      "default": "gbrowse-range",
+      "fields": [
+        {
+          "field": "gbrowse-CLOC",
+          "name": "Cytogenetic map",
+          "type": "cloc"
+        },
+        {
+          "field": "gbrowse-exonn",
+          "name": "Number of exons",
+          "type": "int"
+        },
+        {
+          "field": "gbrowse-id",
+          "name": "FlyBase ID",
+          "type": "id"
+        },
+        {
+          "field": "gbrowse-range",
+          "name": "Sequence range (GBrowse style)",
+          "type": "seqloc"
+        },
+        {
+          "field": "gbrowse-text",
+          "name": "Any field [all]",
+          "type": "mixed"
+        },
+        {
+          "field": "gbrowse-transcriptn",
+          "name": "Number of transcripts",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "dataset": "upload",
+      "default": null,
+      "fields": [
+        {
+          "field": null,
+          "name": "IDs",
+          "type": null
+        }
+      ]
+    }
+  ]
+}

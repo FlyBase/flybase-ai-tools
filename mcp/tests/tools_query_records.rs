@@ -1084,13 +1084,8 @@ async fn execute_saved_queries_with_paging_and_selected_ids() {
     }
 }
 
-#[tokio::test]
-async fn native_go_membership_combines_exact_and_subtree_queries() {
-    let path = CatalogPath(
-        std::env::temp_dir().join(format!("query-go-{:032x}.sqlite", rand::random::<u128>(),)),
-    );
-    catalog(&path.0);
-    Connection::open(&path.0)
+fn install_go_fixture(path: &std::path::Path) {
+    Connection::open(path)
         .unwrap()
         .execute_batch(
             "CREATE TABLE go_genes(term TEXT NOT NULL,record_id TEXT NOT NULL,PRIMARY KEY(term,record_id));
@@ -1103,6 +1098,15 @@ async fn native_go_membership_combines_exact_and_subtree_queries() {
                 ('GO:0000001','GO:0000002'), ('GO:0000002','GO:0000003');",
         )
         .unwrap();
+}
+
+#[tokio::test]
+async fn native_go_membership_combines_exact_and_subtree_queries() {
+    let path = CatalogPath(
+        std::env::temp_dir().join(format!("query-go-{:032x}.sqlite", rand::random::<u128>(),)),
+    );
+    catalog(&path.0);
+    install_go_fixture(&path.0);
     let mut cfg = test_config();
     cfg.query_records_path = Some(path.0.clone());
     let client = client_at(&start(cfg)).await;
@@ -1152,4 +1156,124 @@ async fn native_go_membership_combines_exact_and_subtree_queries() {
     .await;
     assert_eq!(selected["total"], 2);
     assert_eq!(selected["ids"], json!(["FBgn0000055", "FBgn0130000"]));
+}
+
+#[tokio::test]
+async fn website_field_catalog_pages_without_a_query_index() {
+    let mut cfg = test_config();
+    cfg.release = "FB2026_03".into();
+    let client = client_at(&start(cfg)).await;
+    let page = call(
+        &client,
+        "query_records",
+        json!({"field_catalog":{}, "limit":2, "offset":114}),
+    )
+    .await;
+    assert_eq!(page["total"], 582);
+    assert_eq!(page["next_offset"], 116);
+    assert_eq!(page["datasets"].as_array().unwrap().len(), 18);
+    assert_eq!(page["fields"][0]["dataset"], "fbgn");
+    assert_eq!(page["fields"][1]["dataset"], "fbal");
+    assert_eq!(page["query_index_available"], false);
+    assert!(page["fields"][0]["query_records_selectors"].is_null());
+    let upload = call(
+        &client,
+        "query_records",
+        json!({"field_catalog":{"dataset":"upload"}}),
+    )
+    .await;
+    let entry = &upload["fields"][0];
+    assert_eq!(entry["session_scoped"], true);
+    assert_eq!(entry["name"], "IDs");
+    assert!(entry["website_field"].is_null());
+    assert!(entry["website_type"].is_null());
+    assert_eq!(upload["total"], 1);
+    for args in [
+        json!({"field_catalog":{"dataset":"unknown"}}),
+        json!({"field_catalog":{"text":"a".repeat(129)}}),
+        json!({"field_catalog":{"text":format!("{}x", " ".repeat(128))}}),
+        json!({"field_catalog":{}, "list_options":true}),
+        json!({"field_catalog":{}, "templates":{"action":"list"}}),
+        json!({"field_catalog":{}, "saved_query":{"action":"new"}}),
+    ] {
+        let r = call_raw(&client, "query_records", args).await.unwrap();
+        assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    }
+}
+
+#[tokio::test]
+async fn website_field_catalog_links_only_indexed_selectors() {
+    let path = CatalogPath(std::env::temp_dir().join(format!(
+        "query-field-catalog-{:032x}.sqlite",
+        rand::random::<u128>()
+    )));
+    catalog(&path.0);
+    install_go_fixture(&path.0);
+    let db = rusqlite::Connection::open(&path.0).unwrap();
+    db.execute(
+        "UPDATE metadata SET value='FB2026_03' WHERE key='release'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let mut cfg = test_config();
+    cfg.release = "FB2026_03".into();
+    cfg.query_records_path = Some(path.0.clone());
+    let client = client_at(&start(cfg)).await;
+    let alleles = call(
+        &client,
+        "query_records",
+        json!({"field_catalog":{"dataset":"FBal","text":"FBal-ASSOCIATED_GENE"}}),
+    )
+    .await;
+    assert_eq!(alleles["query_index_available"], true);
+    let field = &alleles["fields"][0];
+    assert_eq!(field["website_type"], "symbol");
+    assert_eq!(field["data_class"], "allele");
+    let keys: Vec<_> = field["query_records_selectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["associated_gene", "associated_gene_id"]);
+    let ontology = call(
+        &client,
+        "query_records",
+        json!({"field_catalog":{"dataset":"go"}}),
+    )
+    .await;
+    let selectors = ontology["fields"][0]["query_records_selectors"]
+        .as_array()
+        .unwrap();
+    assert_eq!(selectors.len(), 1);
+    assert_eq!(selectors[0]["data_class"], "gene");
+    assert_eq!(selectors[0]["field"], "go_term");
+    assert_eq!(selectors[0]["operators"], json!(["ontology_term"]));
+    let no_indexed_field = call(
+        &client,
+        "query_records",
+        json!({"field_catalog":{"dataset":"gbrowse","text":"exons"}}),
+    )
+    .await;
+    assert_eq!(no_indexed_field["total"], 1);
+    assert_eq!(
+        no_indexed_field["fields"][0]["query_records_selectors"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn website_field_catalog_requires_matching_release() {
+    let r = call_raw(
+        &client().await,
+        "query_records",
+        json!({"field_catalog":{}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        r.structured_content.unwrap()["error"],
+        "backend_unavailable"
+    );
 }
