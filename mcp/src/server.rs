@@ -3,7 +3,7 @@ use crate::{
         blast::BlastClient, cache::Caches, chado::Chado, interaction_network::InteractionIndex,
         precomputed_files::PrecomputedFiles, record_xrefs::RecordXrefs,
         reference_ris::ReferenceRis, release_images::ReleaseImages, release_terms::ReleaseTerms,
-        rnaseq_region::RegionSignals, wiki::WikiClient,
+        rnaseq_profiles::RnaSeqProfiles, rnaseq_region::RegionSignals, wiki::WikiClient,
     },
     config::Config,
     limits::Limits,
@@ -158,6 +158,7 @@ pub struct FlyBaseServer {
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
     pub(crate) rnaseq_region: Option<Arc<RegionSignals>>,
+    pub(crate) rnaseq_profiles: Option<Arc<RnaSeqProfiles>>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -222,6 +223,7 @@ impl FlyBaseServer {
             release_images: None,
             release_terms: None,
             rnaseq_region: None,
+            rnaseq_profiles: None,
             tool_router: Self::all_tool_routers(),
         }
     }
@@ -293,6 +295,12 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .rnaseq_region_dir
         .as_deref()
         .map(|path| RegionSignals::load(path, &cfg.release))
+        .transpose()?
+        .map(Arc::new);
+    let rnaseq_profiles = cfg
+        .rnaseq_profiles_path
+        .as_deref()
+        .map(|path| RnaSeqProfiles::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
     let curated_expression = cfg
@@ -390,6 +398,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.release_images = release_images.clone();
         server.release_terms = release_terms.clone();
         server.rnaseq_region = rnaseq_region.clone();
+        server.rnaseq_profiles = rnaseq_profiles.clone();
         Ok(server)
     };
     let mcp_cfg = StreamableHttpServerConfig::default()

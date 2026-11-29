@@ -31,6 +31,7 @@ jobs:
       - run: python3 -B ../scripts/test_build_query_records.py
       - run: python3 -B ../scripts/test_build_query_templates.py
       - run: python3 -B ../scripts/test_build_query_field_catalog.py
+      - run: python3 -B ../scripts/test_build_rnaseq_profiles.py
       - run: python3 -B ../scripts/test_build_quicksearch_suggestions.py
       - run: python3 -B ../scripts/test_build_bulk_sequence.py
       - run: python3 -B ../scripts/test_build_reference_ris.py

@@ -16,6 +16,7 @@ pub mod record_xrefs;
 pub(crate) mod reference_ris;
 pub mod release_images;
 pub mod release_terms;
+pub(crate) mod rnaseq_profiles;
 pub(crate) mod rnaseq_region;
 mod sealed_sqlite;
 pub mod seq;

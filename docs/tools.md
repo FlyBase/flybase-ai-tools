@@ -3123,11 +3123,25 @@ Get mean modENCODE RNA-seq signal by sample for one Dmel Release 6 interval of u
 
 ## `rnaseq_profile_search`
 
-Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use list_options=true first to see dataset and sample names. Use rnaseq_similar_genes to rank genes by profile similarity instead.
+Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use list_options=true first to see dataset and sample names. Use rnaseq_similar_genes to rank genes by profile similarity. Set mode=website to search native QuickSearch bins with legs and sample-range conditions. Website matches are ordered by FBgn ID.
 
 ```json
 {
   "$defs": {
+    "Comparison": {
+      "oneOf": [
+        {
+          "const": "at_least",
+          "description": "Any sample in the range must have a bin at or above the threshold.",
+          "type": "string"
+        },
+        {
+          "const": "at_most",
+          "description": "Every sample in the range must have a bin at or below the threshold.",
+          "type": "string"
+        }
+      ]
+    },
     "Condition": {
       "additionalProperties": false,
       "properties": {
@@ -3157,6 +3171,15 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
       ],
       "type": "object"
     },
+    "DatasetId": {
+      "enum": [
+        "modENCODE_Stages",
+        "modENCODE_Tissues",
+        "modENCODE_Treatments",
+        "modENCODE_Cells"
+      ],
+      "type": "string"
+    },
     "Operator": {
       "enum": [
         "gt",
@@ -3166,6 +3189,79 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
         "eq"
       ],
       "type": "string"
+    },
+    "RnaSeqMode": {
+      "oneOf": [
+        {
+          "const": "rpkm",
+          "description": "Conventional RPKM values (default).",
+          "type": "string"
+        },
+        {
+          "const": "website",
+          "description": "Website QuickSearch expression bins.",
+          "type": "string"
+        }
+      ]
+    },
+    "WebsiteCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "bin": {
+          "description": "Website expression level bin, from 1 to 8.",
+          "format": "uint8",
+          "maximum": 8,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "comparison": {
+          "$ref": "#/$defs/Comparison"
+        },
+        "first_sample": {
+          "description": "One-based sample number. Use last_sample for an inclusive range.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_sample": {
+          "description": "Optional end of an inclusive sample range. Reversed ranges are normalized.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "first_sample",
+        "comparison",
+        "bin"
+      ],
+      "type": "object"
+    },
+    "WebsiteLeg": {
+      "additionalProperties": false,
+      "properties": {
+        "conditions": {
+          "description": "One or more conditions in this dataset. Every condition must match.",
+          "items": {
+            "$ref": "#/$defs/WebsiteCondition"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "dataset": {
+          "$ref": "#/$defs/DatasetId",
+          "description": "Website dataset from list_options."
+        }
+      },
+      "required": [
+        "dataset",
+        "conditions"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3176,6 +3272,18 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
       "items": {
         "$ref": "#/$defs/Condition"
       },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "legs": {
+      "description": "Website-mode ordered dataset groups. A group has one or more bin conditions.",
+      "items": {
+        "$ref": "#/$defs/WebsiteLeg"
+      },
+      "maxItems": 4,
+      "minItems": 1,
       "type": [
         "array",
         "null"
@@ -3197,8 +3305,19 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
         "null"
       ]
     },
+    "mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RnaSeqMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Use website QuickSearch bin thresholds or retain the default RPKM search."
+    },
     "offset": {
-      "description": "Genes to skip; offset + limit may not exceed 10,000.",
+      "description": "Genes to skip. In the default RPKM mode, offset + limit may not exceed 10,000.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -3220,22 +3339,38 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
 
 ## `rnaseq_similar_genes`
 
-Rank D. melanogaster genes by Pearson correlation of log2(RPKM + 1) expression profiles with a query gene's profile across one dataset (FlyAtlas2 tissues or a modENCODE series). genes_compared counts the genes with a varying profile, which can be below the dataset's gene_count. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples.
+Rank D. melanogaster genes by Pearson correlation of log2(RPKM + 1) expression profiles with a query gene's profile across one dataset (FlyAtlas2 tissues or a modENCODE series). genes_compared counts the genes with a varying profile, which can be below the dataset's gene_count. Use when you want co-expressed genes. Set mode=website to rank native binned profiles with selected zero-based sample indices and percentage correlations. Use rnaseq_profile_search for threshold conditions.
 
 ```json
 {
+  "$defs": {
+    "RnaSeqMode": {
+      "oneOf": [
+        {
+          "const": "rpkm",
+          "description": "Conventional RPKM values (default).",
+          "type": "string"
+        },
+        {
+          "const": "website",
+          "description": "Website QuickSearch expression bins.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
     "dataset": {
-      "description": "Dataset name from list_options (FlyAtlas2, modENCODE_development, modENCODE_tissues, modENCODE_treatments, modENCODE_cell_lines). Required unless list_options is true.",
+      "description": "Dataset name from list_options for the selected mode. Required unless list_options is true.",
       "type": [
         "string",
         "null"
       ]
     },
     "id": {
-      "description": "A gene ID (FBgn...). Required unless list_options is true.",
+      "description": "A gene ID (FBgn...). Website mode also accepts exact gene symbols. Required unless list_options is true.",
       "type": [
         "string",
         "null"
@@ -3258,10 +3393,53 @@ Rank D. melanogaster genes by Pearson correlation of log2(RPKM + 1) expression p
       ]
     },
     "min_correlation": {
-      "description": "Drop genes whose Pearson correlation is below this (for example 0.9).",
+      "description": "In RPKM mode, drop genes whose Pearson correlation is below this (for example 0.9).",
       "format": "float",
       "type": [
         "number",
+        "null"
+      ]
+    },
+    "mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RnaSeqMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Use website QuickSearch bin-profile rankings or retain the default RPKM ranking."
+    },
+    "nmax": {
+      "description": "Website ranking cutoff. The first nmax + 1 rows are eligible, up to the dataset size. Default 100.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "offset": {
+      "description": "Website-mode genes to skip in the ranked list.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "sample_indices": {
+      "description": "Website-mode zero-based sample indices. Order and repeated indices are preserved. Omit for every sample.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 30,
+      "minItems": 1,
+      "type": [
+        "array",
         "null"
       ]
     }

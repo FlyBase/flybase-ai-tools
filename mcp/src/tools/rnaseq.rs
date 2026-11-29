@@ -1,3 +1,6 @@
+mod website;
+
+use self::website::{RnaSeqMode, WebsiteLeg};
 use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{chado::Chado, species::normalize_species},
@@ -55,13 +58,18 @@ pub struct Condition {
 #[derive(Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileSearchParams {
+    /// Use website QuickSearch bin thresholds or retain the default RPKM search.
+    pub mode: Option<RnaSeqMode>,
+    /// Website-mode ordered dataset groups. A group has one or more bin conditions.
+    #[schemars(length(min = 1, max = 4))]
+    pub legs: Option<Vec<WebsiteLeg>>,
     /// One to ten conditions, all in the same dataset; a gene must satisfy every one.
     pub conditions: Option<Vec<Condition>>,
     /// Only Dmel has RNA-seq profiles (default Dmel).
     pub species: Option<String>,
     /// Genes per page (default 25, max 100).
     pub limit: Option<u32>,
-    /// Genes to skip; offset + limit may not exceed 10,000.
+    /// Genes to skip. In the default RPKM mode, offset + limit may not exceed 10,000.
     pub offset: Option<u32>,
     /// If true, return only the datasets with their sample names.
     pub list_options: Option<bool>,
@@ -145,13 +153,22 @@ async fn require_dmel(chado: &Chado, tool: &'static str, species: Option<&str>) 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimilarGenesParams {
-    /// A gene ID (FBgn...). Required unless list_options is true.
+    /// Use website QuickSearch bin-profile rankings or retain the default RPKM ranking.
+    pub mode: Option<RnaSeqMode>,
+    /// Website-mode zero-based sample indices. Order and repeated indices are preserved. Omit for every sample.
+    #[schemars(length(min = 1, max = 30))]
+    pub sample_indices: Option<Vec<usize>>,
+    /// Website ranking cutoff. The first nmax + 1 rows are eligible, up to the dataset size. Default 100.
+    pub nmax: Option<u64>,
+    /// Website-mode genes to skip in the ranked list.
+    pub offset: Option<u32>,
+    /// A gene ID (FBgn...). Website mode also accepts exact gene symbols. Required unless list_options is true.
     pub id: Option<String>,
-    /// Dataset name from list_options (FlyAtlas2, modENCODE_development, modENCODE_tissues, modENCODE_treatments, modENCODE_cell_lines). Required unless list_options is true.
+    /// Dataset name from list_options for the selected mode. Required unless list_options is true.
     pub dataset: Option<String>,
     /// Genes to return (default 25, max 100).
     pub limit: Option<u32>,
-    /// Drop genes whose Pearson correlation is below this (for example 0.9).
+    /// In RPKM mode, drop genes whose Pearson correlation is below this (for example 0.9).
     pub min_correlation: Option<f32>,
     /// If true, return only the datasets with their sample names.
     pub list_options: Option<bool>,
@@ -161,7 +178,7 @@ pub struct SimilarGenesParams {
 impl FlyBaseServer {
     #[tool(
         name = "rnaseq_profile_search",
-        description = "Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use list_options=true first to see dataset and sample names. Use rnaseq_similar_genes to rank genes by profile similarity instead."
+        description = "Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use list_options=true first to see dataset and sample names. Use rnaseq_similar_genes to rank genes by profile similarity. Set mode=website to search native QuickSearch bins with legs and sample-range conditions. Website matches are ordered by FBgn ID."
     )]
     pub async fn rnaseq_profile_search(
         &self,
@@ -174,6 +191,9 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
+                    if p.mode == Some(RnaSeqMode::Website) {
+                        return self.website_profile_search(p).await;
+                    }
                     let _permit = self.limits.light(T).await?;
                     self.rnaseq_profile_search_impl(p).await
                 })
@@ -188,6 +208,13 @@ impl FlyBaseServer {
         p: ProfileSearchParams,
     ) -> ToolResult<CallToolResult> {
         const T: &str = "rnaseq_profile_search";
+        if p.legs.is_some() {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "legs",
+                message: "legs requires mode=website".into(),
+            });
+        }
         require_dmel(&self.chado, T, p.species.as_deref()).await?;
         let conn = self.chado.get(T).await?;
         let all = datasets(&conn, T).await?;
@@ -315,7 +342,7 @@ impl FlyBaseServer {
 
     #[tool(
         name = "rnaseq_similar_genes",
-        description = "Rank D. melanogaster genes by Pearson correlation of log2(RPKM + 1) expression profiles with a query gene's profile across one dataset (FlyAtlas2 tissues or a modENCODE series). genes_compared counts the genes with a varying profile, which can be below the dataset's gene_count. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples."
+        description = "Rank D. melanogaster genes by Pearson correlation of log2(RPKM + 1) expression profiles with a query gene's profile across one dataset (FlyAtlas2 tissues or a modENCODE series). genes_compared counts the genes with a varying profile, which can be below the dataset's gene_count. Use when you want co-expressed genes. Set mode=website to rank native binned profiles with selected zero-based sample indices and percentage correlations. Use rnaseq_profile_search for threshold conditions."
     )]
     pub async fn rnaseq_similar_genes(
         &self,
@@ -328,6 +355,9 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
+                    if p.mode == Some(RnaSeqMode::Website) {
+                        return self.website_similar_genes(p).await;
+                    }
                     let _permit = self.limits.light(T).await?;
                     self.rnaseq_similar_genes_impl(p).await
                 })
@@ -339,6 +369,13 @@ impl FlyBaseServer {
 
     async fn rnaseq_similar_genes_impl(&self, p: SimilarGenesParams) -> ToolResult<CallToolResult> {
         const T: &str = "rnaseq_similar_genes";
+        if p.sample_indices.is_some() || p.nmax.is_some() || p.offset.is_some() {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "mode",
+                message: "sample_indices, nmax and offset require mode=website".into(),
+            });
+        }
         use crate::backends::cache::{Matrix, MatrixRow};
         use crate::tools::resolve::normalize_fb_prefix;
         let conn = self.chado.get(T).await?;

@@ -242,3 +242,21 @@ including when you restrict to selected IDs. For example, the original text from
 `29.template` finds D. melanogaster transcripts longer than 3,000 bases.
 Queries with cross-class projections,
 specialized editors or unsupported text expressions return a field or line error.
+
+## Website RNA-seq profile searches
+
+`rnaseq_profile_search` and `rnaseq_similar_genes` accept `mode="website"` to use the binned QuickSearch data for the four modENCODE series. Call either tool with `mode="website", list_options=true` to see the release's datasets, sample labels, and developmental sample groups. The default mode continues to use RPKM.
+
+- A profile search accepts up to four ordered `legs`. Each leg selects a `dataset` and supplies up to 64 conditions. Set `first_sample` to the one-based sample number and optionally `last_sample` to the other end of an inclusive range. Use bins 1–8. `at_least` matches if any sample in the range reaches the bin. `at_most` requires every sample in the range to be at or below the bin. Each leg requires all its conditions. The website stops at the first empty leg and retains the preceding intersection. The MCP response names that leg in `stopped_at_empty_leg` and returns the matching IDs in FlyBase ID order.
+- A similarity search accepts a FlyBase gene ID or exact website gene symbol, a `dataset`, and optional zero-based `sample_indices`. Omit the indices to compare every sample. Repeated indices and their order are preserved. The result includes the seed and each candidate's bins at the requested samples. Correlation is reported as a percentage. Exact ties sort by FlyBase ID. The website includes the seed in the ranking, treats constant profiles as zero correlation, and groups the first `nmax + 1` rows for paging. `nmax` defaults to 100.
+- Both routes accept `limit` and `offset`, and return the exact total, number returned and `next_offset` for the selected result set. A page contains up to 100 rows.
+
+For a local or hosted MCP server, build the optional offline index from the matching FlyBase website release and configure it with `FLYBASE_MCP_RNASEQ_PROFILES_PATH`. The builder uses Python, SQLite and Perl's `DB_File`. Supply a trusted checksum manifest for the release. Its `release` field names the FlyBase release and its `sha256` object maps paths relative to the website root to input checksums. Include the four `expr_gensearch_*2.cat` matrices and `id_resolver.bdbhash` and `sym_resolver.bdbhash`. The server checks the data release before loading the index.
+
+```sh
+python3 scripts/build_rnaseq_profiles.py \
+  --flybase-root /path/to/flybase-server \
+  --release FB2026_03 \
+  --source-manifest /path/to/rnaseq-release-sources.json \
+  --output /path/to/rnaseq-profiles-FB2026_03.sqlite
+```

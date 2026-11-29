@@ -26,6 +26,8 @@ pub struct Config {
     pub precomputed_files_path: Option<PathBuf>,
     /// Read-only RNA region index and signal catalogs for this release.
     pub rnaseq_region_dir: Option<PathBuf>,
+    /// Read-only website QuickSearch RNA-seq bin profiles for this release.
+    pub rnaseq_profiles_path: Option<PathBuf>,
     /// Read-only Sequence Downloader records and chromosome blocks for the release.
     pub bulk_sequence_path: Option<PathBuf>,
     /// Release-matched curated observations from compiled gene reports.
@@ -87,6 +89,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             rnaseq_region_dir: get("FLYBASE_MCP_RNASEQ_REGION_DIR")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            rnaseq_profiles_path: get("FLYBASE_MCP_RNASEQ_PROFILES_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             bulk_sequence_path: get("FLYBASE_MCP_BULK_SEQUENCE_PATH")
@@ -180,6 +185,7 @@ impl std::fmt::Debug for Config {
             .field("interaction_network_path", &self.interaction_network_path)
             .field("precomputed_files_path", &self.precomputed_files_path)
             .field("rnaseq_region_dir", &self.rnaseq_region_dir)
+            .field("rnaseq_profiles_path", &self.rnaseq_profiles_path)
             .field("bulk_sequence_path", &self.bulk_sequence_path)
             .field("curated_expression_path", &self.curated_expression_path)
             .field(
