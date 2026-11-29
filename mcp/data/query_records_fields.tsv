@@ -63,7 +63,7 @@ allele	fails_to_complement	FAILS_TO_COMPLEMENT	linked	extra		no	fails_to_complem
 allele	partially_complements	PARTIALLY_COMPLEMENTS	linked	extra		no	partially_complements	symbol
 allele	progenitor	PROGENITOR	linked	extra		no	progenitor	symbol
 insertion	id	FBID_KEY	id	base		no	fbid_key	id
-insertion	symbol	SYMBOL	symbol	base		yes	symbol	symbol
+insertion	symbol	SYMBOL	symbol	base		no	symbol	symbol
 insertion	symbol_synonyms	SYMBOL_SYNONYMS	symbol_list	extra		yes	symbol_synonyms	symbol
 insertion	secondary_ids	SECONDARY_IDS	id_list	extra		no	secondary_ids	id
 insertion	publications	PUBLICATIONS	id_list	extra		no	publications	text
