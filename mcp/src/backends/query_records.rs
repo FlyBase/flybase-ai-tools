@@ -1,5 +1,6 @@
+use super::query_expression::{self, ExpressionTerms};
 use crate::error::{ToolError, ToolResult};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use rusqlite::{
     Connection, OptionalExtension, functions::FunctionFlags, params, params_from_iter, types::Value,
@@ -153,6 +154,7 @@ enum Mode {
     WordList,
     ControlledText,
     GoTerm,
+    ExpressionStatement,
 }
 
 impl Mode {
@@ -196,6 +198,7 @@ impl Field {
             Mode::Symbol | Mode::SymbolList => "symbol",
             Mode::Linked => "related_record",
             Mode::GoTerm => "ontology_term",
+            Mode::ExpressionStatement => "expression_statement",
             Mode::Label if self.key == "location_arm" => "text",
             Mode::Label | Mode::LineLabel | Mode::ControlledText => "controlled_value",
             Mode::Numeric
@@ -233,6 +236,7 @@ impl Field {
             | Mode::Label => &["equals", "is_null", "is_not_null"],
             Mode::Linked => &["related_id", "is_null", "is_not_null"],
             Mode::GoTerm => &["ontology_term"],
+            Mode::ExpressionStatement => &["expression_matches"],
             Mode::ControlledText => &["phrase", "contains", "is_null", "is_not_null"],
             Mode::LineLabel | Mode::Word | Mode::WordList => {
                 &["equals", "phrase", "contains", "is_null", "is_not_null"]
@@ -348,6 +352,10 @@ pub enum Predicate {
         /// Include the selected term and its descendants (default true). Set false for the exact term only.
         include_descendants: Option<bool>,
     },
+    /// Match canonical term accessions at their positions in one native expression statement.
+    ExpressionMatches {
+        value: ExpressionTerms,
+    },
     IsNull,
     IsNotNull,
 }
@@ -364,6 +372,7 @@ impl Predicate {
             Self::Between { .. } => "between",
             Self::RelatedId { .. } => "related_id",
             Self::OntologyTerm { .. } => "ontology_term",
+            Self::ExpressionMatches { .. } => "expression_matches",
             Self::IsNull => "is_null",
             Self::IsNotNull => "is_not_null",
         }
@@ -375,6 +384,7 @@ impl Predicate {
         field: &Field,
         column: &str,
         values: &mut Vec<Value>,
+        expression_species: Option<&str>,
     ) -> ToolResult<String> {
         if !field.operators().contains(&self.key()) {
             return Err(invalid(
@@ -387,6 +397,7 @@ impl Predicate {
             ));
         }
         let condition = match self {
+            Self::ExpressionMatches { value } => value.condition(expression_species, values)?,
             Self::Equals {
                 value: Operand::Integer(value),
                 case_sensitive,
@@ -564,6 +575,14 @@ pub struct Clause {
     pub join: Option<Join>,
 }
 
+pub(crate) fn uses_expression(clauses: Option<&[Clause]>) -> bool {
+    clauses.is_some_and(|clauses| {
+        clauses
+            .iter()
+            .any(|clause| clause.field == query_expression::FIELD)
+    })
+}
+
 pub(crate) fn invalid(arg: &'static str, message: impl Into<String>) -> ToolError {
     ToolError::InvalidInput {
         tool: TOOL,
@@ -613,8 +632,10 @@ impl Query {
         };
         let mut values = vec![class.key().to_owned().into()];
         let mut filter = "data_class = ?".to_owned();
+        let uses_expression = uses_expression(Some(clauses));
+        let mut expression_species = None;
         if let Some(species) = species {
-            match catalog.species_scope(class, species) {
+            match catalog.species_scope(class, species, uses_expression) {
                 SpeciesScope::ReleaseMembership => {
                     filter.push_str(" AND species = ? AND species_member = 1");
                     values.push(species.to_owned().into());
@@ -622,6 +643,7 @@ impl Query {
                 SpeciesScope::NoClassMembers | SpeciesScope::NoReleaseIndex => {
                     filter.push_str(" AND 0");
                 }
+                SpeciesScope::ExpressionMembership => expression_species = Some(species),
                 SpeciesScope::AllRecords
                 | SpeciesScope::ReferenceExempt
                 | SpeciesScope::ConstructExempt => (),
@@ -664,10 +686,16 @@ impl Query {
         let mut expression = String::new();
         for (index, clause) in clauses.iter().enumerate() {
             let field = catalog.field(class, &clause.field, "clauses")?;
-            let condition = if field.base || field.mode == Mode::GoTerm {
-                clause
-                    .predicate
-                    .condition(class, field, field.key, &mut values)?
+            let mut condition = if field.base
+                || matches!(field.mode, Mode::GoTerm | Mode::ExpressionStatement)
+            {
+                clause.predicate.condition(
+                    class,
+                    field,
+                    field.key,
+                    &mut values,
+                    expression_species,
+                )?
             } else {
                 values.push(field.key.to_owned().into());
                 let (present, absent, matches) = if let Some(id) = pinned_id.as_deref() {
@@ -705,11 +733,20 @@ impl Query {
                         let predicate =
                             clause
                                 .predicate
-                                .condition(class, field, "value", &mut values)?;
+                                .condition(class, field, "value", &mut values, None)?;
                         format!("{present} ({matches} AND ({predicate}))")
                     }
                 }
             };
+            // Named fields apply their inline species filter before combining
+            // with expression predicates. Expression uses the website index,
+            // which also admits engineered alleles under Dmel.
+            if let Some(species) = expression_species
+                && field.mode != Mode::ExpressionStatement
+            {
+                condition = format!("({condition}) AND species = ? AND species_member = 1");
+                values.push(species.to_owned().into());
+            }
             let combine = match (&clause.join, index) {
                 (None, 0) => {
                     expression = condition;
@@ -777,6 +814,7 @@ pub(crate) enum SpeciesScope {
     ConstructExempt,
     NoClassMembers,
     NoReleaseIndex,
+    ExpressionMembership,
 }
 
 pub(crate) const WEBSITE_SPECIES: &str =
@@ -794,7 +832,7 @@ pub(crate) struct QueryRecords {
 }
 
 impl QueryRecords {
-    pub(crate) fn load(path: &Path, release: &str) -> Result<Self> {
+    pub(crate) fn load(path: &Path, release: &str, expression_path: Option<&Path>) -> Result<Self> {
         let db = super::sealed_sqlite::open(path)?;
         let metadata = |key: &str| {
             db.query_row("SELECT value FROM metadata WHERE key = ?", [key], |row| {
@@ -828,6 +866,25 @@ impl QueryRecords {
                 base: false,
                 dictionary: false,
             });
+        }
+        let expression_uri = expression_path
+            .map(super::sealed_sqlite::immutable_uri)
+            .transpose()?;
+        if let Some(uri) = &expression_uri {
+            query_expression::attach(&db, uri)?;
+            let species_digest = metadata("species_filter_sha256")
+                .context("expression statement queries require a release species source in the named query records index")?;
+            query_expression::validate(&db, release, &species_digest)?;
+            for class in query_expression::CLASSES {
+                fields.entry(class).or_default().push(Field {
+                    key: query_expression::FIELD,
+                    label: "Curated expression statement".into(),
+                    website_field: "expression-id".into(),
+                    mode: Mode::ExpressionStatement,
+                    base: false,
+                    dictionary: false,
+                });
+            }
         }
         let known = db
             .prepare("SELECT data_class, selector FROM known_fields")?
@@ -910,7 +967,11 @@ impl QueryRecords {
                 );
             }
         }
-        let records = [db, super::sealed_sqlite::open(path)?];
+        let other_reader = super::sealed_sqlite::open(path)?;
+        if let Some(uri) = &expression_uri {
+            query_expression::attach(&other_reader, uri)?;
+        }
+        let records = [db, other_reader];
         for db in &records {
             configure_record_reader(db)?;
         }
@@ -931,11 +992,33 @@ impl QueryRecords {
         &self.species[&class]
     }
 
-    pub(crate) fn species_scope(&self, class: RecordClass, species: &str) -> SpeciesScope {
+    pub(crate) fn canonical_species(
+        &self,
+        class: RecordClass,
+        species: &str,
+        expression: bool,
+    ) -> Option<&str> {
+        if expression {
+            return WEBSITE_SPECIES
+                .lines()
+                .find(|name| name.eq_ignore_ascii_case(species));
+        }
+        self.species(class)
+            .iter()
+            .find(|name| name.eq_ignore_ascii_case(species))
+            .map(String::as_str)
+    }
+
+    pub(crate) fn species_scope(
+        &self,
+        class: RecordClass,
+        species: &str,
+        expression: bool,
+    ) -> SpeciesScope {
         if species == "all" {
             return SpeciesScope::AllRecords;
         }
-        if class.uses_website_species_choices() {
+        if expression || class.uses_website_species_choices() {
             if !self
                 .website_species_indexes
                 .get(species)
@@ -949,6 +1032,9 @@ impl QueryRecords {
             }
             if class == RecordClass::Construct {
                 return SpeciesScope::ConstructExempt;
+            }
+            if expression {
+                return SpeciesScope::ExpressionMembership;
             }
             if !self.named_scope_members[&class]
                 .iter()
@@ -964,12 +1050,32 @@ impl QueryRecords {
         &self.fields[&class]
     }
 
+    pub(crate) fn supports_expression(&self, class: RecordClass) -> bool {
+        self.fields(class)
+            .iter()
+            .any(|field| field.mode == Mode::ExpressionStatement)
+    }
+
     pub(crate) fn field(
         &self,
         class: RecordClass,
         key: &str,
         argument: &'static str,
     ) -> ToolResult<&Field> {
+        if key == query_expression::FIELD && query_expression::CLASSES.contains(&class) {
+            if argument == "dictionary" {
+                return Err(invalid(
+                    argument,
+                    "no website dictionary is available for this class and field",
+                ));
+            }
+            if !self.supports_expression(class) {
+                return Err(ToolError::BackendUnavailable {
+                    tool: TOOL,
+                    message: "the release expression statement index is unavailable".into(),
+                });
+            }
+        }
         if key.is_empty()
             || key.len() > 128
             || !key
@@ -1094,6 +1200,7 @@ fn has_go_catalog(db: &Connection) -> Result<bool> {
 }
 
 fn configure_record_reader(db: &Connection) -> rusqlite::Result<()> {
+    db.pragma_update(None, "query_only", true)?;
     db.create_scalar_function(
         "query_phrase",
         2,

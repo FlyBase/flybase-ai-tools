@@ -146,6 +146,234 @@ fn condition(field: &str, operator: &str, value: Value) -> Value {
     json!({"field": field, "predicate": {"operator": operator, "value": value}})
 }
 
+fn expression_catalog(path: &std::path::Path) {
+    let db = Connection::open(path).unwrap();
+    db.execute_batch(include_str!("../data/query_expression_schema.sql"))
+        .unwrap();
+    db.execute_batch(
+        "INSERT INTO metadata VALUES
+             ('schema','1'), ('release','FB_TEST'), ('complete','true'),
+             ('species_filter_sha256','fixture'), ('statement_count','3'),
+             ('terms_rows','8'), ('hits_rows','6'), ('record_ids_rows','5'), ('membership_rows','4');
+         INSERT INTO record_ids VALUES
+             ('FBgn0004647','gene'), ('FBgn0000055','gene'), ('FBal0000308','allele'),
+             ('FBti0000010','insertion'), ('FBtp0000078','construct');
+         INSERT INTO membership VALUES
+             ('Dmel','FBgn0004647'), ('Dmel','FBgn0000055'),
+             ('Dmel','FBal0000308'), ('Dmel','FBti0000010');
+         INSERT INTO terms VALUES
+             (1,'FBdv:00005336',1),(3,'FBbt:00003624',1),(2,'FBcv:0000005',1),
+             (1,'FBdv:00005336',2),(3,'FBbt:00005095',2),
+             (1,'FBdv:00005369',3),(3,'FBbt:00003624',3),(7,'MI:0494',3);
+         INSERT INTO hits VALUES
+             (1,'FBgn0004647'), (1,'FBal0000308'), (1,'FBti0000010'), (1,'FBtp0000078'),
+             (2,'FBgn0000055'), (3,'FBgn0000055');",
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn expression_terms_match_one_statement_and_compose_with_native_species_scope() {
+    let nonce = rand::random::<u128>();
+    let named = CatalogPath(
+        std::env::temp_dir().join(format!("query-expression-named-{nonce:032x}.sqlite")),
+    );
+    let sidecar = CatalogPath(
+        std::env::temp_dir().join(format!("query-expression-sidecar-{nonce:032x}.sqlite")),
+    );
+    catalog(&named.0);
+    expression_catalog(&sidecar.0);
+    let db = Connection::open(&named.0).unwrap();
+    db.execute_batch(
+        "INSERT INTO metadata VALUES ('species_filter_sha256','fixture');
+         UPDATE records SET species='Ecol' WHERE id='FBal0000308';",
+    )
+    .unwrap();
+    drop(db);
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(named.0.clone());
+    cfg.query_expression_path = Some(sidecar.0.clone());
+    let client = client_at(&start(cfg)).await;
+
+    let context = || {
+        condition(
+            "expression_context",
+            "expression_matches",
+            json!({"stage":"FBdv:00005336","anatomy":"FBbt:00003624"}),
+        )
+    };
+    let genes = call(
+        &client,
+        "query_records",
+        json!({
+            "data_class":"gene", "clauses":[context()],
+        }),
+    )
+    .await;
+    assert_eq!(genes["ids"], json!(["FBgn0004647"]));
+    assert_eq!(genes["species_scope"], "expression_membership");
+
+    let options = call(
+        &client,
+        "query_records",
+        json!({"data_class":"construct","list_options":true}),
+    )
+    .await;
+    let options = &options["options"][0];
+    assert!(
+        options["expression_species"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Dmel"))
+    );
+    let expression_field = options["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|field| field["field"] == "expression_context")
+        .unwrap();
+    assert_eq!(expression_field["operators"], json!(["expression_matches"]));
+    assert_eq!(expression_field["dictionary"], false);
+    for (species, ids, scope) in [
+        ("Dmel", json!(["FBtp0000078"]), "construct_exempt"),
+        ("Aech", json!([]), "no_release_index"),
+    ] {
+        let constructs = call(
+            &client,
+            "query_records",
+            json!({
+                "data_class":"construct", "species":species, "clauses":[context()],
+            }),
+        )
+        .await;
+        assert_eq!(constructs["ids"], ids);
+        assert_eq!(constructs["species_scope"], scope);
+    }
+
+    let separated = call(&client,"query_records",json!({
+        "data_class":"gene","within_ids":["FBgn0000055"],
+        "clauses":[
+            condition("expression_context","expression_matches",json!({"stage":"FBdv:00005336"})),
+            {"join":"and","field":"expression_context","predicate":{"operator":"expression_matches","value":{"anatomy":"FBbt:00003624"}}},
+        ],
+    })).await;
+    assert_eq!(separated["ids"], json!(["FBgn0000055"]));
+    let joint = call(
+        &client,
+        "query_records",
+        json!({
+            "data_class":"gene","within_ids":["FBgn0000055"],"clauses":[context()],
+        }),
+    )
+    .await;
+    assert_eq!(joint["total"], 0);
+
+    let mut alleles = json!({
+        "data_class":"allele","species":"Dmel","limit":1,
+        "within_ids":["fbal0000308","FBal0000332","FBal0000333"],
+        "clauses":[
+            context(),
+            {"join":"or","field":"id","predicate":{"operator":"equals","value":"FBal0000332"}},
+            {"join":"but_not","field":"id","predicate":{"operator":"equals","value":"FBal0000308"}},
+        ],
+    });
+    let first = call(&client, "query_records", alleles.clone()).await;
+    assert_eq!(first["species_scope"], "expression_membership");
+    assert_eq!(first["total"], 2);
+    assert_eq!(first["ids"], json!(["FBal0000308"]));
+    alleles["offset"] = first["next_offset"].clone();
+    let second = call(&client, "query_records", alleles.clone()).await;
+    assert_eq!(second["ids"], json!(["FBal0000332"]));
+    assert!(second["next_offset"].is_null());
+    alleles["species"] = json!("Aech");
+    let unavailable = call(&client, "query_records", alleles).await;
+    assert_eq!(unavailable["total"], 0);
+    assert_eq!(unavailable["species_scope"], "no_release_index");
+
+    let assay = call(&client,"query_records",json!({
+        "data_class":"gene","clauses":[condition("expression_context","expression_matches",json!({"assay":"MI:0494"}))],
+    })).await;
+    assert_eq!(assay["ids"], json!(["FBgn0000055"]));
+    for value in [
+        json!({}),
+        json!({"anatomy":"GO:0005737"}),
+        json!({"assay":"in situ"}),
+        json!({"assay":" MI:0494 "}),
+    ] {
+        let malformed = call_raw(&client,"query_records",json!({
+            "data_class":"gene","clauses":[condition("expression_context","expression_matches",value)],
+        })).await.unwrap();
+        assert_eq!(malformed.is_error, Some(true));
+        assert_eq!(
+            malformed.structured_content.unwrap()["error"],
+            "invalid_input"
+        );
+    }
+}
+
+#[tokio::test]
+async fn expression_catalog_rejects_hits_without_indexed_terms() {
+    let nonce = rand::random::<u128>();
+    let named = CatalogPath(
+        std::env::temp_dir().join(format!("query-expression-named-{nonce:032x}.sqlite")),
+    );
+    let sidecar = CatalogPath(
+        std::env::temp_dir().join(format!("query-expression-orphan-{nonce:032x}.sqlite")),
+    );
+    catalog(&named.0);
+    expression_catalog(&sidecar.0);
+    Connection::open(&named.0)
+        .unwrap()
+        .execute(
+            "INSERT INTO metadata VALUES ('species_filter_sha256','fixture')",
+            [],
+        )
+        .unwrap();
+    Connection::open(&sidecar.0)
+        .unwrap()
+        .execute("UPDATE hits SET statement=4 WHERE id='FBal0000308'", [])
+        .unwrap();
+    support::server::ensure_db();
+    let mut cfg = test_config();
+    cfg.query_records_path = Some(named.0.clone());
+    cfg.query_expression_path = Some(sidecar.0.clone());
+    let chado = flybase_mcp::backends::chado::Chado::connect(&cfg)
+        .await
+        .unwrap();
+    let error = flybase_mcp::server::app(&cfg, chado).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("expression hit without indexed statement terms"),
+        "{error:#}"
+    );
+
+    cfg.query_expression_path = None;
+    let client = client_at(&start(cfg)).await;
+    let options = call(
+        &client,
+        "query_records",
+        json!({"data_class":"gene","list_options":true}),
+    )
+    .await;
+    assert!(options["options"][0].get("expression_species").is_none());
+    for (request, expected) in [
+        (
+            json!({"data_class":"gene","clauses":[condition("expression_context",
+            "expression_matches", json!({"assay":"MI:0494"}))]}),
+            "backend_unavailable",
+        ),
+        (
+            json!({"data_class":"gene","dictionary":"expression_context"}),
+            "invalid_input",
+        ),
+    ] {
+        let reply = call_raw(&client, "query_records", request).await.unwrap();
+        assert_eq!(reply.is_error, Some(true));
+        assert_eq!(reply.structured_content.unwrap()["error"], expected);
+    }
+}
+
 #[tokio::test]
 async fn structural_catalogs_keep_linked_and_primary_ids_in_scope() {
     let path = CatalogPath(std::env::temp_dir().join(format!(

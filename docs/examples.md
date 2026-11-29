@@ -1136,6 +1136,45 @@ records are exempt from the website's species membership filter when the
 selected index exists. To query their reported organisms, use `species: "all"`
 with the named `species_abbreviation` field.
 
+### Match curated expression terms on one statement
+
+Use `expression_context` to find genes, alleles, insertions, or constructs
+with a matching expression statement. Give the canonical term accessions
+for any of the seven positions. This example matches a developmental
+stage and an anatomical term on the same statement.
+
+```json
+{
+  "name": "query_records",
+  "arguments": {
+    "data_class": "gene",
+    "clauses": [
+      {
+        "field": "expression_context",
+        "predicate": {
+          "operator": "expression_matches",
+          "value": {"stage": "FBdv:00005336", "anatomy": "FBbt:00003624"}
+        }
+      }
+    ]
+  }
+}
+```
+
+Other positions include `stage_qualifier`, `anatomy_qualifier`, `subcellular`,
+`subcellular_qualifier`, and `assay`. Use the canonical assay accession such
+as `MI:0494`. Term membership comes from the release's expanded statement
+catalog. Allele hits can include alleles associated with an insertion or
+construct that has the matching statement. Combine separate clauses to
+compare the matching record sets,
+or supply `within_ids` to refine a selection.
+
+The `expression_species` list in `list_options` gives the website filters
+for expression predicates. An unqualified search defaults to Dmel. Expression
+predicates use the website species membership, which includes engineered
+alleles that carry another reported organism. Other named predicates use their
+ordinary species filters.
+
 ### Refine selected record IDs
 
 Pass up to 10,000 selected FlyBase IDs of one class in `within_ids`. The

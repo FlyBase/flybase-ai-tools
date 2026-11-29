@@ -10,6 +10,17 @@ use std::{
 use url::Url;
 
 pub(super) fn open(configured_path: &Path) -> Result<Connection> {
+    let uri = immutable_uri(configured_path)?;
+    let db = Connection::open_with_flags(
+        uri.as_str(),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .with_context(|| format!("open SQLite release index {}", configured_path.display()))?;
+    db.busy_timeout(Duration::ZERO)?;
+    Ok(db)
+}
+
+pub(super) fn immutable_uri(configured_path: &Path) -> Result<Url> {
     let path = configured_path
         .canonicalize()
         .with_context(|| format!("locate SQLite release index {}", configured_path.display()))?;
@@ -28,14 +39,8 @@ pub(super) fn open(configured_path: &Path) -> Result<Connection> {
     );
     let mut uri = Url::from_file_path(&path)
         .map_err(|_| anyhow::anyhow!("invalid SQLite release index path"))?;
-    uri.set_query(Some("immutable=1"));
-    let db = Connection::open_with_flags(
-        uri.as_str(),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-    )
-    .with_context(|| format!("open SQLite release index {}", path.display()))?;
-    db.busy_timeout(Duration::ZERO)?;
-    Ok(db)
+    uri.set_query(Some("mode=ro&immutable=1"));
+    Ok(uri)
 }
 
 fn require_no_sidecars(path: &Path) -> Result<()> {

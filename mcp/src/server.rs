@@ -261,10 +261,20 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .map(|path| ReleaseImages::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
+    anyhow::ensure!(
+        cfg.query_expression_path.is_none() || cfg.query_records_path.is_some(),
+        "the expression statement sidecar requires the named query records index"
+    );
     let query_records = cfg
         .query_records_path
         .as_deref()
-        .map(|path| crate::backends::query_records::QueryRecords::load(path, &cfg.release))
+        .map(|path| {
+            crate::backends::query_records::QueryRecords::load(
+                path,
+                &cfg.release,
+                cfg.query_expression_path.as_deref(),
+            )
+        })
         .transpose()?
         .map(Arc::new);
     let record_xrefs = cfg

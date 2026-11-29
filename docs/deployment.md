@@ -19,6 +19,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_RELEASE_TERMS_PATH` | `/data/release-terms.json` | Optional. Read-only FBbi and ChEBI term projection matching `FLYBASE_RELEASE`. See [Imaging Methods and ChEBI term reports](../mcp/README.md#imaging-methods-and-chebi-term-reports) for export and installation. |
 | `FLYBASE_MCP_RELEASE_IMAGES_PATH` | `/data/release-images.json` | Optional. Read-only FBim report projection matching `FLYBASE_RELEASE`. See [Image reports](../mcp/README.md#image-reports) for export and installation. |
 | `FLYBASE_MCP_QUERY_RECORDS_PATH` | `/data/query-records.sqlite` | Optional read-only QueryBuilder release catalog for named record fields. See [Named record searches](#named-record-searches). |
+| `FLYBASE_MCP_QUERY_EXPRESSION_PATH` | `/data/query-expression.sqlite` | Optional read-only expression statement sidecar for the named record catalog. See [Expression statement search](#expression-statement-search). |
 | `FLYBASE_MCP_QUICKSEARCH_SUGGESTIONS_PATH` | `/data/quicksearch-suggestions.sqlite` | Optional. Read-only QuickSearch suggestion dictionaries matching `FLYBASE_RELEASE`. See [QuickSearch suggestions](#quicksearch-suggestions). |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
 | `FLYBASE_MCP_REFERENCE_RIS_PATH` | `/data/reference-ris.sqlite` | Optional. Release-matched citations for `export_reference_citations`. See [Citation Manager RIS](#citation-manager-ris). |
@@ -71,6 +72,29 @@ catalog by content hash with the deployment and mount it read-only. Set
 and catalog schema before use. Deploy a schema 4 catalog with a server that
 supports the catalog's classes. Rebuild the catalog when the server adds a class. With the path unset, `query_records` reports
 `backend_unavailable`.
+
+### Expression statement search
+
+Build the optional expression sidecar from the same release's QueryBuilder
+cross-reference directory and species index. The builder needs Perl with
+`DB_File` to read the native statement and association offsets. Provide a JSON
+source receipt with the release and a `files` mapping. Each entry has
+`bytes` and `sha256`. The source roles are `neighbors`, `hits`, `offsets`,
+`association_catalog`, `association_offsets`, and `species`.
+
+```sh
+python3 scripts/build_query_expression.py \
+  --release FB2026_03 \
+  --crossrefs /path/to/release/indices/crossrefs \
+  --species /path/to/species-filters.sqlite \
+  --source-checksums /path/to/expression-release-sources.json \
+  --output /path/to/query-expression.sqlite
+```
+
+Mount the resulting file read-only and set `FLYBASE_MCP_QUERY_EXPRESSION_PATH`.
+The service requires the matching named record catalog and species source for
+the sidecar. When the sidecar is configured, `query_records` lists the
+`expression_context` field for genes, alleles, insertions, and constructs.
 
 ## Record cross-reference catalogs
 

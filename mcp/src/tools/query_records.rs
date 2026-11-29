@@ -6,7 +6,7 @@ use self::templates::TemplateRequest;
 use crate::{
     backends::query_records::{
         Clause, Field, MAX_CLAUSES, MAX_WITHIN_IDS, QueryRecords, RecordClass, SpeciesScope, TOOL,
-        invalid,
+        WEBSITE_SPECIES, invalid, uses_expression,
     },
     error::{ToolError, ToolResult},
     limits::clamp_limit,
@@ -37,7 +37,7 @@ pub struct QueryRecordsParams {
     /// Restrict the complete query to these selected FlyBase IDs of the requested class. Duplicates count once and absent IDs do not match.
     #[schemars(length(min = 1, max = 10000))]
     pub within_ids: Option<Vec<String>>,
-    /// Species for typed record searches. Defaults to all with within_ids and Dmel otherwise. A saved query uses its file species, defaulting to Dmel even with within_ids. For stock, library or construct organism searches, use all with the named species_abbreviation field.
+    /// Species for typed record searches. Defaults to all with within_ids and Dmel otherwise. Expression predicates use the website species membership shown in expression_species. A saved query uses its file species, defaulting to Dmel even with within_ids. For stock, library or construct organism searches, use all with the named species_abbreviation field.
     pub species: Option<String>,
     /// Browse the website's dictionary for this field. Use with data_class and optional paging.
     pub dictionary: Option<String>,
@@ -53,7 +53,7 @@ pub struct QueryRecordsParams {
 impl FlyBaseServer {
     #[tool(
         name = "query_records",
-        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file."
+        description = "Query FlyBase genes, alleles, insertions, transcripts, polypeptides, aberrations, balancers, natural transposons, sequence features, references, stocks, clones, libraries and constructs by named fields from website QueryBuilder. The construct class includes FBtp constructs, FBmc plasmids and FBms molecular segments. Available fields include IDs, symbols, aliases, curated text, linked records and numeric properties such as sequence length or publication year, DOIs, PubMed IDs, stock numbers, clone accessions and library links. Combine up to eight predicates left to right using and, or and but_not. Pass within_ids to return or refine a selected list of FlyBase IDs. Returns an exact total and FlyBase IDs ordered for paging and batch_download. When the GO catalog is available, use the gene go_term field with ontology_term and an exact GO accession. You can include native descendants or request only the term. When the expression catalog is available, use expression_context with expression_matches to match stage, anatomy, subcellular location, qualifiers and assay accessions on one statement. Use list_options=true for the supported fields and operators by data class, or select a field dictionary to browse website values. Use field_catalog to browse original website fields, including fields without an indexed selector. Use templates to browse or retrieve original website query templates, or saved_query to open and save a portable website query file. Use saved_query action run for a supported single-class file."
     )]
     pub async fn query_records(
         &self,
@@ -199,19 +199,17 @@ impl FlyBaseServer {
             "Dmel"
         };
         let species = p.species.as_deref().unwrap_or(default_species).trim();
+        let expression = uses_expression(p.clauses.as_deref());
         let selected = if species.eq_ignore_ascii_case("all") {
             None
         } else {
             Some(
                 backend
-                    .species(class)
-                    .iter()
-                    .find(|known| known.eq_ignore_ascii_case(species))
-                    .map(String::as_str)
+                    .canonical_species(class, species, expression)
                     .ok_or_else(|| invalid("species", "use a species from list_options, or all"))?,
             )
         };
-        let scope = backend.species_scope(class, selected.unwrap_or("all"));
+        let scope = backend.species_scope(class, selected.unwrap_or("all"), expression);
         let query = backend.compile(
             class,
             selected,
@@ -289,7 +287,7 @@ fn query_options(backend: &QueryRecords, selected: Option<RecordClass>) -> Value
             species.extend(backend.species(class).iter().map(String::as_str));
             let species_scope = species
                 .iter()
-                .filter_map(|name| match backend.species_scope(class, name) {
+                .filter_map(|name| match backend.species_scope(class, name, false) {
                     SpeciesScope::ReleaseMembership => None,
                     scope => Some((name, scope)),
                 })
@@ -301,6 +299,13 @@ fn query_options(backend: &QueryRecords, selected: Option<RecordClass>) -> Value
             });
             if !species_scope.is_empty() {
                 option["species_scope"] = json!(species_scope);
+            }
+            if backend.supports_expression(class) {
+                option["expression_species"] = json!(
+                    std::iter::once("all")
+                        .chain(WEBSITE_SPECIES.lines())
+                        .collect::<Vec<_>>()
+                );
             }
             option
         })
