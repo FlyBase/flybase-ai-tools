@@ -1,5 +1,8 @@
 //! Term reports projected from a matching FlyBase website release.
+mod ontology_history;
+
 use anyhow::{Context, ensure};
+use ontology_history::OntologyHistory;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -28,6 +31,7 @@ struct Projection {
     edge_count: usize,
     alias_count: usize,
     chemical_roles: Option<ChemicalRoles>,
+    ontology_history: Option<OntologyHistory>,
     terms: HashMap<String, ReleaseTerm>,
     aliases: HashMap<String, String>,
 }
@@ -40,6 +44,7 @@ struct ChemicalRoles {
 
 pub struct ReleaseTerms {
     chemical_roles: Option<ChemicalRoles>,
+    ontology_history: Option<OntologyHistory>,
     terms: HashMap<String, Arc<ReleaseTerm>>,
     aliases: HashMap<String, String>,
 }
@@ -153,6 +158,9 @@ impl ReleaseTerms {
             }
             ensure!(count == roles.edge_count, "incomplete chemical roles");
         }
+        if let Some(history) = &mut projection.ontology_history {
+            history.validate()?;
+        }
         let terms = projection
             .terms
             .drain()
@@ -165,6 +173,7 @@ impl ReleaseTerms {
             .collect();
         Ok(Self {
             chemical_roles: projection.chemical_roles,
+            ontology_history: projection.ontology_history,
             terms,
             aliases: projection.aliases,
         })
@@ -189,8 +198,19 @@ impl ReleaseTerms {
         )
     }
 
+    pub fn ontology_history(&self) -> Option<&OntologyHistory> {
+        self.ontology_history.as_ref()
+    }
+
     pub fn get(&self, id: &str) -> Option<(&str, Arc<ReleaseTerm>)> {
-        let id = self.aliases.get(id).map(String::as_str).unwrap_or(id);
+        let id = if let Some(history) = &self.ontology_history {
+            match history.alternates(id) {
+                [owner] => owner,
+                _ => id,
+            }
+        } else {
+            self.aliases.get(id).map(String::as_str).unwrap_or(id)
+        };
         self.terms
             .get_key_value(id)
             .map(|(id, term)| (id.as_str(), Arc::clone(term)))

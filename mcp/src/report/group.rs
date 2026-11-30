@@ -1,5 +1,5 @@
 use super::{
-    ReportType, SectionCtx, paged, reference_page, rows_to_json, strip_markup, synonym_row,
+    ReportType, SectionCtx, offset_page, reference_page, rows_to_json, strip_markup, synonym_row,
 };
 use crate::error::{ToolError, ToolResult};
 use serde_json::{Value, json};
@@ -19,6 +19,10 @@ impl ReportType for Group {
     }
     fn optional_sections(&self) -> &'static [&'static str] {
         OPTIONAL
+    }
+
+    fn offset_sections(&self) -> &'static [&'static str] {
+        &["members", "references"]
     }
 
     async fn section(&self, ctx: &SectionCtx, name: &str) -> ToolResult<Value> {
@@ -41,12 +45,15 @@ impl ReportType for Group {
                 let r = ctx
                     .query("report/group/members", &[id, &ctx.fetch, &ctx.offset])
                     .await?;
-                paged(
+                offset_page(
                     rows_to_json(&r, |r| {
                         json!({"id": r.get::<_, String>("id"), "symbol": r.get::<_, Option<String>>("symbol"), "membership": r.get::<_, String>("membership"),
-                               "label": r.get::<_, Option<String>>("label").map(|s| strip_markup(&s))})
+                               "label": r.get::<_, Option<String>>("label").map(|s| strip_markup(&s)),
+                               "subgroup_id": r.get::<_, Option<String>>("subgroup_id"),
+                               "reference_ids": r.get::<_, Vec<String>>("reference_ids")})
                     }),
                     ctx.limit,
+                    ctx.offset,
                 )
             }
             "hierarchy" => {

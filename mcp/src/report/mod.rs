@@ -37,6 +37,8 @@ use tokio_postgres::{Row, types::ToSql};
 /// Chado-backed reports share one pooled connection across sections. Concurrent queries pipeline on that
 /// connection. Release term and image sections read directly from in-memory catalogs.
 pub struct SectionCtx {
+    pub(crate) variant_consequences:
+        Option<Arc<crate::backends::variant_consequences::VariantConsequences>>,
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
     pub source: SectionSource,
     pub(crate) representative_publications:
@@ -103,6 +105,7 @@ impl crate::server::FlyBaseServer {
             SectionSource::Chado(self.chado.get(tool).await?)
         };
         Ok(SectionCtx {
+            variant_consequences: self.variant_consequences.clone(),
             release_terms: self.release_terms.clone(),
             source,
             representative_publications: self.representative_publications.clone(),
@@ -117,6 +120,24 @@ impl crate::server::FlyBaseServer {
 }
 
 impl SectionCtx {
+    pub(crate) async fn variant_consequence_page(&self) -> ToolResult<Value> {
+        let catalog =
+            self.variant_consequences
+                .clone()
+                .ok_or_else(|| ToolError::BackendUnavailable {
+                    tool: self.tool,
+                    message: "variant consequence data is not configured".into(),
+                })?;
+        let owner = self.id.clone();
+        let (limit, offset) = (self.limit, self.offset);
+        tokio::task::spawn_blocking(move || catalog.page(&owner, limit, offset))
+            .await
+            .map_err(|_| ToolError::BackendUnavailable {
+                tool: self.tool,
+                message: "variant consequence lookup interrupted".into(),
+            })?
+    }
+
     pub async fn query(&self, name: &str, params: &[&(dyn ToSql + Sync)]) -> ToolResult<Vec<Row>> {
         match &self.source {
             SectionSource::Chado(conn) => Chado::query_on(conn, self.tool, name, params).await,
@@ -499,16 +520,29 @@ pub async fn phenotype_section(ctx: &SectionCtx, name: &str) -> ToolResult<Value
             )
         }
         _ => {
+            let offset_enabled = ctx.id.starts_with("FBal");
+            let offset = if offset_enabled { ctx.offset } else { 0 };
             let r = ctx
-                .query("report/allele/phenotypes", &[&ctx.id, &ctx.fetch])
+                .query("report/allele/phenotypes", &[&ctx.id, &ctx.fetch, &offset])
                 .await?;
-            paged(
-                rows_to_json(&r, |r| {
-                    json!({"genotype": strip_markup(&r.get::<_, String>("genotype")), "phenotype": r.get::<_, Option<String>>("phenotype"),
-                           "qualifiers": r.get::<_, Option<String>>("qualifiers"), "reference": r.get::<_, String>("reference"), "citation": r.get::<_, Option<String>>("miniref")})
-                }),
-                ctx.limit,
-            )
+            let rows = rows_to_json(&r, |r| {
+                json!({
+                    "genotype": strip_markup(&r.get::<_, String>("genotype")),
+                    "genotype_feature_ids": r.get::<_, Vec<String>>("genotype_feature_ids"),
+                    "phenotype": r.get::<_, Option<String>>("phenotype"),
+                    "term_id": r.get::<_, Option<String>>("term_id"),
+                    "qualifiers": r.get::<_, Option<String>>("qualifiers"),
+                    "qualifier_terms": r.get::<_, Value>("qualifier_terms"),
+                    "condition": r.get::<_, Option<String>>("condition"),
+                    "reference": r.get::<_, String>("reference"),
+                    "citation": r.get::<_, Option<String>>("miniref"),
+                })
+            });
+            if offset_enabled {
+                offset_page(rows, ctx.limit, offset)
+            } else {
+                paged(rows, ctx.limit)
+            }
         }
     })
 }

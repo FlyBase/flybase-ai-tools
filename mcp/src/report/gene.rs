@@ -31,6 +31,7 @@ pub const DEFAULT: &[&str] = &[
     "stock_count",
 ];
 pub const OPTIONAL: &[&str] = &[
+    "variant_consequences",
     "alleles",
     "transcripts",
     "go_full",
@@ -71,6 +72,7 @@ impl ReportType for Gene {
     }
     fn offset_sections(&self) -> &'static [&'static str] {
         &[
+            "variant_consequences",
             "references",
             "representative_publications",
             "alleles",
@@ -110,6 +112,7 @@ impl ReportType for Gene {
         let id = &ctx.id;
         let t = ctx.tool;
         Ok(match name {
+            "variant_consequences" => ctx.variant_consequence_page().await?,
             "expression" => {
                 let data = ctx.expression.curated.as_ref().ok_or_else(|| {
                     ToolError::BackendUnavailable {

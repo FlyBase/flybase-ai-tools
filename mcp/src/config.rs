@@ -10,6 +10,8 @@ pub struct Config {
     pub public_url: Url,
     pub release: String,
     pub chado_url: String,
+    /// Release-matched regional data from the native CytoSearch site.
+    pub cyto_catalog_dir: Option<PathBuf>,
     /// Offline FBbi and ChEBI term projection for this release, if configured.
     pub release_terms_path: Option<PathBuf>,
     /// Ranked representative references from released gene reports.
@@ -32,6 +34,8 @@ pub struct Config {
     pub rnaseq_region_dir: Option<PathBuf>,
     /// Read-only Sequence Downloader records and chromosome blocks for the release.
     pub bulk_sequence_path: Option<PathBuf>,
+    /// Read-only FlyBase/Alliance VEP report data.
+    pub variant_consequences_path: Option<PathBuf>,
     /// Release-pinned JBrowse interval tracks.
     pub jbrowse_features_path: Option<PathBuf>,
     /// Release-matched curated observations from compiled gene reports.
@@ -71,6 +75,9 @@ impl Config {
                 .context("FLYBASE_MCP_PUBLIC_URL")?,
             release: req("FLYBASE_RELEASE")?,
             chado_url: req("CHADO_URL")?,
+            cyto_catalog_dir: get("FLYBASE_MCP_CYTO_CATALOG_DIR")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
             release_terms_path: get("FLYBASE_MCP_RELEASE_TERMS_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
@@ -102,6 +109,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             bulk_sequence_path: get("FLYBASE_MCP_BULK_SEQUENCE_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            variant_consequences_path: get("FLYBASE_MCP_VARIANT_CONSEQUENCES_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             jbrowse_features_path: get("FLYBASE_MCP_JBROWSE_FEATURES_PATH")
@@ -187,6 +197,7 @@ impl std::fmt::Debug for Config {
             .field("public_url", &self.public_url)
             .field("release", &self.release)
             .field("chado_url", &redact_url(&self.chado_url))
+            .field("cyto_catalog_dir", &self.cyto_catalog_dir)
             .field("release_terms_path", &self.release_terms_path)
             .field(
                 "representative_publications_path",
@@ -201,6 +212,7 @@ impl std::fmt::Debug for Config {
             .field("precomputed_files_path", &self.precomputed_files_path)
             .field("rnaseq_region_dir", &self.rnaseq_region_dir)
             .field("bulk_sequence_path", &self.bulk_sequence_path)
+            .field("variant_consequences_path", &self.variant_consequences_path)
             .field("jbrowse_features_path", &self.jbrowse_features_path)
             .field("curated_expression_path", &self.curated_expression_path)
             .field(

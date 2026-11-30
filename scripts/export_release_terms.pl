@@ -19,27 +19,43 @@ die "$downloads/current does not identify $release\n"
 
 my $gobo = "$root/indices/crossrefs/gobo";
 my $term_id = qr/(?:FBbi|CHEBI):[0-9]+/;
-my %obo;
-for my $file (qw(image.obo.gz slice.chebi.obo.gz)) {
-    my $path = "$downloads/$release/ontologies/$file";
+my %files = (
+    GO => 'go-basic.obo.gz', FBbt => 'fly_anatomy.obo.gz',
+    FBcv => 'flybase_controlled_vocabulary.obo.gz', FBdv => 'fly_development.obo.gz',
+    FBsv => 'flybase_stock_vocabulary.obo.gz', DOID => 'doid.obo.gz',
+    SO => 'so-simple.obo.gz', MI => 'psi-mi.obo.gz',
+    FBbi => 'image.obo.gz', CHEBI => 'slice.chebi.obo.gz',
+);
+my (%obo, %history, %history_counts);
+for my $prefix (sort keys %files) {
+    my $path = "$downloads/$release/ontologies/$files{$prefix}";
     my $stream = IO::Uncompress::Gunzip->new($path, Strict => 1)
         or die "$path: $GunzipError\n";
-    my ($id, $is_term);
+    my ($id, $is_term, $entry);
     while (my $line = <$stream>) {
         if ($line =~ /^\[([^]]+)\]/) {
             $is_term = $1 eq 'Term';
             undef $id;
+            undef $entry;
         }
         next unless $is_term;
-        if ($line =~ /^id: ($term_id)\s*$/) {
+        if ($line =~ /^id: ($prefix:[0-9]+)\s*$/) {
             $id = $1;
-            die "Duplicate OBO term $id\n" if exists $obo{$id};
-            $obo{$id} = [];
-        } elsif (defined($id) && $line =~ /^alt_id: ($term_id)\s*$/) {
-            push @{ $obo{$id} }, $1;
+            die "Duplicate OBO term $id\n" if exists $history{$id};
+            $entry = $history{$id} = {};
+            ++$history_counts{$prefix};
+            $obo{$id} = [] if $id =~ /\A$term_id\z/;
+        } elsif (defined($id) && $line =~ /^(alt_id|replaced_by|consider): (\S+)/) {
+            my ($tag, $value) = ($1, $2);
+            push @{ $entry->{$tag} }, $value;
+            push @{ $obo{$id} }, $value
+                if $tag eq 'alt_id' && exists $obo{$id} && $value =~ /\A$prefix:[0-9]+\z/;
+        } elsif (defined($id) && $line =~ /^is_obsolete: true\s*$/) {
+            $entry->{is_obsolete} = JSON::PP::true;
         }
     }
     die "$path: $GunzipError\n" unless $stream->eof && $stream->close;
+    die "$path: no $prefix terms\n" unless $history_counts{$prefix};
 }
 
 sub open_index {
@@ -48,7 +64,7 @@ sub open_index {
     tie %$rows, 'DB_File', $path, O_RDONLY, 0, $DB_HASH or die "$path: $!\n";
 }
 
-my (%definitions, %decoder, %terms, %term_counts, %aliases, %edge_labels);
+my (%definitions, %decoder, %terms, %term_counts, %aliases, %ambiguous_aliases, %edge_labels);
 open_index('GODefinitions', \%definitions);
 open_index('GODecoder', \%decoder);
 
@@ -72,7 +88,13 @@ while (my ($id, $raw) = each %definitions) {
     };
     ++$term_counts{$prefix};
     for my $alias (@{ delete $obo{$id} }) {
-        die "Conflicting alternate ID $alias\n" if exists $aliases{$alias};
+        # Only unique alternate-only IDs can enter the legacy lookup map.
+        next if exists $history{$alias} || exists $ambiguous_aliases{$alias};
+        if (exists $aliases{$alias}) {
+            $ambiguous_aliases{$alias} = 1;
+            delete $aliases{$alias};
+            next;
+        }
         $aliases{$alias} = $id;
     }
     my %synonyms;
@@ -165,6 +187,7 @@ print JSON::PP->new->utf8->canonical->encode({
     term_counts => \%term_counts,
     alias_count => scalar keys %aliases,
     edge_count => $edge_count,
+    ontology_history => { sources => \%files, term_counts => \%history_counts, terms => \%history },
     chemical_roles => { edge_count => $role_count, by_chemical => \%chemical_roles },
     terms => \%terms,
     aliases => \%aliases,

@@ -1,6 +1,6 @@
 use super::{
-    ReportType, SectionCtx, paged, props_map, reference_page, rows_to_json, secondary_id_page,
-    strip_markup, synonym_row,
+    ReportType, SectionCtx, offset_page, paged, props_map, reference_page, rows_to_json,
+    secondary_id_page, strip_markup, synonym_row,
 };
 use crate::error::{ToolError, ToolResult};
 use serde_json::{Value, json};
@@ -26,14 +26,26 @@ impl ReportType for Record {
     fn optional_sections(&self) -> &'static [&'static str] {
         match self.kind {
             "strain" => OPTIONAL_BASIC,
-            "library" => &["synonyms", "cvterms", "features", "secondary_ids"],
+            "library" => &[
+                "synonyms",
+                "cvterms",
+                "features",
+                "secondary_ids",
+                "relationships",
+                "deposited_files",
+            ],
             _ => OPTIONAL_LINKED,
         }
     }
 
     fn offset_sections(&self) -> &'static [&'static str] {
         if self.kind == "library" {
-            &["references", "secondary_ids"]
+            &[
+                "references",
+                "secondary_ids",
+                "relationships",
+                "deposited_files",
+            ]
         } else {
             &["references"]
         }
@@ -55,6 +67,55 @@ impl ReportType for Record {
             "references" => reference_page(ctx, &q("references")).await?,
             "secondary_ids" if self.kind == "library" => {
                 secondary_id_page(ctx, "report/library/secondary_ids").await?
+            }
+            "relationships" if self.kind == "library" => {
+                let rows = ctx
+                    .query(
+                        "report/library/relationships",
+                        &[id, &ctx.fetch, &ctx.offset],
+                    )
+                    .await?;
+                offset_page(
+                    rows_to_json(&rows, |r| {
+                        json!({
+                            "subject": {
+                                "id": r.get::<_, String>("subject_id"),
+                                "name": r.get::<_, Option<String>>("subject_name"),
+                                "type": r.get::<_, String>("subject_type"),
+                            },
+                            "relationship": r.get::<_, String>("relationship"),
+                            "object": {
+                                "id": r.get::<_, String>("object_id"),
+                                "name": r.get::<_, Option<String>>("object_name"),
+                                "type": r.get::<_, String>("object_type"),
+                            },
+                        })
+                    }),
+                    ctx.limit,
+                    ctx.offset,
+                )
+            }
+            "deposited_files" if self.kind == "library" => {
+                let rows = ctx
+                    .query(
+                        "report/library/deposited_files",
+                        &[id, &ctx.fetch, &ctx.offset],
+                    )
+                    .await?;
+                offset_page(
+                    rows_to_json(&rows, |r| {
+                        json!({
+                            "owner_id": id,
+                            "url": r.get::<_, String>("url"),
+                            "file_type": r.get::<_, Option<String>>("file_type"),
+                            "file_size": r.get::<_, Option<String>>("file_size"),
+                            "description": r.get::<_, Option<String>>("description"),
+                            "reference_ids": r.get::<_, Vec<String>>("reference_ids"),
+                        })
+                    }),
+                    ctx.limit,
+                    ctx.offset,
+                )
             }
             "synonyms" => json!(rows_to_json(
                 &ctx.query(&q("synonyms"), &[id]).await?,

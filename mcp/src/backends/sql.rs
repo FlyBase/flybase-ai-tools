@@ -30,6 +30,7 @@ pub fn get(name: &str) -> &'static str {
         "batch/type" => include_str!("../../sql/queries/batch/type.sql"),
         "cyto/aberrations" => include_str!("../../sql/queries/cyto/aberrations.sql"),
         "cyto/band" => include_str!("../../sql/queries/cyto/band.sql"),
+        "cyto/mapping_evidence" => include_str!("../../sql/queries/cyto/mapping_evidence.sql"),
         "disease/allele_annotations" => {
             include_str!("../../sql/queries/disease/allele_annotations.sql")
         }
@@ -217,6 +218,12 @@ pub fn get(name: &str) -> &'static str {
         "report/library/cvterms" => include_str!("../../sql/queries/report/library/cvterms.sql"),
         "report/library/feature_count" => {
             include_str!("../../sql/queries/report/library/feature_count.sql")
+        }
+        "report/library/deposited_files" => {
+            include_str!("../../sql/queries/report/library/deposited_files.sql")
+        }
+        "report/library/relationships" => {
+            include_str!("../../sql/queries/report/library/relationships.sql")
         }
         "report/library/features" => include_str!("../../sql/queries/report/library/features.sql"),
         "report/library/identity" => include_str!("../../sql/queries/report/library/identity.sql"),

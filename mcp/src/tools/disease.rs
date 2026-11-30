@@ -134,6 +134,7 @@ impl FlyBaseServer {
             }
         };
         let ctx = SectionCtx {
+            variant_consequences: None,
             release_terms: None,
             representative_publications: None,
             expression: Default::default(),

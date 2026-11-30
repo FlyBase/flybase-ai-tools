@@ -7,7 +7,20 @@ async fn report_options_advertise_only_sections_that_can_resume() {
     let c = client().await;
     for (id, expected) in [
         ("FBrf0227604", vec![]),
-        ("FBal0012701", vec!["references"]),
+        (
+            "FBal0012701",
+            vec!["phenotypes", "references", "variant_consequences"],
+        ),
+        ("FBgg0000883", vec!["members", "references"]),
+        (
+            "FBlc0000903",
+            vec![
+                "deposited_files",
+                "references",
+                "relationships",
+                "secondary_ids",
+            ],
+        ),
         ("FBim0000001", vec!["annotations", "references", "regions"]),
         (
             "FBgn0004647",
@@ -32,6 +45,7 @@ async fn report_options_advertise_only_sections_that_can_resume() {
                 "modencode_treatments",
                 "references",
                 "representative_publications",
+                "variant_consequences",
             ],
         ),
         (
@@ -156,6 +170,26 @@ async fn optional_sections() {
     assert_eq!(sec["phenotypes"]["items"].as_array().unwrap().len(), 3);
     assert_eq!(sec["phenotypes"]["has_more"], true);
     assert_eq!(sec["phenotypes"]["items"][0]["genotype"], "N[55e11]");
+    let first = &sec["phenotypes"]["items"][0];
+    assert_eq!(first["genotype_feature_ids"], json!(["FBal0012701"]));
+    assert_eq!(first["term_id"], "FBbt:00005786");
+    assert_eq!(
+        first["qualifier_terms"],
+        json!([{"id":"FBcv:0000335","name":"germline clone"}])
+    );
+    assert_eq!(first["reference"], "FBrf0144843");
+    let second = call(
+        &c,
+        "get_report",
+        json!({
+            "id":"FBal0012701", "sections":["phenotypes"], "limit_per_section":1, "offset":1
+        }),
+    )
+    .await;
+    let second = &second["sections"]["phenotypes"];
+    assert_eq!(second["items"][0], sec["phenotypes"]["items"][1]);
+    assert_eq!(second["next_offset"], 2);
+
     assert_eq!(sec["stocks"]["items"][0]["id"], "FBst0028813");
     assert_eq!(sec["insertions"]["items"][0]["id"], "FBti0014164");
     assert!(sec["transgenic_product_class"].is_array());

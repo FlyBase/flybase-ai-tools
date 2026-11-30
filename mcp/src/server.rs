@@ -147,6 +147,8 @@ pub struct FlyBaseServer {
     /// None when WIKI_BASE_URL is unset; the wiki tools then answer backend_unavailable.
     pub wiki: Option<Arc<Wiki>>,
     pub(crate) bulk_sequence: Option<Arc<crate::backends::bulk_sequence::BulkSequence>>,
+    pub(crate) variant_consequences:
+        Option<Arc<crate::backends::variant_consequences::VariantConsequences>>,
     pub(crate) jbrowse_features: Option<Arc<crate::backends::jbrowse_features::JbrowseFeatures>>,
     pub(crate) precomputed_files: Option<Arc<PrecomputedFiles>>,
     pub(crate) expression: crate::report::gene::ExpressionSources,
@@ -159,6 +161,7 @@ pub struct FlyBaseServer {
     pub(crate) term_memberships: Option<Arc<crate::backends::term_memberships::TermMemberships>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
+    pub(crate) cyto_catalog: Option<Arc<crate::backends::cyto_catalog::CytoCatalog>>,
     pub(crate) rnaseq_region: Option<Arc<RegionSignals>>,
     tool_router: ToolRouter<Self>,
 }
@@ -212,6 +215,7 @@ impl FlyBaseServer {
             wiki,
             blast_catalogue: None,
             bulk_sequence: None,
+            variant_consequences: None,
             jbrowse_features: None,
             precomputed_files: None,
             record_xrefs: None,
@@ -223,6 +227,7 @@ impl FlyBaseServer {
             term_memberships: None,
             release_images: None,
             release_terms: None,
+            cyto_catalog: None,
             rnaseq_region: None,
             tool_router: Self::all_tool_routers(),
         }
@@ -238,6 +243,13 @@ impl ServerHandler for FlyBaseServer {
 }
 
 pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
+    let cyto_catalog = cfg
+        .cyto_catalog_dir
+        .as_deref()
+        .map(|root| {
+            crate::backends::cyto_catalog::CytoCatalog::load(root, &cfg.release).map(Arc::new)
+        })
+        .transpose()?;
     let release_terms = cfg
         .release_terms_path
         .as_deref()
@@ -341,6 +353,14 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .map(|path| crate::backends::bulk_sequence::BulkSequence::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
+    let variant_consequences = cfg
+        .variant_consequences_path
+        .as_deref()
+        .map(|path| {
+            crate::backends::variant_consequences::VariantConsequences::load(path, &cfg.release)
+        })
+        .transpose()?
+        .map(Arc::new);
     let jbrowse_features = cfg
         .jbrowse_features_path
         .as_deref()
@@ -402,6 +422,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.expression = expression.clone();
         server.blast_catalogue = blast_catalogue.clone();
         server.bulk_sequence = bulk_sequence.clone();
+        server.variant_consequences = variant_consequences.clone();
         server.jbrowse_features = jbrowse_features.clone();
         server.precomputed_files = precomputed_files.clone();
         server.record_xrefs = record_xrefs.clone();
@@ -412,6 +433,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.term_memberships = term_memberships.clone();
         server.release_images = release_images.clone();
         server.release_terms = release_terms.clone();
+        server.cyto_catalog = cyto_catalog.clone();
         server.rnaseq_region = rnaseq_region.clone();
         Ok(server)
     };

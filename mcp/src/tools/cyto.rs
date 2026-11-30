@@ -1,10 +1,10 @@
 use crate::backends::cache::ResponseCache;
 use crate::{
-    backends::chado::Chado,
+    backends::{chado::Chado, cyto_catalog::CytoRow},
     error::{ToolError, ToolResult},
     limits::clamp_limit,
     output::{Envelope, complete, report_link},
-    report::jbrowse_link,
+    report::{jbrowse_link, strip_markup},
     server::FlyBaseServer,
     tools::{
         map::{FeatureType, MAX_COORD, Range, feature_row, overlaps},
@@ -19,6 +19,7 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -27,14 +28,83 @@ pub struct CytoParams {
     pub location: String,
     /// Feature types to return (default gene, insertion); see map_features list_options.
     pub feature_types: Option<Vec<FeatureType>>,
-    /// Also list aberrations (deficiencies, duplications, inversions) whose cytological extent overlaps (default true). Only aberrations with mapped breakpoints appear.
+    /// Include aberrations (default true). The standard result projects cytological breakpoint bands to estimated spans.
     pub include_aberrations: Option<bool>,
-    /// Keep features that only partly overlap the range (default true). When false, pages may be shorter than limit; follow has_more.
+    /// Keep rows that only partly overlap the range (default true). In the standard search, a filtered page may be short; follow has_more.
     pub include_partial: Option<bool>,
     /// Features per page (default 25, max 100); aberrations use the same page size.
     pub limit: Option<u32>,
-    /// Features and aberrations to skip.
+    /// Omit for the existing overlap search. Set cytology, sequence, or both to select mapping provenance from the release CytoSearch catalog.
+    pub mapping_source: Option<MappingSource>,
+    /// For mapping_source only. Select native mapping classes. Omit for all classes matching the requested source.
+    pub mapping_classes: Option<Vec<MappingClass>>,
+    /// Features, aberrations, or mapping rows to skip.
     pub offset: Option<u32>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MappingSource {
+    Cytology,
+    Sequence,
+    Both,
+}
+
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MappingClass {
+    Gene,
+    Insertion,
+    DeletedSegment,
+    DuplicatedSegment,
+    InversionBreakpoint,
+    TranslocationOrTranspositionBreakpoint,
+    OtherBreakpoint,
+}
+
+fn native_class(value: &str) -> Option<MappingClass> {
+    use MappingClass::*;
+    Some(match value {
+        "gene" | "tRNA" | "ncRNA" | "snRNA" | "snoRNA" | "miRNA" | "rRNA" | "cytogene" => Gene,
+        "transposable_element_insertion_site" | "transposable_element" | "cytoins" => Insertion,
+        "deleted_segment" | "cytodeleted_segment" => DeletedSegment,
+        "duplicated_segment" | "cytoduplicated_segment" => DuplicatedSegment,
+        "cytobreakpoint_inv" => InversionBreakpoint,
+        "cytobreakpoint_ttp" => TranslocationOrTranspositionBreakpoint,
+        "cytobreakpoint_other" => OtherBreakpoint,
+        _ => return None,
+    })
+}
+
+fn native_selected(
+    native: &str,
+    source: MappingSource,
+    classes: &[MappingClass],
+    include_aberrations: bool,
+) -> bool {
+    let Some(class) = native_class(native) else {
+        return false;
+    };
+    let cytology = native.starts_with("cyto");
+    let matches_source = match source {
+        MappingSource::Cytology => cytology,
+        MappingSource::Sequence => !cytology,
+        MappingSource::Both => true,
+    };
+    matches_source
+        && (classes.is_empty() || classes.contains(&class))
+        && (include_aberrations || matches!(class, MappingClass::Gene | MappingClass::Insertion))
+}
+
+fn native_overlap(row: &CytoRow<'_>, start: i64, end: i64) -> Option<&'static str> {
+    let (left, right) = row.coordinates?;
+    Some(if left >= start && right <= end {
+        "within"
+    } else if left <= start && right >= end {
+        "contains"
+    } else {
+        "partial"
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -134,7 +204,7 @@ async fn band(tx: &Transaction<'_>, t: &'static str, name: &str) -> ToolResult<B
 impl FlyBaseServer {
     #[tool(
         name = "cytosearch",
-        description = "Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to genome coordinates; aberrations are those with mapped breakpoints only; insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use when a paper gives a cytological position; use map_features when you already have coordinates."
+        description = "Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to estimated genomic windows. The standard result uses Chado sequence coordinates for features and estimated spans from cytological breakpoint bands for aberrations. Standard insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use mapping_source=cytology, sequence, or both to return release CytoSearch mapping rows with optional mapping_classes. Cytology-mapped rows have estimated genomic intervals and include available mapping evidence, while sequence-mapped rows use release catalog coordinates. Page mapping rows with next_offset. Use map_features for other sequence features."
     )]
     pub async fn cytosearch(
         &self,
@@ -171,6 +241,20 @@ impl FlyBaseServer {
                 tool: T,
                 arg: "offset",
                 message: format!("offset + limit may not exceed {MAX_OFFSET}"),
+            });
+        }
+        if p.mapping_source.is_some() && p.feature_types.is_some() {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "feature_types",
+                message: "use mapping_classes with mapping_source".into(),
+            });
+        }
+        if p.mapping_source.is_none() && p.mapping_classes.is_some() {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "mapping_classes",
+                message: "mapping_classes requires mapping_source".into(),
             });
         }
         let types = p
@@ -244,6 +328,9 @@ impl FlyBaseServer {
                         ),
                     });
                 }
+                if p.mapping_source.is_some() {
+                    return Ok((range, bands, Vec::new(), Vec::new()));
+                }
                 let rows = overlaps(tx, T, &range, &so_types, fetch, offset).await?;
                 let ab_rows = if include_aberrations {
                     Chado::query_tx(
@@ -265,6 +352,109 @@ impl FlyBaseServer {
                 Ok((range, bands, rows, ab_rows))
             })
             .await?;
+        let resolved = json!({
+            "chromosome": range.chromosome, "start": range.fmin + 1, "end": range.fmax,
+            "bands": bands.iter().map(|b| json!({"band": b.band, "level": b.level, "start": b.fmin + 1, "end": b.fmax})).collect::<Vec<_>>(),
+        });
+        if let Some(source) = p.mapping_source {
+            let catalog =
+                self.cyto_catalog
+                    .as_ref()
+                    .ok_or_else(|| ToolError::BackendUnavailable {
+                        tool: T,
+                        message: format!(
+                            "CytoSearch mapping data is unavailable for {}",
+                            self.release
+                        ),
+                    })?;
+            if !catalog.supports(&range.chromosome) {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "location",
+                    message: format!(
+                        "the release CytoSearch mapping catalog does not cover {}",
+                        range.chromosome
+                    ),
+                });
+            }
+            let classes = p.mapping_classes.as_deref().unwrap_or_default();
+            let (start, end) = (range.fmin + 1, range.fmax);
+            let mut rows: Vec<_> = catalog
+                .scan(&range.chromosome, start, end, |native| {
+                    native_selected(native, source, classes, include_aberrations)
+                })
+                .filter(|row| {
+                    include_partial
+                        || matches!(native_overlap(row, start, end), Some("within" | "contains"))
+                })
+                .skip(offset as usize)
+                .take(fetch as usize)
+                .collect();
+            let next_offset = (rows.len() as i64 > limit).then_some(offset + limit);
+            rows.truncate(limit as usize);
+            let evidence_ids: Vec<_> = rows
+                .iter()
+                .filter(|r| r.native_type.starts_with("cyto"))
+                .map(|r| r.id.to_owned())
+                .collect();
+            let mut evidence = HashMap::<String, Vec<Value>>::new();
+            if !evidence_ids.is_empty() {
+                let entries = self
+                    .chado
+                    .query(T, "cyto/mapping_evidence", &[&evidence_ids])
+                    .await?;
+                for entry in entries {
+                    evidence.entry(entry.get("id")).or_default().push(json!({
+                        "property": entry.get::<_, String>("property"),
+                        "text": entry.get::<_, Option<String>>("value").map(|s| strip_markup(&s)),
+                        "references": entry.get::<_, Vec<String>>("references"),
+                    }));
+                }
+            }
+            let rows: Vec<_> = rows.iter().map(|row| {
+                let cytology = row.native_type.starts_with("cyto");
+                let entries = if cytology {
+                    Some(evidence.get(row.id).map(Vec::as_slice).unwrap_or_default())
+                } else {
+                    None
+                };
+                json!({
+                    "id": row.id, "symbol": row.symbol, "link": report_link(row.id),
+                    "mapping_class": native_class(row.native_type),
+                    "mapping_source": if cytology { "cytology" } else { "sequence" },
+                    "native_type": row.native_type, "cytological_location": row.cytology,
+                    "native_location": row.native_location,
+                    "start": row.coordinates.map(|p| p.0), "end": row.coordinates.map(|p| p.1),
+                    "coordinate_basis": if cytology { "estimated_from_cytology" } else { "sequence_mapped" },
+                    "overlap": native_overlap(row, start, end), "mapping_evidence": entries,
+                })
+            }).collect();
+            return Ok(Envelope::new(T, &self.release)
+                .summary(format!(
+                    "{location} resolves to {}:{start}..{end}: {} mapping row(s).",
+                    range.chromosome,
+                    rows.len()
+                ))
+                .link("cytosearch", "https://flybase.org/cytosearch".into())
+                .link(
+                    "jbrowse",
+                    jbrowse_link(&range.chromosome, range.fmin, range.fmax),
+                )
+                .field("resolved", resolved)
+                .field(
+                    "query_coordinate_basis",
+                    json!(if bands.is_empty() {
+                        "sequence_query"
+                    } else {
+                        "estimated_band_projection"
+                    }),
+                )
+                .field("mapping_source", json!(source))
+                .field("rows", json!(rows))
+                .field("offset", json!(offset))
+                .field("next_offset", json!(next_offset))
+                .finish());
+        }
         // Partial hits are filtered after the fetch, so a page may come back short when they are excluded; has_more still tells the caller to continue.
         let has_more = rows.len() as i64 > limit;
         let features: Vec<Value> = rows
@@ -289,10 +479,6 @@ impl FlyBaseServer {
         } else {
             (Vec::new(), false)
         };
-        let resolved = json!({
-            "chromosome": range.chromosome, "start": range.fmin + 1, "end": range.fmax,
-            "bands": bands.iter().map(|b| json!({"band": b.band, "level": b.level, "start": b.fmin + 1, "end": b.fmax})).collect::<Vec<_>>(),
-        });
         let summary = format!(
             "{} resolves to {}:{}..{}: {} feature(s){} and {} aberration(s){}.",
             p.location.trim(),
