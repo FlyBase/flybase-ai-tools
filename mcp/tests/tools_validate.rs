@@ -31,12 +31,9 @@ async fn mixed_batch_of_ids_symbols_and_external_ids() {
     let up = by_input("P07207");
     assert_eq!(up["matched_by"], "external_id");
     assert_eq!(up["status"], "ambiguous");
-    assert!(
-        up["current_ids"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i == "FBgn0004647")
+    assert_eq!(
+        up["current_ids"],
+        json!(["FBgn0004647", "FBpp0070483", "FBpp0293201"])
     );
     // 318824 is dpy's Entrez Gene ID and not a Bloomington stock number (Notch's 31293 is both, and stock numbers win).
     assert_eq!(by_input("318824")["current_ids"], json!(["FBgn0053196"]));
@@ -75,6 +72,32 @@ async fn one_result_per_input_in_order() {
 }
 
 #[tokio::test]
+async fn exact_ids_choose_one_scientific_record_and_keep_distinct_split_targets() {
+    let c = client().await;
+    let s = call(
+        &c,
+        "validate_ids",
+        json!({"ids": ["FBtr0070038", "FBtr0071637", "fbsf0000439629", "FBgn0000165", "FBtr0070038"]}),
+    )
+    .await;
+    let rows = s["results"].as_array().unwrap();
+    // alpha-Cat-RA also has a computational match row, and Tmtc3-RA has
+    // a computational mRNA row that is not marked analysis.
+    assert_eq!(rows[0]["current_ids"], json!(["FBtr0070038"]));
+    assert_eq!(rows[0]["symbol"], "alpha-Cat-RA");
+    assert_eq!(rows[1]["current_ids"], json!(["FBtr0071637"]));
+    assert_eq!(rows[1]["symbol"], "Tmtc3-RA");
+    assert_eq!(rows[2]["current_ids"], json!(["FBsf0000439629"]));
+    assert_eq!(rows[2]["data_class"], "sequence_feature");
+    assert_eq!(rows[3]["status"], "split");
+    assert_eq!(
+        rows[3]["current_ids"],
+        json!(["FBgn0261374", "FBgn0283437"])
+    );
+    assert_eq!(rows[4], rows[0]);
+}
+
+#[tokio::test]
 async fn target_class_filters_matches() {
     let c = client().await;
     let s = call(
@@ -85,7 +108,7 @@ async fn target_class_filters_matches() {
     .await;
     assert_eq!(s["results"][0]["current_ids"], json!(["FBgn0004647"]));
     assert_eq!(s["results"][0]["data_class"], "gene");
-    // The symbol belongs to the surviving gene, not to the first polypeptide or GenBank protein row the query returned.
+    // The symbol belongs to the surviving gene, not to the first polypeptide row.
     assert_eq!(s["results"][0]["symbol"], "N");
     assert_eq!(s["results"][0]["status"], "matched");
 }

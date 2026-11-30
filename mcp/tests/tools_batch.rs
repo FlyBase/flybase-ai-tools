@@ -53,6 +53,62 @@ async fn gene_and_allele_fields_in_json() {
 }
 
 #[tokio::test]
+async fn mixed_batch_projects_fields_from_the_current_biological_feature() {
+    let c = client().await;
+    // Each transcript public ID also identifies a current Computational feature.
+    // FBtr0071637's competing row has is_analysis=false and the same mRNA type.
+    let mut args = json!({
+        "ids": ["FBtr0070040", "FBtr0071637", "FBsf0000439629", "FBtp0005519", "FBtr0070040", "FBtr0006518"],
+        "fields": ["symbol", "species", "type", "location", "synonyms"],
+        "limit": 2
+    });
+    let first = call(&c, "batch_download", args.clone()).await;
+    let rows = first["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, id, symbol, location, synonyms) in [
+        (
+            &rows[0],
+            "FBtr0070040",
+            "ND-MLRQ-RA",
+            "3L:23339326..23341597(+)",
+            "CG32230-RA|ND-MLRQ-RA",
+        ),
+        (
+            &rows[1],
+            "FBtr0071637",
+            "Tmtc3-RA",
+            "2R:21123735..21128510(-)",
+            "CG4050-RA|Tmtc3-RA",
+        ),
+    ] {
+        assert_eq!(row["id"], id);
+        assert_eq!(row["symbol"], symbol);
+        assert_eq!(row["species"], "Dmel");
+        assert_eq!(row["type"], "mRNA");
+        assert_eq!(row["location"], location);
+        assert_eq!(row["synonyms"], synonyms);
+    }
+
+    assert_eq!(first["next_offset"], 2);
+    args["offset"] = first["next_offset"].clone();
+    let second = call(&c, "batch_download", args.clone()).await;
+    assert_eq!(second["rows"][0]["id"], "FBsf0000439629");
+    assert_eq!(second["rows"][0]["class"], "sequence_feature");
+    assert_eq!(second["rows"][0]["type"], "exon_junction");
+    assert_eq!(second["rows"][0]["location"], "2L:13285825..13285952(+)");
+    assert_eq!(second["rows"][1]["symbol"], "P{Yp1-scs<lacZ}");
+
+    assert_eq!(second["next_offset"], 4);
+    args["offset"] = second["next_offset"].clone();
+    let last = call(&c, "batch_download", args).await;
+    let mut updated = rows[1].clone();
+    updated["input"] = json!("FBtr0006518");
+    updated["status"] = json!("updated");
+    assert_eq!(last["rows"], json!([rows[0].clone(), updated]));
+    assert!(last["next_offset"].is_null());
+}
+
+#[tokio::test]
 async fn tsv_format_and_list_options() {
     let c = client().await;
     let s = call(&c, "batch_download", json!({"ids": ["FBgn0004647"], "fields": ["symbol", "annotation_id", "go_biological_process"], "format": "tsv"})).await;

@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
+use tokio_postgres::types::ToSql;
 
 mod precomputed_files;
 mod record_xrefs;
@@ -199,6 +200,17 @@ pub const FIELDS: &[(&str, &str, &str, &str)] = &[
 ];
 
 type FieldSpec = (&'static str, &'static str, &'static str, &'static str);
+
+// The precomputed gene and allele tables own these projections by public FlyBase ID.
+const PUBLIC_ID_FIELDS: &[&str] = &[
+    "human_orthologs",
+    "allele_classes",
+    "allele_mutagens",
+    "allele_insertions",
+    "allele_constructs",
+    "allele_stocks",
+    "transgenic_product_class",
+];
 
 fn field(name: &str) -> Option<&'static FieldSpec> {
     FIELDS.iter().find(|f| f.0 == name)
@@ -407,15 +419,23 @@ impl FlyBaseServer {
             .filter(|s| matches!(s.status, "current" | "updated"))
             .map(|s| s.current_ids[0].clone())
             .collect();
+        // Multiple Chado features can share a public FlyBase ID. Use the exact
+        // feature selected by ID resolution in every feature-backed projection.
+        let feature_ids: Vec<i32> = statuses.iter().filter_map(|s| s.feature_id).collect();
         let fields_for_query = fields.clone();
         let cells: HashMap<(String, &'static str), (String, i64)> = self
             .chado
             .heavy(T, async |tx| {
                 let mut cells = HashMap::new();
                 for (name, _, sql, _) in fields_for_query {
+                    let ids: &(dyn ToSql + Sync) = if PUBLIC_ID_FIELDS.contains(name) {
+                        &current
+                    } else {
+                        &feature_ids
+                    };
                     let rows = match aspect(name) {
-                        Some(a) => Chado::query_tx(tx, T, sql, &[&current, &a]).await?,
-                        None => Chado::query_tx(tx, T, sql, &[&current]).await?,
+                        Some(a) => Chado::query_tx(tx, T, sql, &[ids, &a]).await?,
+                        None => Chado::query_tx(tx, T, sql, &[ids]).await?,
                     };
                     for r in &rows {
                         if let (Some(id), Some(value)) = (

@@ -8,6 +8,7 @@ use crate::{
     output::{Envelope, complete, report_link},
     server::FlyBaseServer,
 };
+use regex::Regex;
 use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
 };
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 #[derive(Deserialize, Serialize, JsonSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -92,15 +94,19 @@ pub struct IdStatus {
     pub current_ids: Vec<String>,
     pub symbol: Option<String>,
     pub status: &'static str,
+    /// The owning Chado feature for a single current or updated ID, when feature-backed.
+    #[serde(skip)]
+    pub feature_id: Option<i32>,
 }
 
-/// FBxx + 7 digits (most classes) or 10 digits (ortholog features and physical interactions). ASCII only.
+/// FBxx + 7 digits, or 10 digits for ortholog features, physical interactions and sequence features.
+/// Also passed as a POSIX regular expression with C collation to the external ID query.
+pub(crate) const FLYBASE_ID_PATTERN: &str = "^FB([a-z]{2}[0-9]{7}|(og|ig|sf)[0-9]{10})$";
+
 pub fn looks_like_fb_id(q: &str) -> bool {
-    let b = q.as_bytes();
-    (b.len() == 11 || (b.len() == 14 && (q.starts_with("FBog") || q.starts_with("FBig"))))
-        && q.starts_with("FB")
-        && b[2..4].iter().all(u8::is_ascii_lowercase)
-        && b[4..].iter().all(u8::is_ascii_digit)
+    static PATTERN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(FLYBASE_ID_PATTERN).expect("FlyBase ID pattern"));
+    PATTERN.is_match(q)
 }
 
 /// Canonicalize the prefix of FB-ID-shaped input ("fbgn0004647", "FBGN0004647" -> "FBgn0004647").
@@ -237,11 +243,11 @@ pub async fn resolve_ids(
             .get(id.as_str())
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let pick = |status: &str| -> Vec<(String, Option<String>)> {
+        let pick = |status: &str| -> Vec<(String, Option<String>, Option<i32>)> {
             matches
                 .iter()
                 .filter(|r| r.get::<_, &str>("status") == status)
-                .map(|r| (r.get("uniquename"), r.get("name")))
+                .map(|r| (r.get("uniquename"), r.get("name"), r.get("feature_id")))
                 .collect()
         };
         let current = pick("current");
@@ -260,8 +266,13 @@ pub async fn resolve_ids(
         } else {
             ("unknown", vec![])
         };
+        let feature_id = match list.as_slice() {
+            [(_, _, feature_id)] => *feature_id,
+            _ => None,
+        };
         out.push(IdStatus {
             input: id.clone(),
+            feature_id,
             symbol: list.first().and_then(|x| x.1.clone()),
             current_ids: list.into_iter().map(|x| x.0).collect(),
             status,

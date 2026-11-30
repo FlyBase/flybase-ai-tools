@@ -275,11 +275,18 @@ pub fn strip_markup(s: &str) -> String {
             }
             '<' => {
                 let mut tag = String::new();
+                let mut closed = false;
                 for n in chars.by_ref() {
                     if n == '>' {
+                        closed = true;
                         break;
                     }
                     tag.push(n);
+                }
+                if !closed {
+                    out.push('<');
+                    out.push_str(&tag);
+                    break;
                 }
                 match tag.as_str() {
                     "up" => out.push('['),
@@ -574,6 +581,7 @@ mod tests {
         );
         assert_eq!(strip_markup("N<up>55e11</up>"), "N[55e11]");
         assert_eq!(strip_markup("plain"), "plain");
+        assert_eq!(strip_markup("P{Yp1-scs<lacZ}"), "P{Yp1-scs<lacZ}");
     }
     #[test]
     fn paging() {
