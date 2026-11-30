@@ -99,3 +99,79 @@ async fn balancer_list_options() {
         assert!(all.contains(name), "{name} missing from {all}");
     }
 }
+
+#[tokio::test]
+async fn curated_and_inferred_aberration_genes_page_independently() {
+    let c = client().await;
+    let fetch = |offset| {
+        call(
+            &c,
+            "get_report",
+            json!({
+                "id":"FBab0000001","sections":["genes_affected"],"limit_per_section":1,"offset":offset
+            }),
+        )
+    };
+    let first = fetch(0).await;
+    let second = fetch(1).await;
+    let rows = &first["sections"]["genes_affected"];
+    assert_eq!(rows["next_offset"], 1);
+    assert_eq!(rows["items"][0]["id"], "FBgn0261823");
+    assert_eq!(
+        rows["items"][0]["references"],
+        json!(["FBrf0093664", "FBrf0209467"])
+    );
+    assert_ne!(
+        rows["items"][0],
+        second["sections"]["genes_affected"]["items"][0]
+    );
+    let loc = call(
+        &c,
+        "get_report",
+        json!({"id":"FBab0000001","sections":["genes_inferred_by_location"]}),
+    )
+    .await;
+    assert_eq!(
+        loc["sections"]["genes_inferred_by_location"]["items"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn inferred_membership_has_continuation_and_partial_duplication_has_evidence() {
+    let c = client().await;
+    let fetch = |offset| {
+        call(
+            &c,
+            "get_report",
+            json!({
+                "id":"FBab0047030","sections":["genes_inferred_by_location"],"offset":offset,"limit_per_section":1
+            }),
+        )
+    };
+    let first = fetch(0).await;
+    let second = fetch(1).await;
+    let page = &first["sections"]["genes_inferred_by_location"];
+    assert_eq!(page["next_offset"], 1);
+    let id = page["items"][0]["id"].as_str().unwrap();
+    assert!(id.starts_with("FBgn"));
+    assert_ne!(
+        id,
+        second["sections"]["genes_inferred_by_location"]["items"][0]["id"]
+    );
+    let curated = call(
+        &c,
+        "get_report",
+        json!({"id":"FBab0003242","sections":["genes_affected"],"limit_per_section":100}),
+    )
+    .await;
+    assert!(
+        curated["sections"]["genes_affected"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == "FBgn0000117"
+                && r["relationship"] == "molec_nondups"
+                && r["references"] == json!(["FBrf0048191"]))
+    );
+}

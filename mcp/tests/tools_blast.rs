@@ -693,3 +693,122 @@ async fn health_reports_blast_reachability() {
         .unwrap();
     assert_eq!(h["blast"], "ok");
 }
+
+#[tokio::test]
+async fn catalogue_choices_and_submission_use_the_same_pairs() {
+    let catalogue_path =
+        std::env::temp_dir().join(format!("blast-{:032x}.json", rand::random::<u128>()));
+    let catalogue = json!({"version":"fixture","databases":[
+        {"species":"dmel","category":"translation","protein":true},
+        {"species":"dmir","category":"assembly","protein":false}
+    ]});
+    std::fs::write(&catalogue_path, catalogue.to_string()).unwrap();
+    let mock = MockServer::start().await;
+    let mut cfg = support::test_config();
+    cfg.blast_base_url = Some(mock.uri().parse().unwrap());
+    cfg.blast_token = Some("test-token".into());
+    cfg.blast_catalogue_path = Some(catalogue_path.clone());
+    let base = start(cfg);
+    let c = client_at(&base).await;
+    std::fs::remove_file(catalogue_path).unwrap();
+    let options = call(&c, "blast_submit", json!({"list_options":true})).await;
+    assert_eq!(options["catalogue_version"], "fixture");
+    assert_eq!(options["species"], json!(["Dmel", "Dmir"]));
+    let databases = options["databases"].as_array().unwrap();
+    assert_eq!(databases.len(), 2);
+    let assembly = databases
+        .iter()
+        .find(|row| row["name"] == "assembly")
+        .unwrap();
+    assert_eq!(assembly["species"], json!(["Dmir"]));
+    assert_eq!(
+        assembly["programs"],
+        json!(["blastn", "tblastn", "tblastx"])
+    );
+    let translation = databases
+        .iter()
+        .find(|row| row["name"] == "translation")
+        .unwrap();
+    assert_eq!(translation["programs"], json!(["blastp", "blastx"]));
+    Mock::given(method("POST"))
+        .and(path("/internal/jobs"))
+        .and(body_partial_json(
+            json!({"species":["dmir"],"database":"assembly","program":"blastn"}),
+        ))
+        .respond_with(ResponseTemplate::new(202).set_body_json(
+            json!({"job_id":"lookup-01","state":"queued","poll_after_seconds":5,"queue_position":1}),
+        ))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let args = json!({"program":"blastn","database":"assembly","sequence":"ACGTACGTACGTACGTACGT","species":["DmIr"]});
+    assert_eq!(
+        call(&c, "blast_submit", args.clone()).await["job_id"],
+        "lookup-01"
+    );
+    let mut unsupported = args;
+    unsupported["species"] = json!(["Dmel"]);
+    let e = call_raw(&c, "blast_submit", unsupported)
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(e["error"], "invalid_input");
+    mock.verify().await;
+}
+
+#[tokio::test]
+async fn partial_catalogue_filters_programs_and_enforces_distinct_species_limit() {
+    let path_name =
+        std::env::temp_dir().join(format!("blast-{:032x}.json", rand::random::<u128>()));
+    let codes: Vec<_> = (0..21).map(|i| format!("d{i}")).collect();
+    let rows: Vec<_> = codes
+        .iter()
+        .map(|code| json!({"species":code,"category":"assembly","protein":false}))
+        .collect();
+    std::fs::write(&path_name, json!({"databases":rows}).to_string()).unwrap();
+    let mock = MockServer::start().await;
+    let mut cfg = support::test_config();
+    cfg.blast_catalogue_path = Some(path_name.clone());
+    cfg.blast_base_url = Some(mock.uri().parse().unwrap());
+    let base = start(cfg);
+    let c = client_at(&base).await;
+    std::fs::remove_file(path_name).unwrap();
+    let options = call(&c, "blast_submit", json!({"list_options":true})).await;
+    assert_eq!(options["max_species_per_job"], 20);
+    assert_eq!(options["programs"], json!(["blastn", "tblastn", "tblastx"]));
+    let args = json!({"database":"assembly","program":"blastn","sequence":"ACGTACGTACGTACGTACGT","species":codes});
+    let error = call_raw(&c, "blast_submit", args.clone())
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert!(error["message"].as_str().unwrap().contains("20 distinct"));
+    let mut unsupported = args.clone();
+    unsupported["database"] = json!("transcript");
+    let e = call_raw(&c, "blast_submit", unsupported)
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert!(e["message"].as_str().unwrap().contains("database"));
+    Mock::given(method("POST"))
+        .and(path("/internal/jobs"))
+        .and(body_partial_json(json!({"species":&codes[..20]})))
+        .respond_with(
+            ResponseTemplate::new(202)
+                .set_body_json(json!({"job_id":"lookup-20","state":"queued"})),
+        )
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let mut permitted = args;
+    let mut mixed = codes[..20].to_vec();
+    mixed.push(codes[0].to_uppercase());
+    permitted["species"] = json!(mixed);
+    assert_eq!(
+        call(&c, "blast_submit", permitted).await["job_id"],
+        "lookup-20"
+    );
+    mock.verify().await;
+}

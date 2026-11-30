@@ -76,6 +76,9 @@ pub fn get(name: &str) -> &'static str {
             include_str!("../../sql/queries/report/physical_interaction/reported_interactions.sql")
         }
         "report/aberration/genes" => include_str!("../../sql/queries/report/aberration/genes.sql"),
+        "report/aberration/location_genes" => {
+            include_str!("../../sql/queries/report/aberration/location_genes.sql")
+        }
         "report/allele/classes" => include_str!("../../sql/queries/report/allele/classes.sql"),
         "report/allele/constructs" => {
             include_str!("../../sql/queries/report/allele/constructs.sql")

@@ -1,5 +1,6 @@
 pub(crate) mod bargraphs;
 pub mod blast;
+pub(crate) mod blast_catalogue;
 pub(crate) mod bulk_sequence;
 pub mod cache;
 pub mod chado;
@@ -9,6 +10,7 @@ pub mod diopt;
 pub(crate) mod expression_bins;
 pub(crate) mod expression_widgets;
 pub(crate) mod interaction_network;
+pub(crate) mod jbrowse_features;
 pub(crate) mod precomputed_files;
 pub(crate) mod quantitative_expression;
 pub mod record_xrefs;

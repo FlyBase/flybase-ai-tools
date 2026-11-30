@@ -252,7 +252,7 @@ Check a BLAST job submitted with blast_submit: queued, running, complete, failed
 
 ## `blast_submit`
 
-Submit a BLAST search of a nucleotide or protein sequence against FlyBase databases (genome assembly, transcripts, polypeptides, transposons, and more) for one or more Drosophila species. Returns a job_id and job_token; poll blast_status, then fetch blast_results. Use list_options=true to see programs, databases, and species.
+Submit a BLAST search of a nucleotide or protein sequence against FlyBase databases (genome assembly, transcripts, polypeptides, transposons, and more) for one or more species. When the worker catalogue is available, each database lists its supported species and programs. Returns a job_id and job_token; poll blast_status, then fetch blast_results. Use list_options=true to see programs, databases, and species.
 
 ```json
 {
@@ -372,7 +372,7 @@ Submit a BLAST search of a nucleotide or protein sequence against FlyBase databa
       ]
     },
     "species": {
-      "description": "Species to search, FlyBase abbreviations (default [\"Dmel\"]).",
+      "description": "Up to 20 distinct species to search, using FlyBase abbreviations (default [\"Dmel\"]).",
       "items": {
         "type": "string"
       },
@@ -1005,7 +1005,7 @@ Orthologs of a fly gene in human, mouse, rat, zebrafish, frog, worm, mosquito, y
 
 ## `get_report`
 
-Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol.
+Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Aberrations provide cited genes_affected relationships including explicit negative findings, and a separate genes_inferred_by_location section. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol.
 
 ```json
 {
@@ -1645,7 +1645,7 @@ List organisms in FlyBase with their abbreviations (Dmel, Dsim, ...) and the Mul
 
 ## `map_features`
 
-List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Use cytosearch for cytological bands and get_sequence for the bases.
+List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to return original GFF3 or VCF records by interval. Use source=jbrowse and list_options=true for RepeatMasker repeats, rescue fragments and Alliance variants. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases.
 
 ```json
 {
@@ -1678,7 +1678,8 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
     "MapSource": {
       "enum": [
         "chado",
-        "feature_mapper"
+        "feature_mapper",
+        "jbrowse"
       ],
       "type": "string"
     },
@@ -1781,7 +1782,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
       ]
     },
     "list_options": {
-      "description": "If true, return only the feature type names.",
+      "description": "If true, list available types or named tracks for the selected source.",
       "type": [
         "boolean",
         "null"
@@ -1825,10 +1826,17 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
           "type": "null"
         }
       ],
-      "description": "Set feature_mapper to export GFF for selected Dmel landmarks. Defaults to chado."
+      "description": "Choose chado (default), feature_mapper for selected Dmel landmarks, or jbrowse for named release track records."
     },
     "species": {
       "description": "Species for `region` (default Dmel).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "track": {
+      "description": "JBrowse only. Track ID from source=jbrowse, list_options=true.",
       "type": [
         "string",
         "null"
@@ -2034,11 +2042,59 @@ Get mean modENCODE RNA-seq signal by sample for one Dmel Release 6 interval of u
 
 ## `rnaseq_profile_search`
 
-Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use list_options=true first to see dataset and sample names. Use rnaseq_similar_genes to rank genes by profile similarity instead.
+Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use bin_conditions for published modENCODE levels 1–8. At least one sample in a group must meet an at_least threshold, and every sample must meet an at_most threshold. Use list_options=true for datasets, sample names and group ranges. Use rnaseq_similar_genes to rank genes by profile similarity instead.
 
 ```json
 {
   "$defs": {
+    "BinCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "bin": {
+          "description": "Published expression level, from 1 (zero RPKM) to 8 (over 1,000 RPKM).",
+          "format": "uint8",
+          "maximum": 8,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "comparison": {
+          "$ref": "#/$defs/Comparison"
+        },
+        "dataset": {
+          "description": "A modENCODE dataset from list_options.",
+          "type": "string"
+        },
+        "first_sample": {
+          "description": "One-based position in expression_bin_samples, inclusive.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_sample": {
+          "description": "Last sample, inclusive. Omit for a single sample. Published named ranges appear in expression_bin_groups.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "dataset",
+        "first_sample",
+        "comparison",
+        "bin"
+      ],
+      "type": "object"
+    },
+    "Comparison": {
+      "enum": [
+        "at_least",
+        "at_most"
+      ],
+      "type": "string"
+    },
     "Condition": {
       "additionalProperties": false,
       "properties": {
@@ -2082,6 +2138,16 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "bin_conditions": {
+      "description": "Published modENCODE bin thresholds. Use instead of conditions. Each must match, including across datasets.",
+      "items": {
+        "$ref": "#/$defs/BinCondition"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "conditions": {
       "description": "One to ten conditions, all in the same dataset; a gene must satisfy every one.",
       "items": {
@@ -2109,7 +2175,7 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
       ]
     },
     "offset": {
-      "description": "Genes to skip; offset + limit may not exceed 10,000.",
+      "description": "Genes to skip. The RPKM search limits offset + limit to 10,000. Binned searches can page through all matches.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -2131,7 +2197,7 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
 
 ## `rnaseq_similar_genes`
 
-Rank D. melanogaster genes by Pearson correlation across a full dataset. Default log_rpkm uses log2(RPKM + 1) and excludes constant profiles. Choose expression_bins for the modENCODE website similarity ranking on published levels 1–8, where constant profiles score zero. Both methods exclude the seed, return r on [-1,1], and break equal scores by gene ID. The website displays 100 times r and considers the seed. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples.
+Rank D. melanogaster genes by Pearson correlation across a dataset. With expression_bins, sample_indices can select a subset. Default log_rpkm uses log2(RPKM + 1) and excludes constant profiles. Choose expression_bins for the modENCODE website similarity ranking on published levels 1–8, where constant profiles score zero. Both methods exclude the seed, return r on [-1,1], and break equal scores by gene ID. The website displays 100 times r and considers the seed. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples.
 
 ```json
 {
@@ -2186,13 +2252,25 @@ Rank D. melanogaster genes by Pearson correlation across a full dataset. Default
           "type": "null"
         }
       ],
-      "description": "log_rpkm (default) uses log2(RPKM + 1). expression_bins uses the FlyBase website's published levels 1–8 across all samples of a modENCODE series."
+      "description": "log_rpkm (default) uses log2(RPKM + 1). expression_bins uses the FlyBase website's published levels 1–8 for a modENCODE series or the selected sample_indices."
     },
     "min_correlation": {
       "description": "Drop genes whose Pearson correlation is below this (for example 0.9).",
       "format": "double",
       "type": [
         "number",
+        "null"
+      ]
+    },
+    "sample_indices": {
+      "description": "For expression_bins, choose at least two distinct one-based positions in expression_bin_samples. Omit to compare the full series.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": [
+        "array",
         "null"
       ]
     }

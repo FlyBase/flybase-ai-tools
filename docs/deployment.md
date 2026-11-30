@@ -447,3 +447,25 @@ For binned modENCODE similarity, supply a JSON manifest with `release` and a
 paths (stages, tissues, treatments, cells).
 Run `python3 scripts/build_expression_bins.py RELEASE_ROOT MANIFEST RELEASE bins.json`
 and configure the read-only projection via `FLYBASE_MCP_EXPRESSION_BINS_PATH`.
+
+Include the release digest of `htdocs/js/rna-seq/rna-seq_profile_search.js` in
+the expression bins manifest to also publish tissue, cell-line and treatment
+groups. Developmental groups come from the stages catalog. All positions in
+the MCP's expression bin options are one-based and refer to that dataset's
+ordered `expression_bin_samples`. Profile bin conditions intersect across
+datasets, including when one condition has no matches.
+
+### BLAST database choices
+
+Mount the worker's catalogue JSON read-only in the MCP container and set
+`FLYBASE_MCP_BLAST_CATALOGUE_PATH` to that file. Use the same immutable
+catalogue version on both services when replacing BLAST databases. The MCP
+returns the supported species and programs for each database and checks
+submitted pairs before queuing work. The BLAST database version is independent
+of the FlyBase release used for reports.
+
+The MCP reads the catalogue once at startup. Redeploy the MCP with the worker
+when changing catalogue versions. A configured missing or invalid file prevents
+startup. The JSON contains an optional `version` string and a `databases` array
+with lowercase `species`, `category` and boolean `protein` on each entry.
+Check the startup counts and `blast_submit(list_options=true)` after rollout.
