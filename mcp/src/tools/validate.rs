@@ -7,7 +7,9 @@ use crate::{
     limits::{MAX_BATCH, MAX_JSON_BYTES},
     output::{Envelope, complete},
     server::FlyBaseServer,
-    tools::resolve::{DataClass, class_of, looks_like_fb_id, normalize_fb_prefix, resolve_ids},
+    tools::resolve::{
+        DataClass, FLYBASE_ID_PATTERN, class_of, looks_like_fb_id, normalize_fb_prefix, resolve_ids,
+    },
 };
 use deadpool_postgres::Object;
 use rmcp::{
@@ -178,7 +180,7 @@ async fn lookup_candidates(
 impl FlyBaseServer {
     #[tool(
         name = "validate_ids",
-        description = "Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use mode=website for the FlyBase ID Validator’s ordered report, with up to 1,000 ID or symbol tokens and its synonyms and non-melanogaster options. In website mode, begin at offset 0 and continue with report_id within two minutes. Use resolve for one fuzzy name."
+        description = "Validate and update up to 50,000 identifiers: FlyBase IDs (including 10-digit sequence feature IDs, secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use mode=website for the FlyBase ID Validator’s ordered report, with up to 1,000 ID or symbol tokens and its synonyms and non-melanogaster options. In website mode, begin at offset 0 and continue with report_id within two minutes. Use resolve for one fuzzy name."
     )]
     pub async fn validate_ids(
         &self,
@@ -422,8 +424,14 @@ impl FlyBaseServer {
             .map(String::as_str)
             .collect();
         if !accessions.is_empty() {
-            let rows =
-                lookup_candidates(conn, t, "validate/external", &[&accessions], page).await?;
+            let rows = lookup_candidates(
+                conn,
+                t,
+                "validate/external",
+                &[&accessions, &FLYBASE_ID_PATTERN],
+                page,
+            )
+            .await?;
             for r in &rows {
                 let h = hits.entry(r.get("input")).or_insert_with(|| Hit {
                     status: "matched",
