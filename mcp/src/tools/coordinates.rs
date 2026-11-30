@@ -161,7 +161,18 @@ impl FlyBaseServer {
             .field("conversions", json!(conversions))
             .field("counts", json!({"mapped": counts[0], "partial": counts[1], "unmapped": counts[2], "invalid": counts[3]}))
             .link("converter", if (from, to) == (6, 5) { "https://flybase.org/convert/coords625" } else { CONVERTER_URL }.into())
-            .finish();
+            .finish_with_truncation(|body| {
+                // A block cursor refers to all blocks in this row, so only drop whole inputs.
+                let rows = body["conversions"].as_array_mut().expect("conversion rows");
+                if rows.len() < 2 {
+                    return Err(ToolError::LimitExceeded {
+                        tool: T,
+                        message: "one conversion exceeds the response limit; shorten the submitted coordinate text".into(),
+                    });
+                }
+                rows.truncate(rows.len() / 2);
+                Ok(true)
+            })?;
         Ok(note_truncation(r, inputs.len()))
     }
 }

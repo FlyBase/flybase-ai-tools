@@ -226,3 +226,48 @@ async fn pages_all_blocks_of_one_range_after_a_batch() {
         "invalid_input"
     );
 }
+
+#[tokio::test]
+async fn oversized_inputs_only_trim_whole_conversions() {
+    let client = client().await;
+    let wide = format!("{}2L:1..23513712", " ".repeat(150_000));
+    let first = call(
+        &client,
+        "convert_coordinates",
+        json!({
+            "from_release":6, "to_release":5, "coordinates":[wide, wide]
+        }),
+    )
+    .await;
+    let rows = first["conversions"].as_array().unwrap();
+    assert_eq!(first["truncated"], true);
+    assert_eq!(rows.len(), 1);
+    let head = rows[0]["blocks"].as_array().unwrap();
+    assert_eq!(head.len(), 20);
+    assert_eq!(rows[0]["next_block_offset"], head.len());
+    let next = call(
+        &client,
+        "convert_coordinates",
+        json!({
+            "from_release":6, "to_release":5, "coordinates":[wide], "block_offset":head.len()
+        }),
+    )
+    .await;
+    assert_eq!(next["truncated"], false);
+    let second = &next["conversions"][0];
+    assert_eq!(second["blocks"].as_array().unwrap().len(), 20);
+    assert!(
+        head.last().unwrap()["from"]["end"].as_u64().unwrap()
+            < second["blocks"][0]["from"]["start"].as_u64().unwrap()
+    );
+
+    let too_large = "z".repeat(270_000);
+    let error = call_raw(
+        &client,
+        "convert_coordinates",
+        json!({"coordinates":[too_large]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(error.structured_content.unwrap()["error"], "limit_exceeded");
+}
