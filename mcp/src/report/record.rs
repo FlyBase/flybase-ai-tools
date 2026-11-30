@@ -1,6 +1,6 @@
 use super::{
-    ReportType, SectionCtx, paged, props_map, reference_page, rows_to_json, strip_markup,
-    synonym_row,
+    ReportType, SectionCtx, paged, props_map, reference_page, rows_to_json, secondary_id_page,
+    strip_markup, synonym_row,
 };
 use crate::error::{ToolError, ToolResult};
 use serde_json::{Value, json};
@@ -24,10 +24,18 @@ impl ReportType for Record {
         DEFAULT
     }
     fn optional_sections(&self) -> &'static [&'static str] {
-        if self.kind == "strain" {
-            OPTIONAL_BASIC
+        match self.kind {
+            "strain" => OPTIONAL_BASIC,
+            "library" => &["synonyms", "cvterms", "features", "secondary_ids"],
+            _ => OPTIONAL_LINKED,
+        }
+    }
+
+    fn offset_sections(&self) -> &'static [&'static str] {
+        if self.kind == "library" {
+            &["references", "secondary_ids"]
         } else {
-            OPTIONAL_LINKED
+            &["references"]
         }
     }
 
@@ -45,6 +53,9 @@ impl ReportType for Record {
             }
             "properties" => Value::Object(props_map(&ctx.query(&q("props"), &[id]).await?)),
             "references" => reference_page(ctx, &q("references")).await?,
+            "secondary_ids" if self.kind == "library" => {
+                secondary_id_page(ctx, "report/library/secondary_ids").await?
+            }
             "synonyms" => json!(rows_to_json(
                 &ctx.query(&q("synonyms"), &[id]).await?,
                 synonym_row

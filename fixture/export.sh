@@ -135,6 +135,9 @@ for t in feature_grpmember grp_relationship grp_pub grp_cvterm \
   cp_ "select * from $t" "$t"
 done
 cp_ "select * from library_feature where library_id = (select library_id from library where uniquename = 'FBlc0000001') order by library_feature_id limit 5000" library_feature
+# Include historical FlyBase IDs belonging to the exported libraries.
+cp_ "select l.* from library_dbxref l join dbxref x using (dbxref_id) join db using (db_id)
+     where not l.is_current and lower(db.name) = 'flybase'" library_dbxref
 # RNA-seq (Plan 3): library_relationship whole (12,825 rows); library_feature and library_featureprop only for the
 # RNA-seq result libraries and the fixture features, so migration 005 builds a small matrix in CI. The zz_ file is a
 # second copy into library_feature (load.sh maps it, as it does for the golden paths); the RNA-seq libraries are
@@ -183,9 +186,9 @@ for t in dataclass_relationship.gene_diseasev2 humanhealth.allele_disease_varian
 done
 
 # dbxref: only the rows referenced by the exported feature, golden path, feature_dbxref, pub_dbxref and cvterm rows.
-# The ids are taken from the TSVs already written (dbxref_id is column 2 of feature, 3 of feature_dbxref and pub_dbxref,
+# The ids are taken from the TSVs already written (dbxref_id is column 2 of feature, 3 of feature_dbxref, pub_dbxref and library_dbxref,
 # 4 of cvterm) and copied in chunks so each query stays far below the server's two-minute limit.
-{ cut -f2 data/feature.tsv data/zz_feature_golden_path.tsv; cut -f3 data/feature_dbxref.tsv data/pub_dbxref.tsv; cut -f4 data/cvterm.tsv; } \
+{ cut -f2 data/feature.tsv data/zz_feature_golden_path.tsv; cut -f3 data/feature_dbxref.tsv data/pub_dbxref.tsv data/library_dbxref.tsv; cut -f4 data/cvterm.tsv; } \
   | grep -E '^[0-9]+$' | sort -un > data/dbxref_ids.txt
 echo "dbxref ids: $(wc -l < data/dbxref_ids.txt)"
 t0=$SECONDS

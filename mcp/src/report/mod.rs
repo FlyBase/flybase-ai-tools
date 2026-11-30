@@ -393,6 +393,17 @@ pub fn synonym_row(r: &Row) -> Value {
     })
 }
 
+pub async fn secondary_id_page(ctx: &SectionCtx, query: &str) -> ToolResult<Value> {
+    let rows = ctx
+        .query(query, &[&ctx.id, &ctx.fetch, &ctx.offset])
+        .await?;
+    Ok(offset_page(
+        rows_to_json(&rows, |row| json!(row.get::<_, &str>("id"))),
+        ctx.limit,
+        ctx.offset,
+    ))
+}
+
 pub async fn synonyms_section(ctx: &SectionCtx) -> ToolResult<Value> {
     let r = ctx.query("report/common/synonyms", &[&ctx.id]).await?;
     Ok(json!(rows_to_json(&r, synonym_row)))
