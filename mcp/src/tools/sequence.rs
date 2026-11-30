@@ -96,7 +96,7 @@ pub struct SequenceParams {
     pub id: Option<String>,
     /// Single genomic region on a chromosome arm, 1-based inclusive, max 500 kb.
     pub region: Option<Region>,
-    /// IDs of one class. Default bulk supports 1–50 FBgn, FBtr, or FBpp IDs. With source=sequence_downloader, submit 1–8 FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp IDs.
+    /// IDs of one class. Default bulk supports 1–50 FBgn, FBtr, or FBpp IDs. With source=sequence_downloader, submit 1–8 FBgn, FBtr, FBpp, FBcl, FBsf, FBti, or FBtp IDs.
     pub ids: Option<Vec<String>>,
     /// Bulk Dmel FASTA for 1 to 50 genomic regions, in input order.
     pub regions: Option<Vec<Region>>,
@@ -282,7 +282,7 @@ async fn run_bulk(
 impl FlyBaseServer {
     #[tool(
         name = "get_sequence",
-        description = "Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). A direct FBtr ID returns the full stored transcript. To select its CDS, UTRs, introns or protein, submit its parent FBgn with `kind` and `transcript_id`. For individual genomic parts with optional padding, read the transcript report coordinates and pass them in `regions` with each part's strand. Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp records (up to 8 submitted IDs of one class). The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol."
+        description = "Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). A direct FBtr ID returns the full stored transcript. To select its CDS, UTRs, introns or protein, submit its parent FBgn with `kind` and `transcript_id`. For individual genomic parts with optional padding, read the transcript report coordinates and pass them in `regions` with each part's strand. Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, FBti, or FBtp records (up to 8 submitted IDs of one class). For an FBti insertion, this source returns its published sequence accessions. Omit source for its genomic location and flanks. The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol."
     )]
     pub async fn get_sequence(
         &self,

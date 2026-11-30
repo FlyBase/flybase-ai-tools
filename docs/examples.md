@@ -373,9 +373,12 @@ Submit up to eight IDs of one class. For large FASTA results, request fewer IDs.
 
 For clone `FBcl0383108`, the published FASTA accession includes `EV594906`.
 The clone report’s `relationships` section identifies this as a 3′ EST
-and lists the associated gene, CG5969. For an insertion (`FBti`), use
-`get_sequence` with the insertion ID to retrieve genomic context. Its
-`get_report` result identifies the associated construct (`FBtp`) when known.
+and lists the associated gene, CG5969.
+
+With an insertion ID such as `FBti0061710`, choose `source="sequence_downloader"`
+for the published insertion accession. Omit `source` to retrieve genomic
+sequence at its mapped location with flanking bases. The insertion report
+identifies the associated construct (`FBtp`) when known.
 
 ## The genome: features, cytology, and coordinates
 

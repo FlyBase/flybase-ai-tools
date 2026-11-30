@@ -76,7 +76,7 @@ fn too_large() -> ToolError {
 fn class(id: &str) -> Option<&str> {
     let (prefix, number) = (id.get(..4)?, id.get(4..)?);
     let width = match prefix {
-        "FBgn" | "FBtr" | "FBpp" | "FBcl" | "FBtp" => 7,
+        "FBgn" | "FBtr" | "FBpp" | "FBcl" | "FBti" | "FBtp" => 7,
         "FBsf" => 10,
         _ => return None,
     };
@@ -108,7 +108,7 @@ fn selected_ids(p: SequenceParams) -> ToolResult<Vec<String>> {
     let Some(prefix) = class(&ids[0]) else {
         return Err(invalid_batch(
             "ids",
-            "use exact FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp IDs",
+            "use exact FBgn, FBtr, FBpp, FBcl, FBsf, FBti, or FBtp IDs",
         ));
     };
     if ids.iter().any(|id| class(id) != Some(prefix)) {
@@ -342,7 +342,13 @@ mod tests {
             parse(json!({"id":"FBsf0000592497"})).unwrap(),
             ["FBsf0000592497"]
         );
+        assert_eq!(
+            parse(json!({"ids":["FBti0061710","FBti0067132"]})).unwrap(),
+            ["FBti0061710", "FBti0067132"]
+        );
         for invalid in [
+            json!({"id":"FBti61710"}),
+            json!({"ids":["FBti0061710","FBtp0018839"]}),
             json!({"id":"FBsf0000592"}),
             json!({"ids":["FBgn0000490", "FBcl0741407"]}),
             json!({"id":"FBcl0741407", "padding":0}),
