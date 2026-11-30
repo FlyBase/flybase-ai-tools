@@ -259,6 +259,9 @@ async fn embryonic_tss_profile_preserves_base_order_and_rounding() {
         json!({"profile_offset":20,"estimated_reads":1,"probability":0.001411})
     );
     assert_eq!(page["next_offset"], 21);
+    let exact = call(&c, "get_report", request("FBsf0000415593", 268)).await;
+    assert_eq!(exact["sections"]["tss_profile"]["count_shown"], 2);
+    assert!(exact["sections"]["tss_profile"]["next_offset"].is_null());
     let end = call(&c, "get_report", request("FBsf0000415593", 269)).await;
     assert_eq!(end["sections"]["tss_profile"]["count_shown"], 1);
     assert!(end["sections"]["tss_profile"]["next_offset"].is_null());
@@ -268,7 +271,7 @@ async fn embryonic_tss_profile_preserves_base_order_and_rounding() {
         Some(&serde_json::Value::Null)
     );
     assert!(other.get("section_errors").is_none());
-    let beyond = call(&c, "get_report", request("FBsf0000415593", 270)).await;
+    let beyond = call(&c, "get_report", request("FBsf0000415593", u32::MAX)).await;
     let empty = &beyond["sections"]["tss_profile"];
     assert_eq!(empty["positions"], 270);
     assert_eq!(empty["items"], json!([]));

@@ -1050,6 +1050,7 @@ released profile, its length in bases and the total TSS read count. Each row
 contains a zero-based offset from the beginning of the stored profile, its
 probability and an estimated read count obtained by multiplying probability by
 total TSS read count and rounding to the nearest integer. Offsets follow the
-stored order for both strands. Follow `next_offset` to read the remaining
+stored order for both strands. The profile and current genome annotation can
+differ in strand or span, so use these offsets within the source profile. Follow `next_offset` to read the remaining
 positions. An unrelated sequence feature returns a null profile. The
 developmental RAMPAGE signal is a separate dataset.

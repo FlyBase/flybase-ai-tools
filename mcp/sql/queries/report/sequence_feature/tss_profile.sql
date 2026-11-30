@@ -10,6 +10,7 @@ with profile as (
     join featureprop n on n.feature_id = f.feature_id and n.rank = 0
     join cvterm nt on nt.cvterm_id = n.type_id and nt.cv_id = cv.cv_id and nt.name = 'TSS_Read_Count'
     where f.uniquename = $1 and not f.is_obsolete
+      and p.value is not null and n.value is not null
       and exists (
           select 1 from library_feature lf join library l using (library_id)
           where lf.feature_id = f.feature_id and l.uniquename = 'FBlc0000202'
