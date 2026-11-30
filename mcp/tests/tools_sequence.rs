@@ -144,7 +144,12 @@ async fn direct_transcript_kind_cannot_silently_return_the_wrong_sequence() {
     assert_eq!(noncoding.is_error, Some(true));
     let data = noncoding.structured_content.unwrap();
     assert_eq!(data["error"], "not_found");
-    assert!(data["message"].as_str().unwrap().contains("no cds sequence"));
+    assert!(
+        data["message"]
+            .as_str()
+            .unwrap()
+            .contains("no cds sequence")
+    );
 }
 
 #[tokio::test]
