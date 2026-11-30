@@ -1042,7 +1042,7 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
       ]
     },
     "sections": {
-      "description": "Sections to return. Omit for the type's default summary set. Pass list_options=true to see valid names.",
+      "description": "Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. Omit for the type's default summary set. Pass list_options=true to see valid names.",
       "items": {
         "type": "string"
       },
@@ -2131,10 +2131,19 @@ Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition
 
 ## `rnaseq_similar_genes`
 
-Rank D. melanogaster genes by Pearson correlation of log2(RPKM + 1) expression profiles with a query gene's profile across one dataset (FlyAtlas2 tissues or a modENCODE series). genes_compared counts the genes with a varying profile, which can be below the dataset's gene_count. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples.
+Rank D. melanogaster genes by Pearson correlation across a full dataset. Default log_rpkm uses log2(RPKM + 1) and excludes constant profiles. Choose expression_bins for the modENCODE website similarity ranking on published levels 1–8, where constant profiles score zero. Both methods exclude the seed, return r on [-1,1], and break equal scores by gene ID. The website displays 100 times r and considers the seed. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples.
 
 ```json
 {
+  "$defs": {
+    "SimilarityMethod": {
+      "enum": [
+        "log_rpkm",
+        "expression_bins"
+      ],
+      "type": "string"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -2168,9 +2177,20 @@ Rank D. melanogaster genes by Pearson correlation of log2(RPKM + 1) expression p
         "null"
       ]
     },
+    "method": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SimilarityMethod"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "log_rpkm (default) uses log2(RPKM + 1). expression_bins uses the FlyBase website's published levels 1–8 across all samples of a modENCODE series."
+    },
     "min_correlation": {
       "description": "Drop genes whose Pearson correlation is below this (for example 0.9).",
-      "format": "float",
+      "format": "double",
       "type": [
         "number",
         "null"

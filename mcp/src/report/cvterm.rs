@@ -204,6 +204,7 @@ mod tests {
             "synonyms": (0..201).map(|i| json!({"name": format!("synonym {i}")})).collect::<Vec<_>>(),
         })).unwrap());
         let ctx = SectionCtx {
+            representative_publications: None,
             expression: Default::default(),
             source: SectionSource::ReleaseTerm(term.clone()),
             tool: "get_term",

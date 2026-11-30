@@ -151,6 +151,9 @@ pub struct FlyBaseServer {
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
     pub(crate) reference_ris: Option<Arc<ReferenceRis>>,
     pub(crate) interaction_network: Option<Arc<InteractionIndex>>,
+    pub(crate) representative_publications:
+        Option<Arc<crate::backends::representative_publications::RepresentativePublications>>,
+    pub(crate) expression_bins: Option<Arc<crate::backends::expression_bins::ExpressionBins>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
     pub(crate) rnaseq_region: Option<Arc<RegionSignals>>,
@@ -210,6 +213,8 @@ impl FlyBaseServer {
             reference_ris: None,
             interaction_network: None,
             expression: Default::default(),
+            representative_publications: None,
+            expression_bins: None,
             release_images: None,
             release_terms: None,
             rnaseq_region: None,
@@ -231,6 +236,23 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .release_terms_path
         .as_deref()
         .map(|path| ReleaseTerms::load(path, &cfg.release))
+        .transpose()?
+        .map(Arc::new);
+    let representative_publications = cfg
+        .representative_publications_path
+        .as_deref()
+        .map(|path| {
+            crate::backends::representative_publications::RepresentativePublications::load(
+                path,
+                &cfg.release,
+            )
+        })
+        .transpose()?
+        .map(Arc::new);
+    let expression_bins = cfg
+        .expression_bins_path
+        .as_deref()
+        .map(|path| crate::backends::expression_bins::ExpressionBins::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
     let release_images = cfg
@@ -359,6 +381,8 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.record_xrefs = record_xrefs.clone();
         server.reference_ris = reference_ris.clone();
         server.interaction_network = interaction_network.clone();
+        server.representative_publications = representative_publications.clone();
+        server.expression_bins = expression_bins.clone();
         server.release_images = release_images.clone();
         server.release_terms = release_terms.clone();
         server.rnaseq_region = rnaseq_region.clone();

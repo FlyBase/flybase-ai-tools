@@ -36,6 +36,7 @@ pub const OPTIONAL: &[&str] = &[
     "go_full",
     "synonyms",
     "references",
+    "representative_publications",
     "external_links",
     "expression",
     "flyatlas_classic",
@@ -71,6 +72,7 @@ impl ReportType for Gene {
     fn offset_sections(&self) -> &'static [&'static str] {
         &[
             "references",
+            "representative_publications",
             "alleles",
             "expression",
             "flyatlas_classic",
@@ -298,6 +300,16 @@ impl ReportType for Gene {
             }
             "synonyms" => synonyms_section(ctx).await?,
             "references" => references_section(ctx).await?,
+            "representative_publications" => ctx
+                .representative_publications
+                .as_ref()
+                .and_then(|catalog| catalog.page(id, ctx.offset, ctx.limit))
+                .ok_or_else(|| ToolError::BackendUnavailable {
+                    tool: t,
+                    message: format!(
+                        "released representative publication data unavailable for {id}"
+                    ),
+                })?,
             "external_links" => {
                 let r = ctx.query("report/gene/external_links", &[id]).await?;
                 json!(rows_to_json(&r, |r| {

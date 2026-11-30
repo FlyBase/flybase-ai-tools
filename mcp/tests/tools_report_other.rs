@@ -31,6 +31,7 @@ async fn report_options_advertise_only_sections_that_can_resume() {
                 "modencode_tissues",
                 "modencode_treatments",
                 "references",
+                "representative_publications",
             ],
         ),
         (

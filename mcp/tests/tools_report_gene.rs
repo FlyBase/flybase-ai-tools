@@ -474,3 +474,56 @@ async fn expression_sections_distinguish_unconfigured_indexes_from_an_empty_scor
         assert!(score.is_null());
     }
 }
+
+#[tokio::test]
+async fn representative_publications_report_preserves_zero_and_ranks() {
+    let mut cfg = support::test_config();
+    let path = std::env::temp_dir().join(format!("papers-{:032x}.json", rand::random::<u128>()));
+    // Synthetic fixture exercises both populated and explicitly empty bibliographies.
+    std::fs::write(
+        &path,
+        json!({"release":"FB_TEST","gene_count":2,
+        "genes":{"FBgn0004647":["FBrf0040773","FBrf0089450"],"FBgn0003996":[]}})
+        .to_string(),
+    )
+    .unwrap();
+    cfg.representative_publications_path = Some(path.clone());
+    let base = support::server::start(cfg);
+    std::fs::remove_file(path).unwrap();
+    let client = support::server::client_at(&base).await;
+    let section = "representative_publications";
+    let options = call(
+        &client,
+        "get_report",
+        json!({"id":"FBgn0004647","list_options":true}),
+    )
+    .await;
+    assert!(
+        options["pageable_sections"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(section))
+    );
+    let page = call(
+        &client,
+        "get_report",
+        json!({"id":"FBgn0004647","sections":[section],"limit_per_section":1,"offset":1}),
+    )
+    .await;
+    assert_eq!(page["sections"][section]["items"][0]["id"], "FBrf0089450");
+    assert_eq!(page["sections"][section]["items"][0]["rank"], 2);
+    let empty = call(
+        &client,
+        "get_report",
+        json!({"id":"FBgn0003996","sections":[section]}),
+    )
+    .await;
+    assert_eq!(empty["sections"][section]["total"], 0);
+    let missing = call(
+        &support::server::client().await,
+        "get_report",
+        json!({"id":"FBgn0004647","sections":[section]}),
+    )
+    .await;
+    assert_eq!(missing["section_errors"], json!([section]));
+}

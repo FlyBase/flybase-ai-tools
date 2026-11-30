@@ -12,6 +12,10 @@ pub struct Config {
     pub chado_url: String,
     /// Offline FBbi and ChEBI term projection for this release, if configured.
     pub release_terms_path: Option<PathBuf>,
+    /// Ranked representative references from released gene reports.
+    pub representative_publications_path: Option<PathBuf>,
+    /// Full-sample modENCODE expression bins for this release.
+    pub expression_bins_path: Option<PathBuf>,
     /// Offline FBim report projection for this release, if configured.
     pub release_images_path: Option<PathBuf>,
     /// Read-only website record cross-reference catalogs for this release, if configured.
@@ -62,6 +66,12 @@ impl Config {
             release: req("FLYBASE_RELEASE")?,
             chado_url: req("CHADO_URL")?,
             release_terms_path: get("FLYBASE_MCP_RELEASE_TERMS_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            representative_publications_path: get("FLYBASE_MCP_REPRESENTATIVE_PUBLICATIONS_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            expression_bins_path: get("FLYBASE_MCP_EXPRESSION_BINS_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             release_images_path: get("FLYBASE_MCP_RELEASE_IMAGES_PATH")
@@ -163,6 +173,11 @@ impl std::fmt::Debug for Config {
             .field("release", &self.release)
             .field("chado_url", &redact_url(&self.chado_url))
             .field("release_terms_path", &self.release_terms_path)
+            .field(
+                "representative_publications_path",
+                &self.representative_publications_path,
+            )
+            .field("expression_bins_path", &self.expression_bins_path)
             .field("release_images_path", &self.release_images_path)
             .field("record_xrefs_dir", &self.record_xrefs_dir)
             .field("reference_ris_path", &self.reference_ris_path)
