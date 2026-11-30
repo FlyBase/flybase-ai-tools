@@ -1,3 +1,5 @@
+mod release;
+
 use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{chado::Chado, species::normalize_species},
@@ -25,6 +27,7 @@ pub enum EntityClass {
     Allele,
     DiseaseModel,
     GeneGroup,
+    Image,
 }
 
 impl EntityClass {
@@ -34,8 +37,16 @@ impl EntityClass {
             Self::Allele => "allele",
             Self::DiseaseModel => "disease model",
             Self::GeneGroup => "gene group",
+            Self::Image => "image",
         }
     }
+}
+
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MembershipSource {
+    Chado,
+    ReleaseMemberships,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -44,15 +55,21 @@ pub struct EntitiesParams {
     /// A vocabulary term ID (GO:0007219, FBbt:00004729, FBcv:..., DOID:162, SO:...).
     pub term_id: String,
     /// gene (feature_cvterm annotations such as GO), allele (disease annotations for DOID terms, otherwise phenotypes
-    /// whose anatomy or phenotypic class is the term), disease_model, or gene_group.
+    /// whose anatomy or phenotypic class is the term), disease_model, gene_group, or image.
     pub data_class: EntityClass,
-    /// Include terms below this one (is_a and part_of), default true. Sets over 5,000 terms are refused.
+    /// chado (default for existing classes) returns annotation evidence. release_memberships returns
+    /// published gene, gene_group, or image membership IDs. Images use release_memberships by default.
+    pub source: Option<MembershipSource>,
+    /// Up to seven additional term IDs for a deduplicated union in release_memberships.
+    pub additional_term_ids: Option<Vec<String>>,
+    /// Include descendant terms, default true. Chado follows is_a and part_of (max 5,000 descendants).
+    /// Release membership follows the published FlyBase child graph, including regulatory links (max 40,000 terms).
     pub include_descendants: Option<bool>,
-    /// Species abbreviation (genes and alleles only).
+    /// Species abbreviation (Chado genes and alleles only).
     pub species: Option<String>,
     /// Entities per page (default 25, max 100).
     pub limit: Option<u32>,
-    /// Entities to skip; offset + limit may not exceed 10,000.
+    /// Entities to skip. For Chado, offset + limit may not exceed 10,000.
     pub offset: Option<u32>,
 }
 
@@ -60,7 +77,7 @@ pub struct EntitiesParams {
 impl FlyBaseServer {
     #[tool(
         name = "entities_for_term",
-        description = "List the genes, alleles, disease models, or gene groups annotated to a vocabulary term (GO process, anatomy FBbt phenotype, DOID disease, ...), optionally including its descendant terms, with evidence or qualifier summaries and reference counts. For FBsv stock terms, use get_term for stock counts and its FlyBase report link for stock lists. For other Chado vocabularies, use after search_vocabulary or get_term; use get_report on a hit for details."
+        description = "List records associated with vocabulary terms. Chado returns annotated genes, alleles, disease models and gene groups with evidence summaries, including is_a and part_of descendants by default. Use source=release_memberships for published FlyBase gene, gene_group or image membership, including the full published subtree and regulatory relationships. For anatomical image searches use data_class=image. Combine up to eight roots with additional_term_ids. Use include_descendants=false for direct membership. For stock counts use get_term."
     )]
     pub async fn entities_for_term(
         &self,
@@ -73,7 +90,18 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
-                    let _permit = self.limits.heavy(T).await?;
+                    let permit = self.limits.heavy(T).await?;
+                    if p.source == Some(MembershipSource::ReleaseMemberships)
+                        || (p.source.is_none() && p.data_class == EntityClass::Image)
+                    {
+                        return release::list(self, p, permit).await;
+                    }
+                    if p.data_class == EntityClass::Image || p.additional_term_ids.is_some() {
+                        return Err(ToolError::InvalidInput {
+                            tool: T, arg: "source",
+                            message: "image membership and additional_term_ids require source=release_memberships".into(),
+                        });
+                    }
                     self.entities_impl(p).await
                 })
                 .await
@@ -168,6 +196,7 @@ impl FlyBaseServer {
                 let unfiltered: &[&(dyn tokio_postgres::types::ToSql + Sync)] =
                     &[&cvterm_id, &include, &fetch, &offset];
                 let rows = match class {
+                    EntityClass::Image => unreachable!("images use the release membership reader"),
                     EntityClass::Gene => Chado::query_tx(tx, T, "term/genes", paged).await?,
                     EntityClass::Allele if annotated_alleles => {
                         Chado::query_tx(tx, T, "term/alleles_annotated", paged).await?
@@ -219,6 +248,7 @@ impl FlyBaseServer {
                 match class {
                     // Genes and DOID-annotated alleles share the feature_cvterm shape; the summary column is evidence
                     // codes for genes and qualifiers (model of, ameliorates, ...) for alleles.
+                    EntityClass::Image => unreachable!("images use the release membership reader"),
                     EntityClass::Gene => {
                         feature(&mut v);
                         v["matching_terms"] = json!(r.get::<_, i64>("terms"));

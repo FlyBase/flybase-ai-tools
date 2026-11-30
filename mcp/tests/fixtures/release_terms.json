@@ -1,6 +1,9 @@
 {
   "release": "FB_TEST",
-  "term_counts": {"FBbi": 3, "CHEBI": 1},
+  "term_counts": {
+    "FBbi": 3,
+    "CHEBI": 3
+  },
   "edge_count": 3,
   "alias_count": 1,
   "terms": {
@@ -13,9 +16,18 @@
     "FBbi:00000009": {
       "name": "ethelene glycol-bis-succinimidyl succinate fixed tissue",
       "is_obsolete": false,
-      "synonyms": [{"name": "EGS", "scope": null}],
+      "synonyms": [
+        {
+          "name": "EGS",
+          "scope": null
+        }
+      ],
       "parents": [
-        {"relationship": "is_a", "term_id": "FBbi:00000008", "name": "crosslinking-fixative fixed tissue"}
+        {
+          "relationship": "is_a",
+          "term_id": "FBbi:00000008",
+          "name": "crosslinking-fixative fixed tissue"
+        }
       ]
     },
     "FBbi:00000010": {
@@ -23,18 +35,86 @@
       "is_obsolete": false,
       "synonyms": [],
       "parents": [
-        {"relationship": "is_a", "term_id": "FBbi:00000008", "name": "crosslinking-fixative fixed tissue"}
+        {
+          "relationship": "is_a",
+          "term_id": "FBbi:00000008",
+          "name": "crosslinking-fixative fixed tissue"
+        }
       ]
     },
     "CHEBI:27780": {
       "name": "detergent",
       "definition": "A surfactant (or a mixture containing one or more surfactants) having cleaning properties in dilute solutions.",
       "is_obsolete": false,
-      "synonyms": [{"name": "detergent", "scope": "exact"}],
+      "synonyms": [
+        {
+          "name": "detergent",
+          "scope": "exact"
+        }
+      ],
       "parents": [
-        {"relationship": "is_a", "term_id": "CHEBI:35195", "name": "surfactant"}
+        {
+          "relationship": "is_a",
+          "term_id": "CHEBI:35195",
+          "name": "surfactant"
+        }
       ]
+    },
+    "CHEBI:47958": {
+      "name": "nicotinic acetylcholine receptor agonist",
+      "definition": "An agonist that selectively binds to and activates a nicotinic acetylcholine receptor.",
+      "is_obsolete": false,
+      "synonyms": [
+        {
+          "name": "muscarinic agonists",
+          "scope": "related"
+        },
+        {
+          "name": "nicotinic acetylcholine receptor agonists",
+          "scope": "related"
+        },
+        {
+          "name": "nicotinic agonist",
+          "scope": "related"
+        },
+        {
+          "name": "nicotinic agonists",
+          "scope": "related"
+        }
+      ],
+      "parents": []
+    },
+    "CHEBI:50905": {
+      "name": "teratogenic agent",
+      "definition": "A role played by a chemical compound  in biological systems with adverse consequences in embryo developments, leading to birth defects, embryo death or altered development, growth retardation and functional defect.",
+      "is_obsolete": false,
+      "synonyms": [
+        {
+          "name": "agent teratogene",
+          "scope": "related"
+        },
+        {
+          "name": "teratogen",
+          "scope": "related"
+        },
+        {
+          "name": "teratogeno",
+          "scope": "related"
+        }
+      ],
+      "parents": []
     }
   },
-  "aliases": {"CHEBI:23648": "CHEBI:27780"}
+  "aliases": {
+    "CHEBI:23648": "CHEBI:27780"
+  },
+  "chemical_roles": {
+    "edge_count": 2,
+    "by_chemical": {
+      "FBch0000001": [
+        "CHEBI:47958",
+        "CHEBI:50905"
+      ]
+    }
+  }
 }

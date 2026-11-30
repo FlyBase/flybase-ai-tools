@@ -157,7 +157,8 @@ See [`docs/deployment.md`](../docs/deployment.md) for the environment, migration
 `get_term` and `get_report` support exact FBbi and ChEBI term IDs when the server has
 the matching FlyBase release projection. Reports include definitions, synonyms, and direct parents and
 children. ChEBI alternate IDs from the release resolve to their canonical IDs. Use
-`search_vocabulary` for terms stored in Chado. Stock vocabulary reports give stock counts and link
+`search_vocabulary` to search names and synonyms across the configured vocabularies, or select
+`vocabularies=["fbbi"]` for imaging methods or `["chebi"]` for the release slice of ChEBI. Stock vocabulary reports give stock counts and link
 to the FlyBase stock lists. For the other Chado vocabularies, `entities_for_term` lists annotated entities.
 
 Export the projection from a completed FlyBase website release tree. The exporter reads the
@@ -172,7 +173,9 @@ After the exporter succeeds, mount the JSON file read-only in your container, or
 deployment image. Set `FLYBASE_MCP_RELEASE_TERMS_PATH` to the file's path in the container. The
 server loads it at startup and rejects incomplete projections or a release that differs from
 `FLYBASE_RELEASE`. With the path unset, FBbi and ChEBI term lookups return `backend_unavailable`.
-Regenerate the file from the same website release each time you update `FLYBASE_RELEASE`.
+Chemical reports accept the pageable `chemical_roles` section. The exporter includes the chemical-to-role
+associations displayed by the FlyBase website. Regenerate older projections to enable this section,
+and regenerate from the same website release each time you update `FLYBASE_RELEASE`.
 
 ### Image reports
 

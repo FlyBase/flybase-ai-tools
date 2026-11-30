@@ -1,3 +1,5 @@
+mod doi;
+
 use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{chado::Chado, species::normalize_species},
@@ -32,6 +34,8 @@ pub enum DataClass {
     CellLine,
     Library,
     Strain,
+    /// FlyBase publication reference (FBrf).
+    Reference,
 }
 
 impl DataClass {
@@ -51,6 +55,7 @@ impl DataClass {
             Self::CellLine => "cell_line",
             Self::Library => "library",
             Self::Strain => "strain",
+            Self::Reference => "reference",
         }
     }
 }
@@ -58,7 +63,7 @@ impl DataClass {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResolveParams {
-    /// A symbol (N, w[1118]), full name (Notch), synonym, or any FlyBase ID (FBgn0004647, including obsolete or secondary IDs).
+    /// An exact publication DOI (bare, doi: prefix, or doi.org URL), symbol (N, w[1118]), full name (Notch), synonym, or any FlyBase ID (FBgn0004647, including obsolete or secondary IDs).
     pub query: String,
     /// FlyBase species abbreviation such as Dmel or Hsap. Default: any species.
     pub species: Option<String>,
@@ -269,7 +274,7 @@ pub async fn resolve_ids(
 impl FlyBaseServer {
     #[tool(
         name = "resolve",
-        description = "Turn one gene, allele, insertion, stock, cell line, library, strain, or other symbol, name, synonym, stock number, or ID into current FlyBase IDs. Handles obsolete and secondary IDs (secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh). Use this first whenever you have a name and need an ID for another tool. For a batch of exact IDs use validate_ids; for free-text discovery use search."
+        description = "Turn one gene, allele, insertion, stock, cell line, library, strain, or other symbol, name, synonym, stock number, or ID into current FlyBase IDs. An exact publication DOI returns matching reference IDs and distinguishes current and obsolete records. Handles obsolete and secondary IDs (secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh). Use this first whenever you have a name and need an ID for another tool. For a batch of exact IDs use validate_ids; for free-text discovery use search."
     )]
     pub async fn resolve(
         &self,
@@ -294,6 +299,11 @@ impl FlyBaseServer {
     async fn resolve_impl(&self, p: ResolveParams) -> ToolResult<CallToolResult> {
         const T: &str = "resolve";
         let q = p.query.trim();
+        if q.len() <= 2048
+            && let Some(doi) = doi::identifier(q)?
+        {
+            return doi::resolve(self, &p, &doi).await;
+        }
         if q.is_empty() || q.len() > 200 {
             return Err(ToolError::InvalidInput {
                 tool: T,
@@ -303,6 +313,13 @@ impl FlyBaseServer {
         }
         let q = normalize_fb_prefix(q);
         let q = q.as_ref();
+        if p.data_class == Some(DataClass::Reference)
+            && !(q.starts_with("FBrf") && looks_like_fb_id(q))
+        {
+            return Err(ToolError::InvalidInput {
+                tool: T, arg: "query", message: "for reference lookup supply an exact DOI or an FBrf ID; use search for publication text".into(),
+            });
+        }
         let species = match &p.species {
             Some(s) => Some(normalize_species(&self.chado, T, s).await?),
             None => None,

@@ -27,11 +27,19 @@ struct Projection {
     term_counts: HashMap<String, usize>,
     edge_count: usize,
     alias_count: usize,
+    chemical_roles: Option<ChemicalRoles>,
     terms: HashMap<String, ReleaseTerm>,
     aliases: HashMap<String, String>,
 }
 
+#[derive(Deserialize)]
+struct ChemicalRoles {
+    edge_count: usize,
+    by_chemical: HashMap<String, Vec<String>>,
+}
+
 pub struct ReleaseTerms {
+    chemical_roles: Option<ChemicalRoles>,
     terms: HashMap<String, Arc<ReleaseTerm>>,
     aliases: HashMap<String, String>,
 }
@@ -50,7 +58,7 @@ pub struct ReleaseTerm {
 
 #[derive(Deserialize, Serialize)]
 pub struct Synonym {
-    name: String,
+    pub name: String,
     scope: Option<String>,
 }
 
@@ -121,6 +129,30 @@ impl ReleaseTerms {
                 "invalid alternate ontology ID {alias}"
             );
         }
+        if let Some(roles) = &mut projection.chemical_roles {
+            let mut count = 0;
+            for (chemical, ids) in &mut roles.by_chemical {
+                ensure!(
+                    chemical
+                        .strip_prefix("FBch")
+                        .is_some_and(|n| n.len() == 7 && n.bytes().all(|b| b.is_ascii_digit()))
+                        && !ids.is_empty(),
+                    "invalid chemical role entry {chemical}"
+                );
+                let mut seen = HashSet::new();
+                for id in ids.iter() {
+                    ensure!(
+                        id.starts_with("CHEBI:")
+                            && projection.terms.contains_key(id)
+                            && seen.insert(id),
+                        "invalid chemical role {id} for {chemical}"
+                    );
+                }
+                ids.sort_by_cached_key(|id| (projection.terms[id].name.to_lowercase(), id.clone()));
+                count += ids.len();
+            }
+            ensure!(count == roles.edge_count, "incomplete chemical roles");
+        }
         let terms = projection
             .terms
             .drain()
@@ -132,9 +164,29 @@ impl ReleaseTerms {
             })
             .collect();
         Ok(Self {
+            chemical_roles: projection.chemical_roles,
             terms,
             aliases: projection.aliases,
         })
+    }
+
+    pub fn terms(&self) -> impl Iterator<Item = (&str, &ReleaseTerm)> {
+        self.terms
+            .iter()
+            .map(|(id, term)| (id.as_str(), term.as_ref()))
+    }
+
+    /// None for an older projection. A current projection can have zero roles for a chemical.
+    pub fn chemical_roles(&self, id: &str) -> Option<impl Iterator<Item = (&str, &ReleaseTerm)>> {
+        let roles = self.chemical_roles.as_ref()?;
+        Some(
+            roles
+                .by_chemical
+                .get(id)
+                .into_iter()
+                .flatten()
+                .map(|id| (id.as_str(), self.terms[id].as_ref())),
+        )
     }
 
     pub fn get(&self, id: &str) -> Option<(&str, Arc<ReleaseTerm>)> {
@@ -158,6 +210,30 @@ mod tests {
     use super::*;
 
     const FIXTURE: &[u8] = include_bytes!("../../tests/fixtures/release_terms.json");
+
+    #[test]
+    fn earlier_projection_preserves_terms_without_claiming_role_coverage() {
+        let mut data: serde_json::Value = serde_json::from_slice(FIXTURE).unwrap();
+        data.as_object_mut().unwrap().remove("chemical_roles");
+        let bytes = serde_json::to_vec(&data).unwrap();
+        let catalog = ReleaseTerms::read(bytes.as_slice(), "FB_TEST").unwrap();
+        assert!(catalog.get("CHEBI:47958").is_some());
+        assert!(catalog.chemical_roles("FBch0000001").is_none());
+        let catalog = ReleaseTerms::read(FIXTURE, "FB_TEST").unwrap();
+        assert_eq!(catalog.chemical_roles("FBch9999999").unwrap().count(), 0);
+    }
+
+    #[test]
+    fn rejects_unknown_or_incomplete_keyed_roles() {
+        let mut data: serde_json::Value = serde_json::from_slice(FIXTURE).unwrap();
+        data["chemical_roles"]["edge_count"] = 1.into();
+        let bytes = serde_json::to_vec(&data).unwrap();
+        assert!(ReleaseTerms::read(bytes.as_slice(), "FB_TEST").is_err());
+        data["chemical_roles"]["edge_count"] = 2.into();
+        data["chemical_roles"]["by_chemical"]["FBch0000001"][0] = "CHEBI:999999999".into();
+        let bytes = serde_json::to_vec(&data).unwrap();
+        assert!(ReleaseTerms::read(bytes.as_slice(), "FB_TEST").is_err());
+    }
 
     #[test]
     fn rejects_mismatched_and_incomplete_projections() {

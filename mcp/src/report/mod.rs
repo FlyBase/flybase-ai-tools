@@ -25,7 +25,7 @@ use crate::{
     backends::{
         chado::Chado,
         release_images::{ImageRecord, is_image_id},
-        release_terms::{ReleaseTerm, vocabulary},
+        release_terms::{ReleaseTerm, ReleaseTerms, vocabulary},
     },
     error::{ToolError, ToolResult},
 };
@@ -37,6 +37,7 @@ use tokio_postgres::{Row, types::ToSql};
 /// Chado-backed reports share one pooled connection across sections. Concurrent queries pipeline on that
 /// connection. Release term and image sections read directly from in-memory catalogs.
 pub struct SectionCtx {
+    pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
     pub source: SectionSource,
     pub(crate) representative_publications:
         Option<Arc<crate::backends::representative_publications::RepresentativePublications>>,
@@ -102,6 +103,7 @@ impl crate::server::FlyBaseServer {
             SectionSource::Chado(self.chado.get(tool).await?)
         };
         Ok(SectionCtx {
+            release_terms: self.release_terms.clone(),
             source,
             representative_publications: self.representative_publications.clone(),
             expression: self.expression.clone(),

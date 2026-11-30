@@ -1,4 +1,4 @@
-use crate::backends::cache::ResponseCache;
+use crate::backends::{cache::ResponseCache, release_terms::ReleaseTerms};
 use crate::{
     error::{ToolError, ToolResult},
     limits::clamp_limit,
@@ -37,6 +37,10 @@ pub enum Vocabulary {
     PsiMi,
     /// FlyBase stock vocabulary (FBsv).
     Stock,
+    /// FlyBase release slice of ChEBI Application and Biological Role terms.
+    Chebi,
+    /// Imaging Methods (FBbi) terms in this FlyBase release.
+    Fbbi,
 }
 
 impl Vocabulary {
@@ -49,6 +53,8 @@ impl Vocabulary {
         Self::Misc,
         Self::PsiMi,
         Self::Stock,
+        Self::Chebi,
+        Self::Fbbi,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -60,9 +66,14 @@ impl Vocabulary {
             Self::Misc => "misc",
             Self::PsiMi => "psi_mi",
             Self::Stock => "stock",
+            Self::Chebi => "chebi",
+            Self::Fbbi => "fbbi",
         }
     }
-    /// The `cv.name` values the vocabulary covers in chado.
+    fn projected(self) -> bool {
+        matches!(self, Self::Chebi | Self::Fbbi)
+    }
+    /// Release vocabulary labels, or the corresponding Chado cv.name values.
     pub fn cv_names(self) -> &'static [&'static str] {
         match self {
             Self::Go => &[
@@ -76,6 +87,8 @@ impl Vocabulary {
             Self::Sequence => &["SO"],
             Self::Misc => &["FlyBase miscellaneous CV"],
             Self::PsiMi => &["PSI-MI"],
+            Self::Chebi => &["Application and Biological Role"],
+            Self::Fbbi => &["Imaging Methods"],
             Self::Stock => &[
                 "FlyBase_stock_CV",
                 "stock_breeding_history",
@@ -92,6 +105,7 @@ impl Vocabulary {
 #[serde(deny_unknown_fields)]
 pub struct SearchVocabularyParams {
     /// Free text, at least 2 characters; matches term names and synonyms.
+    #[serde(default)]
     pub query: String,
     /// Vocabularies to search (default all). Pass list_options=true to see them.
     pub vocabularies: Option<Vec<Vocabulary>>,
@@ -110,11 +124,81 @@ pub struct GetTermParams {
     pub offset: Option<u32>,
 }
 
+#[derive(Serialize)]
+struct TermHit {
+    id: String,
+    name: String,
+    vocabulary: String,
+    definition: Option<String>,
+    synonyms: Option<String>,
+    match_kind: String,
+    link: String,
+}
+
+impl TermHit {
+    fn order(&self) -> (u8, usize, &str, &str) {
+        let rank = match self.match_kind.as_str() {
+            "exact" => 0,
+            "prefix" => 1,
+            _ => 2,
+        };
+        (rank, self.name.chars().count(), &self.name, &self.id)
+    }
+}
+
+fn release_hits(catalog: &ReleaseTerms, selected: &[Vocabulary], query: &str) -> Vec<TermHit> {
+    let query = query.to_lowercase();
+    catalog
+        .terms()
+        .filter_map(|(id, term)| {
+            let vocab = if id.starts_with("CHEBI:") {
+                Vocabulary::Chebi
+            } else {
+                Vocabulary::Fbbi
+            };
+            if term.is_obsolete || !selected.contains(&vocab) {
+                return None;
+            }
+            let name = term.name.to_lowercase();
+            let kind = if name == query {
+                "exact"
+            } else if name.starts_with(&query) {
+                "prefix"
+            } else if name.contains(&query)
+                || term
+                    .synonyms
+                    .iter()
+                    .any(|s| s.name.to_lowercase().contains(&query))
+            {
+                "substring"
+            } else {
+                return None;
+            };
+            let synonyms = (!term.synonyms.is_empty()).then(|| {
+                term.synonyms
+                    .iter()
+                    .map(|s| s.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            });
+            Some(TermHit {
+                id: id.to_owned(),
+                name: term.name.clone(),
+                vocabulary: vocab.cv_names()[0].into(),
+                definition: term.definition.clone(),
+                synonyms,
+                match_kind: kind.into(),
+                link: cv_term_link(id),
+            })
+        })
+        .collect()
+}
+
 #[tool_router(router = tool_router_vocabulary, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
         name = "search_vocabulary",
-        description = "Search FlyBase controlled vocabularies (GO, anatomy FBbt, development FBdv, disease DOID, sequence SO, miscellaneous FBcv, PSI-MI, stock FBsv) by term name or synonym. Returns term IDs for get_term. Use when you need the ID of a biological concept rather than a gene or allele."
+        description = "Search FlyBase controlled vocabularies (GO, anatomy FBbt, development FBdv, disease DOID, sequence SO, miscellaneous FBcv, PSI-MI, stock FBsv, and release-backed ChEBI role and FBbi imaging terms) by term name or synonym. Returns term IDs for get_term. Use when you need the ID of a biological concept rather than a gene or allele."
     )]
     pub async fn search_vocabulary(
         &self,
@@ -144,6 +228,7 @@ impl FlyBaseServer {
         if p.list_options.unwrap_or(false) {
             let vocabs: Vec<Value> = Vocabulary::ALL
                 .iter()
+                .filter(|v| !v.projected() || self.release_terms.is_some())
                 .map(|v| json!({"name": v.name(), "cv_names": v.cv_names()}))
                 .collect();
             return Ok(Envelope::new(T, &self.release)
@@ -160,37 +245,62 @@ impl FlyBaseServer {
             });
         }
         let limit = clamp_limit(p.limit);
-        let cvs: Option<Vec<String>> = p.vocabularies.filter(|v| !v.is_empty()).map(|v| {
-            v.iter()
-                .flat_map(|x| x.cv_names().iter().map(|s| s.to_string()))
-                .collect()
-        });
-        let escaped = like_escape(&q);
-        // No alphanumeric character means no trigrams and a sequential scan; answer with no hits instead.
-        let rows = if q.chars().any(char::is_alphanumeric) {
-            self.chado
-                .query(T, "vocab/search", &[&q, &escaped, &cvs, &(limit + 1)])
-                .await?
-        } else {
-            Vec::new()
-        };
-        let has_more = rows.len() as i64 > limit;
-        let terms: Vec<Value> = rows
-            .iter()
-            .take(limit as usize)
-            .map(|r| {
-                let id: String = r.get("term_id");
-                json!({
-                    "id": id,
-                    "name": r.get::<_, String>("name"),
-                    "vocabulary": r.get::<_, String>("vocabulary"),
-                    "definition": r.get::<_, Option<String>>("definition"),
-                    "synonyms": r.get::<_, Option<String>>("synonyms"),
-                    "match_kind": r.get::<_, String>("match_kind"),
-                    "link": cv_term_link(&id),
-                })
-            })
-            .collect();
+        let filter = p.vocabularies.as_deref().filter(|v| !v.is_empty());
+        let selected = filter.unwrap_or(Vocabulary::ALL);
+        let use_release = selected.iter().any(|v| v.projected());
+        if use_release && filter.is_some() && self.release_terms.is_none() {
+            return Err(ToolError::BackendUnavailable {
+                tool: T,
+                message: format!(
+                    "release vocabulary terms are unavailable for {}",
+                    self.release
+                ),
+            });
+        }
+        let mut terms = Vec::new();
+        if q.chars().any(char::is_alphanumeric) {
+            if selected.iter().any(|v| !v.projected()) {
+                // A missing filter preserves the original unrestricted Chado vocabulary search.
+                let cvs: Option<Vec<&str>> = filter.map(|v| {
+                    v.iter()
+                        .filter(|v| !v.projected())
+                        .flat_map(|v| v.cv_names().iter().copied())
+                        .collect()
+                });
+                let rows = self
+                    .chado
+                    .query(
+                        T,
+                        "vocab/search",
+                        &[
+                            &q,
+                            &like_escape(&q),
+                            &cvs,
+                            &(limit + 1),
+                            &self.release_terms.is_some(),
+                        ],
+                    )
+                    .await?;
+                terms.extend(rows.iter().map(|r| {
+                    let id: String = r.get("term_id");
+                    TermHit {
+                        link: cv_term_link(&id),
+                        id,
+                        name: r.get("name"),
+                        vocabulary: r.get("vocabulary"),
+                        definition: r.get("definition"),
+                        synonyms: r.get("synonyms"),
+                        match_kind: r.get("match_kind"),
+                    }
+                }));
+            }
+            if use_release && let Some(catalog) = &self.release_terms {
+                terms.extend(release_hits(catalog, selected, &q));
+                terms.sort_by(|a, b| a.order().cmp(&b.order()));
+            }
+        }
+        let has_more = terms.len() > limit as usize;
+        terms.truncate(limit as usize);
         let summary = match terms.first() {
             None => format!("No vocabulary terms match '{q}'."),
             Some(t) => format!(
@@ -201,8 +311,8 @@ impl FlyBaseServer {
                 } else {
                     ""
                 },
-                t["id"].as_str().unwrap_or(""),
-                t["name"].as_str().unwrap_or("")
+                t.id,
+                t.name
             ),
         };
         let mut env = Envelope::new(T, &self.release)
@@ -210,14 +320,14 @@ impl FlyBaseServer {
             .field("terms", json!(terms))
             .field("has_more", json!(has_more));
         if let Some(t) = terms.first() {
-            env = env.link("first_term", cv_term_link(t["id"].as_str().unwrap_or("")));
+            env = env.link("first_term", t.link.clone());
         }
         Ok(env.finish())
     }
 
     #[tool(
         name = "get_term",
-        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. Use search_vocabulary to find Chado term IDs. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles."
+        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. Use search_vocabulary to find term IDs by name or synonym. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles."
     )]
     pub async fn get_term(
         &self,

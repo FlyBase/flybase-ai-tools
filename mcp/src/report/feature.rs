@@ -1,9 +1,11 @@
 use super::{
     ReportType, SectionCtx, external_links_section, feature_identity, feature_location,
-    location_json, props_map, references_section, relationships_section, synonyms_section,
+    location_json, offset_page, props_map, references_section, relationships_section,
+    synonyms_section,
 };
 use crate::error::{ToolError, ToolResult};
-use serde_json::Value;
+use crate::output::cv_term_link;
+use serde_json::{Value, json};
 
 /// Report for feature prefixes with no dedicated page structure: clones, sequence features, natural transposons,
 /// chemicals, ortholog genes, split system combinations, engineered plasmids. `name` is the class from
@@ -31,7 +33,19 @@ impl ReportType for GenericFeature {
         }
     }
     fn optional_sections(&self) -> &'static [&'static str] {
-        OPTIONAL
+        if self.name == "chemical" {
+            &["references", "synonyms", "external_links", "chemical_roles"]
+        } else {
+            OPTIONAL
+        }
+    }
+
+    fn offset_sections(&self) -> &'static [&'static str] {
+        if self.name == "chemical" {
+            &["references", "chemical_roles"]
+        } else {
+            &["references"]
+        }
     }
 
     async fn location(&self, ctx: &SectionCtx) -> ToolResult<Option<(String, i64, i64)>> {
@@ -47,6 +61,21 @@ impl ReportType for GenericFeature {
             )),
             "relationships" if !self.components => relationships_section(ctx).await?,
             "components" if self.components => relationships_section(ctx).await?,
+            "chemical_roles" if self.name == "chemical" => {
+                let roles = ctx.release_terms.as_ref()
+                    .and_then(|catalog| catalog.chemical_roles(&ctx.id))
+                    .ok_or_else(|| ToolError::BackendUnavailable {
+                        tool: ctx.tool,
+                        message: "chemical roles require a matching release projection with role associations".into()
+                    })?;
+                let rows = roles.skip(ctx.offset as usize).take(ctx.fetch as usize).map(|(id, term)| {
+                    json!({"id": id, "name": term.name, "definition": term.definition, "link": cv_term_link(id)})
+                }).collect();
+                let mut page = offset_page(rows, ctx.limit, ctx.offset);
+                page["source"] =
+                    json!(format!("https://flybase.org/api/chemical/roles/{}", ctx.id));
+                page
+            }
             "references" => references_section(ctx).await?,
             "synonyms" => synonyms_section(ctx).await?,
             "external_links" => external_links_section(ctx).await?,

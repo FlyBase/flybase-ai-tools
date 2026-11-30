@@ -355,3 +355,120 @@ async fn released_ontology_discovery_and_unsupported_operations() {
         assert_eq!(body["error"], error);
     }
 }
+
+#[tokio::test]
+async fn release_vocabulary_search_matches_names_and_synonyms() {
+    let mut cfg = support::test_config();
+    cfg.release_terms_path = Some(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/release_terms.json"),
+    );
+    let c = support::server::client_at(&support::server::start(cfg)).await;
+    for (query, vocabs, id, kind) in [
+        ("DETERGENT", json!(["chebi"]), "CHEBI:27780", "exact"),
+        ("egs", json!(["fbbi"]), "FBbi:00000009", "substring"),
+        (
+            "nicotinic acetylcholine receptor",
+            json!(["go", "chebi"]),
+            "CHEBI:47958",
+            "prefix",
+        ),
+    ] {
+        let body = call(
+            &c,
+            "search_vocabulary",
+            json!({"query":query,"vocabularies":vocabs}),
+        )
+        .await;
+        assert!(
+            body["terms"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["id"] == id && t["match_kind"] == kind)
+        );
+    }
+    let page = call(
+        &c,
+        "search_vocabulary",
+        json!({"query":"tissue","limit":1,"vocabularies":["fbbi"]}),
+    )
+    .await;
+    assert_eq!(page["terms"].as_array().unwrap().len(), 1);
+    assert_eq!(page["has_more"], true);
+    let absent = call(
+        &c,
+        "search_vocabulary",
+        json!({"query":"egs","vocabularies":["chebi"]}),
+    )
+    .await;
+    assert_eq!(absent["terms"], json!([]));
+    let options = call(&c, "search_vocabulary", json!({"list_options":true})).await;
+    assert!(
+        options["vocabularies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "fbbi")
+    );
+
+    let unconfigured = client().await;
+    let error = call_raw(
+        &unconfigured,
+        "search_vocabulary",
+        json!({"query":"egs","vocabularies":["fbbi"]}),
+    )
+    .await
+    .unwrap()
+    .structured_content
+    .unwrap();
+    assert_eq!(error["error"], "backend_unavailable");
+}
+
+#[tokio::test]
+async fn chemical_report_role_pages_preserve_release_terms() {
+    let mut cfg = support::test_config();
+    cfg.release_terms_path = Some(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/release_terms.json"),
+    );
+    let c = support::server::client_at(&support::server::start(cfg)).await;
+    let args = |offset| json!({"id":"FBch0000001","sections":["chemical_roles"], "limit_per_section":1,"offset":offset});
+    let first = call(&c, "get_report", args(0)).await;
+    let roles = &first["sections"]["chemical_roles"];
+    assert_eq!(roles["items"][0]["id"], "CHEBI:47958");
+    assert_eq!(
+        roles["items"][0]["name"],
+        "nicotinic acetylcholine receptor agonist"
+    );
+    assert_eq!(
+        roles["items"][0]["definition"],
+        "An agonist that selectively binds to and activates a nicotinic acetylcholine receptor."
+    );
+    assert_eq!(
+        roles["items"][0]["link"],
+        "https://flybase.org/cgi-bin/cvreport.pl?id=CHEBI:47958"
+    );
+    assert_eq!(roles["next_offset"], 1);
+    let second = call(&c, "get_report", args(1)).await;
+    assert_eq!(
+        second["sections"]["chemical_roles"]["items"][0]["id"],
+        "CHEBI:50905"
+    );
+    assert_eq!(
+        second["sections"]["chemical_roles"]["next_offset"],
+        json!(null)
+    );
+    let last = call(&c, "get_report", args(2)).await;
+    assert_eq!(last["sections"]["chemical_roles"]["items"], json!([]));
+    let options = call(
+        &c,
+        "get_report",
+        json!({"id":"FBch0000001","list_options":true}),
+    )
+    .await;
+    assert!(
+        options["pageable_sections"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("chemical_roles"))
+    );
+}

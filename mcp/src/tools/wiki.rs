@@ -109,26 +109,6 @@ pub fn public_url(title: &str) -> String {
     out
 }
 
-fn percent_decode(s: &str) -> Option<String> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = s.get(i + 1..i + 3)?;
-            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
 fn bad_title(message: impl Into<String>) -> ToolError {
     ToolError::InvalidInput {
         tool: "get_wiki_page",
@@ -164,7 +144,7 @@ pub fn title_from_input(raw: &str) -> Result<String, ToolError> {
                 )));
             }
             let path = rest.split(['?', '#']).next().unwrap_or("");
-            let decoded = percent_decode(path).ok_or_else(|| {
+            let decoded = super::percent_decode(path).ok_or_else(|| {
                 bad_title("the link has a malformed %-escape or does not decode to UTF-8")
             })?;
             if decoded.chars().any(char::is_control) {

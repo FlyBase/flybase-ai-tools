@@ -22,7 +22,9 @@ const SCAN_TIME: Duration = Duration::from_secs(5);
 const MILLION: i64 = 1_000_000;
 const SELECT_OFFSET: &str = "SELECT value FROM maps WHERE source = ?1 AND id = ?2";
 
-#[derive(Clone, Copy, Default, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Default, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SignalDataset {
     /// 30 modENCODE developmental stages.
@@ -30,6 +32,10 @@ pub(crate) enum SignalDataset {
     CelnikerWiggle,
     /// 58 strand-specific modENCODE tissue samples.
     TissuesStranded,
+    /// Strand-specific modENCODE cell lines.
+    CellLinesStranded,
+    /// Strand-specific modENCODE treatments and conditions.
+    TreatmentsStranded,
 }
 
 impl SignalDataset {
@@ -37,6 +43,8 @@ impl SignalDataset {
         match self {
             Self::CelnikerWiggle => "celniker_wiggle",
             Self::TissuesStranded => "tissues_stranded",
+            Self::CellLinesStranded => "cell_lines_stranded",
+            Self::TreatmentsStranded => "treatments_stranded",
         }
     }
 }
@@ -45,9 +53,11 @@ impl SignalDataset {
 struct Settings {
     subsets: Vec<String>,
     report: String,
+    catalog_bytes: Option<u64>,
 }
 
 struct Catalog {
+    db: Arc<Mutex<Connection>>,
     settings: Settings,
     path: PathBuf,
     size: u64,
@@ -58,82 +68,134 @@ pub(crate) struct SignalResult {
     pub report: String,
     pub subsets: Vec<String>,
     pub signals: BTreeMap<String, f64>,
+    pub runs: Option<Vec<Run>>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub(crate) struct Run {
+    start: i64,
+    end: i64,
+    value: u64,
 }
 
 pub(crate) struct RegionSignals {
-    db: Mutex<Connection>,
-    stages: Catalog,
-    tissues: Catalog,
+    catalogs: BTreeMap<SignalDataset, Catalog>,
     workers: Arc<Semaphore>,
 }
 
 impl RegionSignals {
     pub fn load(dir: &Path, release: &str) -> anyhow::Result<Self> {
-        let db = super::sealed_sqlite::open(&dir.join("rnaseq-expression.sqlite"))?;
-        db.pragma_update(None, "cache_size", -2048)?;
-        for (key, expected) in [
-            ("schema", "1"),
-            ("scope", "full-release"),
-            ("complete", "true"),
-            ("release", release),
-        ] {
-            let value: String =
-                db.query_row("SELECT value FROM metadata WHERE key = ?1", [key], |row| {
-                    row.get(0)
-                })?;
-            ensure!(value == expected, "incompatible RNA-seq region {key}");
-        }
-        db.prepare_cached(SELECT_OFFSET)?;
-
-        let load = |dataset: SignalDataset| -> anyhow::Result<Catalog> {
-            let key = dataset.key();
-            let value: String =
-                db.query_row("SELECT value FROM settings WHERE name = ?1", [key], |row| {
-                    row.get(0)
-                })?;
-            let settings: Settings = serde_json::from_str(&value)?;
-            ensure!(
-                settings.report.strip_prefix("FBlc").is_some_and(|id| {
-                    id.len() == 7 && id.bytes().all(|byte| byte.is_ascii_digit())
-                }),
-                "invalid RNA-seq region dataset report"
-            );
-            let unique: HashSet<_> = settings.subsets.iter().collect();
-            ensure!(
-                !unique.is_empty()
-                    && unique.len() <= 100
-                    && unique.len() == settings.subsets.len()
-                    && unique.iter().all(|name| {
-                        !name.is_empty()
-                            && name.len() <= 128
-                            && name
-                                .bytes()
-                                .all(|byte| byte.is_ascii_alphanumeric() || b"_+.-".contains(&byte))
+        let mut catalogs = BTreeMap::new();
+        let mut load_index = |filename: &str, datasets: &[SignalDataset]| -> anyhow::Result<()> {
+            let db = super::sealed_sqlite::open(&dir.join(filename))?;
+            db.pragma_update(None, "cache_size", -2048)?;
+            for (key, expected) in [
+                ("schema", "1"),
+                ("scope", "full-release"),
+                ("complete", "true"),
+                ("release", release),
+            ] {
+                let value: String =
+                    db.query_row("SELECT value FROM metadata WHERE key = ?1", [key], |row| {
+                        row.get(0)
+                    })?;
+                ensure!(value == expected, "incompatible RNA-seq region {key}");
+            }
+            db.prepare_cached(SELECT_OFFSET)?;
+            let db = Arc::new(Mutex::new(db));
+            for &dataset in datasets {
+                let key = dataset.key();
+                let value: String = db.lock().unwrap().query_row(
+                    "SELECT value FROM settings WHERE name = ?1",
+                    [key],
+                    |row| row.get(0),
+                )?;
+                let settings: Settings = serde_json::from_str(&value)?;
+                ensure!(
+                    settings.report.strip_prefix("FBlc").is_some_and(|id| {
+                        id.len() == 7 && id.bytes().all(|byte| byte.is_ascii_digit())
                     }),
-                "invalid RNA-seq region dataset subsets"
-            );
-            let path = dir.join(format!("rna-{key}.cat"));
-            let metadata = File::open(&path)
-                .with_context(|| format!("open RNA-seq signal catalog {}", path.display()))?
-                .metadata()?;
-            ensure!(
-                metadata.is_file() && metadata.len() > 0,
-                "invalid RNA-seq signal catalog"
-            );
-            Ok(Catalog {
-                settings,
-                path,
-                size: metadata.len(),
-            })
+                    "invalid RNA-seq region dataset report"
+                );
+                let unique: HashSet<_> = settings.subsets.iter().collect();
+                ensure!(
+                    !unique.is_empty()
+                        && unique.len() <= 100
+                        && unique.len() == settings.subsets.len()
+                        && unique.iter().all(|name| {
+                            !name.is_empty()
+                                && name.len() <= 128
+                                && name.bytes().all(|byte| {
+                                    byte.is_ascii_alphanumeric() || b"_+.-%@".contains(&byte)
+                                })
+                        }),
+                    "invalid RNA-seq region dataset subsets"
+                );
+                let path = dir.join(format!("rna-{key}.cat"));
+                let metadata = File::open(&path)
+                    .with_context(|| format!("open RNA-seq signal catalog {}", path.display()))?
+                    .metadata()?;
+                ensure!(
+                    metadata.is_file()
+                        && metadata.len() > 0
+                        && settings
+                            .catalog_bytes
+                            .is_none_or(|bytes| bytes == metadata.len()),
+                    "invalid RNA-seq signal catalog"
+                );
+                catalogs.insert(
+                    dataset,
+                    Catalog {
+                        db: db.clone(),
+                        settings,
+                        path,
+                        size: metadata.len(),
+                    },
+                );
+            }
+            Ok(())
         };
-        let stages = load(SignalDataset::CelnikerWiggle)?;
-        let tissues = load(SignalDataset::TissuesStranded)?;
+        load_index(
+            "rnaseq-expression.sqlite",
+            &[
+                SignalDataset::CelnikerWiggle,
+                SignalDataset::TissuesStranded,
+            ],
+        )?;
+        if dir.join("rnaseq-region-extra.sqlite").try_exists()? {
+            load_index(
+                "rnaseq-region-extra.sqlite",
+                &[
+                    SignalDataset::CellLinesStranded,
+                    SignalDataset::TreatmentsStranded,
+                ],
+            )?;
+        }
         Ok(Self {
-            db: Mutex::new(db),
-            stages,
-            tissues,
+            catalogs,
             workers: Arc::new(Semaphore::new(2)),
         })
+    }
+
+    pub fn options(&self, dataset: Option<SignalDataset>) -> ToolResult<Vec<serde_json::Value>> {
+        if let Some(id) = dataset {
+            self.catalog(id)?;
+        }
+        Ok(self.catalogs.iter().filter(|(id, _)| dataset.is_none_or(|selected| selected == **id))
+            .map(|(id, c)| serde_json::json!({"dataset": id, "subsets": c.settings.subsets,
+                "dataset_report": c.settings.report, "stranded": *id != SignalDataset::CelnikerWiggle})).collect())
+    }
+
+    fn catalog(&self, dataset: SignalDataset) -> ToolResult<&Catalog> {
+        self.catalogs
+            .get(&dataset)
+            .ok_or_else(|| ToolError::BackendUnavailable {
+                tool: TOOL,
+                message: format!(
+                    "{} signal data are unavailable for this release or server",
+                    dataset.key()
+                ),
+            })
     }
 
     pub async fn signals(
@@ -142,6 +204,7 @@ impl RegionSignals {
         chromosome: String,
         start: i64,
         end: i64,
+        sample: Option<String>,
     ) -> ToolResult<SignalResult> {
         let permit = self.workers.clone().try_acquire_owned().map_err(|_| {
             ToolError::BackendUnavailable {
@@ -152,7 +215,7 @@ impl RegionSignals {
         let source = self.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            source.read_signals(dataset, &chromosome, start, end)
+            source.read_signals(dataset, &chromosome, start, end, sample.as_deref())
         })
         .await
         .map_err(backend)?
@@ -164,14 +227,21 @@ impl RegionSignals {
         chromosome: &str,
         start: i64,
         end: i64,
+        sample: Option<&str>,
     ) -> ToolResult<SignalResult> {
         let mut budget = Budget::new();
-        let catalog = match dataset {
-            SignalDataset::CelnikerWiggle => &self.stages,
-            SignalDataset::TissuesStranded => &self.tissues,
-        };
+        let catalog = self.catalog(dataset)?;
+        if let Some(name) = sample
+            && !catalog.settings.subsets.iter().any(|s| s == name)
+        {
+            return Err(ToolError::InvalidInput {
+                tool: TOOL,
+                arg: "sample",
+                message: "choose an exact sample from list_options for this dataset".into(),
+            });
+        }
         let indices = {
-            let db = self.db.lock().map_err(backend)?;
+            let db = catalog.db.lock().map_err(backend)?;
             let mut query = db.prepare_cached(SELECT_OFFSET).map_err(backend)?;
             let mut offset = |key: &str| -> ToolResult<Option<u64>> {
                 query
@@ -182,7 +252,12 @@ impl RegionSignals {
                     .transpose()
             };
             let mut indices = Vec::with_capacity(catalog.settings.subsets.len());
-            for subset in &catalog.settings.subsets {
+            for subset in catalog
+                .settings
+                .subsets
+                .iter()
+                .filter(|s| sample.is_none_or(|name| name == s.as_str()))
+            {
                 budget.check()?;
                 let key = format!("{subset}:{chromosome}:offsets");
                 let Some(mut pos) = offset(&key)? else {
@@ -201,29 +276,51 @@ impl RegionSignals {
         let mut reader =
             BufReader::with_capacity(BUFFER_BYTES, File::open(&catalog.path).map_err(backend)?);
         let mut signals = BTreeMap::new();
+        let mut runs = None;
         for (subset, pos) in indices {
             seek(&mut reader, pos, catalog.size)?;
-            let mut previous = 0;
-            let mut signal_offset = 0;
-            while let Some((coordinate, offset)) = budget.next_pair(&mut reader)? {
-                if coordinate > start {
-                    signal_offset = previous;
-                    break;
+            // The original region mapper requires a later sparse marker and
+            // uses its own denominator at the signal tail. Retain that behavior
+            // for the two datasets exposed by the original website mapper.
+            let website_mean = sample.is_none()
+                && matches!(
+                    dataset,
+                    SignalDataset::CelnikerWiggle | SignalDataset::TissuesStranded
+                );
+            let offset = signal_offset(&mut reader, &mut budget, start, website_mean)?;
+            if offset == 0 {
+                if sample.is_some() {
+                    runs = Some(vec![Run {
+                        start,
+                        end,
+                        value: 0,
+                    }]);
+                } else {
+                    signals.insert(subset.clone(), 0.);
                 }
-                previous = offset;
+                continue;
             }
-            let average = if signal_offset == 0 {
-                0.
+            seek(&mut reader, offset, catalog.size)?;
+            if website_mean {
+                signals.insert(
+                    subset.clone(),
+                    average_signal(&mut reader, &mut budget, start, end)?,
+                );
             } else {
-                seek(&mut reader, signal_offset, catalog.size)?;
-                average_signal(&mut reader, &mut budget, start, end)?
-            };
-            signals.insert(subset.clone(), average);
+                let (average, intervals) =
+                    exact_profile(&mut reader, &mut budget, start, end, sample.is_some())?;
+                if sample.is_some() {
+                    runs = Some(intervals);
+                } else {
+                    signals.insert(subset.clone(), average);
+                }
+            }
         }
         Ok(SignalResult {
             report: catalog.settings.report.clone(),
             subsets: catalog.settings.subsets.clone(),
             signals,
+            runs,
         })
     }
 }
@@ -298,6 +395,81 @@ fn pair(line: &str) -> Option<(i64, u64)> {
         .parse()
         .ok()?;
     Some((coordinate, value))
+}
+
+fn signal_offset(
+    reader: &mut impl BufRead,
+    budget: &mut Budget,
+    start: i64,
+    website_mean: bool,
+) -> ToolResult<u64> {
+    let mut previous = None;
+    while let Some((position, offset)) = budget.next_pair(reader)? {
+        if position > start {
+            // A query can start before the first indexed position and continue
+            // into the first populated block. Its leading bases are zero-filled.
+            return Ok(previous.unwrap_or(if website_mean { 0 } else { offset }));
+        }
+        previous = Some(offset);
+    }
+    Ok(if website_mean {
+        0
+    } else {
+        previous.unwrap_or(0)
+    })
+}
+
+// Runs contain the integer signal read by the FlyBase mapper, with
+// implicit gaps represented by zero. A missing chromosome index stays absent.
+fn exact_profile(
+    reader: &mut impl BufRead,
+    budget: &mut Budget,
+    start: i64,
+    end: i64,
+    save_runs: bool,
+) -> ToolResult<(f64, Vec<Run>)> {
+    let mut runs: Vec<Run> = Vec::new();
+    let mut sum = 0u128;
+    let mut cursor = start;
+    let mut append = |stop: i64, value: u64| {
+        let stop = end.min(stop);
+        if cursor > stop {
+            return;
+        }
+        sum += (stop - cursor + 1) as u128 * u128::from(value);
+        if save_runs {
+            if let Some(last) = runs.last_mut()
+                && last.value == value
+            {
+                last.end = stop;
+            } else {
+                runs.push(Run {
+                    start: cursor,
+                    end: stop,
+                    value,
+                });
+            }
+        }
+        cursor = stop + 1;
+    };
+    let (mut last, mut signal) = budget
+        .next_pair(reader)?
+        .ok_or_else(|| backend("empty indexed signal block"))?;
+    append(last.saturating_sub(1), 0);
+    while last <= end {
+        let Some((next, value)) = budget.next_pair(reader)? else {
+            break;
+        };
+        if next < last {
+            break;
+        }
+        append(next.saturating_sub(1), signal);
+        last = next;
+        signal = value;
+    }
+    append(end, 0);
+    let bases = (end - start + 1) as u128;
+    Ok(((sum * 10 / bases) as f64 / 10., runs))
 }
 
 fn average_signal(
@@ -416,7 +588,7 @@ mod tests {
             (SignalDataset::TissuesStranded, 2.3),
         ] {
             let result = source
-                .signals(dataset, "2L".into(), 2_000_001, 2_000_003)
+                .signals(dataset, "2L".into(), 2_000_001, 2_000_003, None)
                 .await
                 .unwrap();
             assert_eq!(result.subsets, ["weighted", "fallback", "zero", "missing"]);
@@ -483,12 +655,76 @@ mod tests {
             json!({"weighted":3.6,"fallback":3.6,"zero":0.})
         );
 
+        let call = async |arguments| {
+            let params = Parameters(serde_json::from_value(arguments).unwrap());
+            server
+                .rnaseq_by_region(params)
+                .await
+                .unwrap()
+                .structured_content
+                .unwrap()
+        };
+        for extra in [
+            json!({"mode":"mean"}),
+            json!({"mode":"runs"}),
+            json!({"sample":"weighted"}),
+            json!({"chromosome":"2L"}),
+            json!({"start":1}),
+            json!({"end":1}),
+        ] {
+            let mut arguments = extra;
+            arguments["list_options"] = json!(true);
+            assert_eq!(call(arguments).await["error"], "invalid_input");
+        }
+        let options = call(json!({"list_options": true})).await;
+        assert_eq!(options["datasets"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            call(json!({"list_options":true,"dataset":"treatments_stranded"})).await["error"],
+            "backend_unavailable"
+        );
+        let run = |sample| json!({"mode":"runs","sample":sample,"chromosome":"2L","start":2_000_001,"end":2_000_003});
+        let result_runs = call(run("weighted")).await;
+        assert_eq!(
+            result_runs["runs"],
+            json!([
+            {"start":2_000_001,"end":2_000_002,"value":5},
+            {"start":2_000_003,"end":2_000_003,"value":1}])
+        );
+        let indexed_zero = call(run("zero")).await;
+        assert_eq!(indexed_zero["status"], "indexed");
+        assert_eq!(
+            indexed_zero["runs"],
+            json!([{"start":2_000_001,"end":2_000_003,"value":0}])
+        );
+        let missing = call(run("missing")).await;
+        assert_eq!(missing["status"], "no_catalog_entry");
+        assert_eq!(missing["runs"], json!([]));
+        assert_eq!(call(run("typo")).await["error"], "invalid_input");
+        assert_eq!(
+            call(json!({"mode":"runs","sample":"weighted","chromosome":"2L","start":1,"end":2049}))
+                .await["error"],
+            "limit_exceeded"
+        );
+        assert_eq!(
+            call(json!({"mode":"runs","chromosome":"2L","start":1,"end":1})).await["error"],
+            "invalid_input"
+        );
+        assert_eq!(
+            call(json!({"sample":"weighted","chromosome":"2L","start":1,"end":1})).await["error"],
+            "invalid_input"
+        );
+
         // Hold the shared SQLite connection while two live workers enter.
         let (locked, locked_ack) = oneshot::channel();
         let (release_lock, wait_for_release) = oneshot::channel();
         let locked_source = source.clone();
         let blocker = tokio::task::spawn_blocking(move || {
-            let _lock = locked_source.db.lock().unwrap();
+            let _lock = locked_source
+                .catalog(SignalDataset::CelnikerWiggle)
+                .unwrap()
+                .db
+                .lock()
+                .unwrap();
             locked.send(()).unwrap();
             let _ = wait_for_release.blocking_recv();
         });
@@ -578,6 +814,69 @@ mod tests {
             assert!(error.to_string().contains(path.to_str().unwrap()));
             fs::remove_file(path).unwrap();
         }
+    }
+
+    #[test]
+    fn source_sparse_edges_and_terminal_zero_are_measured() {
+        let offsets = b"10 23\n20 42\n# end\n";
+        for (start, exact, legacy) in [(9, 23, 0), (11, 23, 23), (20, 42, 0), (21, 42, 0)] {
+            assert_eq!(
+                signal_offset(&mut Cursor::new(offsets), &mut Budget::new(), start, false).unwrap(),
+                exact
+            );
+            assert_eq!(
+                signal_offset(&mut Cursor::new(offsets), &mut Budget::new(), start, true).unwrap(),
+                legacy
+            );
+        }
+        let block = b"10 1\n20 0\n# end\n";
+        for (lo, hi, expected) in [
+            (9, 10, 0.5),
+            (11, 19, 1.0),
+            (19, 20, 0.5),
+            (20, 20, 0.0),
+            (21, 21, 0.0),
+        ] {
+            let mut reader = Cursor::new(block);
+            let (mean, rows) =
+                exact_profile(&mut reader, &mut Budget::new(), lo, hi, true).unwrap();
+            assert_eq!(mean, expected);
+            assert_eq!(rows.first().unwrap().start, lo);
+            assert_eq!(rows.last().unwrap().end, hi);
+            assert_eq!(
+                rows.iter()
+                    .map(|r| (r.end - r.start + 1) as u64 * r.value)
+                    .sum::<u64>() as f64
+                    / (hi - lo + 1) as f64,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn exact_runs_clip_merge_and_cover_inclusive_edges() {
+        let mut reader = Cursor::new(b"1 0\n3 9\n4 9\n5 0\n6 0\n# end\n");
+        let (_, rows) = exact_profile(&mut reader, &mut Budget::new(), 1, 8, true).unwrap();
+        assert_eq!(
+            rows,
+            [
+                Run {
+                    start: 1,
+                    end: 2,
+                    value: 0
+                },
+                Run {
+                    start: 3,
+                    end: 4,
+                    value: 9
+                },
+                Run {
+                    start: 5,
+                    end: 8,
+                    value: 0
+                }
+            ]
+        );
     }
 
     #[test]

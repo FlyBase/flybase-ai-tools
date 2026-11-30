@@ -16,7 +16,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_BIND` | `127.0.0.1:7200` | Listen address. The image sets `0.0.0.0:7200`. |
 | `FLYBASE_MCP_PUBLIC_URL` | `https://mcp.flybase.org` | Sets the allowed `Host` and `Origin` values for `/mcp`. |
 | `FLYBASE_RELEASE` | `FB2026_03` | Reported in every result and in `/health`. Chado has no release marker, so set it per load. |
-| `FLYBASE_MCP_RELEASE_TERMS_PATH` | `/data/release-terms.json` | Optional. Read-only FBbi and ChEBI term projection matching `FLYBASE_RELEASE`. See [Imaging Methods and ChEBI term reports](../mcp/README.md#imaging-methods-and-chebi-term-reports) for export and installation. |
+| `FLYBASE_MCP_RELEASE_TERMS_PATH` | `/data/release-terms.json` | Optional. Read-only FBbi and ChEBI vocabulary and chemical role projection matching `FLYBASE_RELEASE`. See [Imaging Methods and ChEBI term reports](../mcp/README.md#imaging-methods-and-chebi-term-reports) for export and installation. |
 | `FLYBASE_MCP_RELEASE_IMAGES_PATH` | `/data/release-images.json` | Optional. Read-only FBim report projection matching `FLYBASE_RELEASE`. See [Image reports](../mcp/README.md#image-reports) for export and installation. |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
 | `FLYBASE_MCP_REFERENCE_RIS_PATH` | `/data/reference-ris.sqlite` | Optional. Release-matched citations for `export_reference_citations`. See [Citation Manager RIS](#citation-manager-ris). |
@@ -205,6 +205,25 @@ must be a sealed rollback-mode SQLite file. Check the source directory for
 `-journal`, `-wal`, and `-shm` sidecars before mounting the individual files.
 Keep the release files immutable while the server is running. At startup the
 server checks the seal and verifies that the index matches the configured release.
+
+To enable the cell-line and treatment series, build the supplemental index
+from the matching website release with Python 3.11+ and Perl's DB_File module.
+
+```sh
+python3 scripts/build_region_signal_index.py --release FB2026_03 \
+  --topoview "$site/data/TopoView" \
+  --track-config "$site/htdocs/jbrowse/conf/dmel/dmel-rnaseq.conf" \
+  --output "$staging/rnaseq-region-extra.sqlite" > "$staging/region-extra-manifest.json"
+```
+
+The builder reads the displayed strand-specific sample keys from each published
+track and exports their native byte offsets. Copy
+`modencode_cell_lines_stranded_linear/data.cat` and
+`modencode_treatments_stranded_linear/data.cat` from the same TopoView directory
+as `rna-cell_lines_stranded.cat` and `rna-treatments_stranded.cat`. Verify their
+SHA-256 values and the index SHA-256 against the generated manifest. Mount the
+three sealed files read-only alongside the original files. A server with just
+the original bundle continues to serve developmental and tissue datasets.
 
 ## Staging a release file
 
@@ -469,3 +488,24 @@ when changing catalogue versions. A configured missing or invalid file prevents
 startup. The JSON contains an optional `version` string and a `databases` array
 with lowercase `species`, `category` and boolean `protein` on each entry.
 Check the startup counts and `blast_submit(list_options=true)` after rollout.
+
+### Published term memberships
+
+Build the optional `entities_for_term` release index from the same FlyBase release as the server. The builder needs Python 3 with SQLite and Perl with DB_File.
+
+```sh
+python3 scripts/build_term_memberships.py --release FB2026_03 \
+  --gobo-dir /path/to/flybase-server/indices/crossrefs/gobo \
+  --output /path/to/term-memberships.sqlite
+```
+
+Mount the completed file read-only and set `FLYBASE_MCP_TERM_MEMBERSHIPS_PATH` to the container path. The index records the source hashes and release. A server without this optional index continues to serve Chado term annotations.
+
+With `source=release_memberships`, the tool returns gene, gene group, or image IDs associated with a term. The published child graph includes relationships such as regulation that can bring different genes into a subtree. Set `include_descendants=false` for direct associations. Supply `additional_term_ids` to combine roots, for example a developmental stage and an anatomical term. Each result includes a matching term ID and a report link.
+
+## Publication DOI resolution
+
+Exact DOI resolution uses the indexed `mcp.reference_doi` materialized view
+from migration `010_reference_doi`. The normal MCP release migration refreshes
+the view from Chado publication cross-references. It includes obsolete records
+and grants the service's read-only role access to the view.

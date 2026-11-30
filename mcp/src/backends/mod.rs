@@ -23,5 +23,6 @@ mod sealed_sqlite;
 pub mod seq;
 pub mod species;
 pub mod sql;
+pub(crate) mod term_memberships;
 pub(crate) mod website;
 pub mod wiki;

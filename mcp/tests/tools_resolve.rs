@@ -244,3 +244,33 @@ async fn notch_name_ranks_gene_before_alleles() {
         }
     }
 }
+
+#[tokio::test]
+async fn doi_lookup_preserves_punctuation_and_historical_records() {
+    let c = client().await;
+    for query in [
+        "10.1016/0092-8674(85)90308-3",
+        "doi:10.1016/0092-8674(85)90308-3",
+        "https://doi.org/10.1016%2F0092-8674%2885%2990308-3",
+    ] {
+        let s = call(
+            &c,
+            "resolve",
+            json!({"query":query,"data_class":"reference"}),
+        )
+        .await;
+        assert_eq!(s["matches"][0]["id"], "FBrf0042038");
+        assert_eq!(s["matches"][0]["match_kind"], "doi");
+    }
+    let s = call(&c, "resolve", json!({"query":"10.1002/CM.20128","limit":1})).await;
+    assert_eq!(s["matches"][0]["id"], "FBrf0192765");
+    assert_eq!(s["total_matches"], 2);
+    assert_eq!(s["ambiguous"], false);
+    let s = call(&c, "resolve", json!({"query":"10.1002/cm.20128"})).await;
+    assert_eq!(s["matches"][1]["status"], "obsolete");
+    assert_eq!(s["matches"][1]["id"], "FBrf0189957");
+    let r = call_raw(&c, "resolve", json!({"query":"10.1016/no_such%doi"}))
+        .await
+        .unwrap();
+    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+}
