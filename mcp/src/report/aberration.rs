@@ -1,6 +1,6 @@
 use super::{
-    ReportType, SectionCtx, feature_identity, paged, phenotype_section, props, references_section,
-    rows_to_json, stocks_section, strip_markup, synonyms_section,
+    ReportType, SectionCtx, feature_identity, offset_page, phenotype_section, props,
+    references_section, rows_to_json, stocks_section, strip_markup, synonyms_section,
 };
 use crate::error::{ToolError, ToolResult};
 use serde_json::{Map, Value, json};
@@ -10,6 +10,7 @@ pub struct Aberration;
 pub const DEFAULT: &[&str] = &["identity", "breakpoints", "cytology", "class"];
 pub const OPTIONAL: &[&str] = &[
     "genes_affected",
+    "genes_inferred_by_location",
     "stocks",
     "phenotype_summary",
     "phenotypes",
@@ -31,6 +32,10 @@ impl ReportType for Aberration {
     }
     fn optional_sections(&self) -> &'static [&'static str] {
         OPTIONAL
+    }
+
+    fn offset_sections(&self) -> &'static [&'static str] {
+        &["genes_affected", "genes_inferred_by_location", "references"]
     }
 
     async fn section(&self, ctx: &SectionCtx, name: &str) -> ToolResult<Value> {
@@ -68,16 +73,28 @@ impl ReportType for Aberration {
                     |r| json!({"vocabulary": r.get::<_, String>("vocabulary"), "term": r.get::<_, String>("term"), "term_id": r.get::<_, Option<String>>("term_id")})
                 ))
             }
-            "genes_affected" => {
-                let r = ctx
-                    .query("report/aberration/genes", &[id, &ctx.fetch])
-                    .await?;
-                paged(
-                    rows_to_json(
-                        &r,
-                        |r| json!({"relationship": r.get::<_, String>("relationship"), "id": r.get::<_, String>("id"), "symbol": r.get::<_, Option<String>>("symbol").map(|s| strip_markup(&s))}),
-                    ),
+            "genes_affected" | "genes_inferred_by_location" => {
+                let inferred = name == "genes_inferred_by_location";
+                let query = if inferred {
+                    "report/aberration/location_genes"
+                } else {
+                    "report/aberration/genes"
+                };
+                let rows = ctx.query(query, &[id, &ctx.fetch, &ctx.offset]).await?;
+                offset_page(
+                    rows_to_json(&rows, |r| {
+                        let mut gene = json!({
+                            "id": r.get::<_, String>("id"),
+                            "symbol": r.get::<_, Option<String>>("symbol").map(|s| strip_markup(&s))
+                        });
+                        if !inferred {
+                            gene["relationship"] = json!(r.get::<_, String>("relationship"));
+                            gene["references"] = json!(r.get::<_, Vec<String>>("refs"));
+                        }
+                        gene
+                    }),
                     ctx.limit,
+                    ctx.offset,
                 )
             }
             "stocks" => stocks_section(ctx).await?,

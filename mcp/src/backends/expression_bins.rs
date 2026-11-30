@@ -1,4 +1,4 @@
-//! Full-sample modENCODE profiles on the release's eight-level scale.
+//! Release-matched modENCODE profiles on the release's eight-level scale.
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fs::File, io::BufReader, path::Path};
@@ -12,7 +12,9 @@ pub(crate) struct ExpressionBins {
 #[derive(Deserialize)]
 pub(crate) struct BinDataset {
     pub samples: Vec<String>,
-    profiles: BTreeMap<String, Vec<u8>>,
+    #[serde(default)]
+    pub groups: BTreeMap<String, [usize; 2]>,
+    pub(crate) profiles: BTreeMap<String, Vec<u8>>,
 }
 
 impl ExpressionBins {
@@ -40,6 +42,13 @@ impl ExpressionBins {
             ensure!(
                 ds.samples.len() == width
                     && ds.samples.iter().all(|s| !s.is_empty())
+                    && ds
+                        .groups
+                        .iter()
+                        .all(|(label, &[first, last])| !label.is_empty()
+                            && first >= 1
+                            && first <= last
+                            && last <= width)
                     && !ds.profiles.is_empty()
                     && ds.profiles.iter().all(|(id, bins)| id
                         .strip_prefix("FBgn")
@@ -60,13 +69,24 @@ impl BinDataset {
     pub(crate) fn count(&self) -> usize {
         self.profiles.len()
     }
-    pub(crate) fn rank(&self, id: &str, minimum: f64, limit: usize) -> Option<Vec<(String, f64)>> {
+    pub(crate) fn rank(
+        &self,
+        id: &str,
+        minimum: f64,
+        limit: usize,
+        samples: &[usize],
+    ) -> Option<Vec<(String, f64)>> {
         let query = self.profiles.get(id)?;
         let mut scores: Vec<_> = self
             .profiles
             .iter()
             .filter(|(gene, _)| gene.as_str() != id)
-            .map(|(gene, bins)| (gene, pearson(query, bins)))
+            .map(|(gene, bins)| {
+                (
+                    gene,
+                    pearson_values(samples.iter().map(|&index| (query[index], bins[index]))),
+                )
+            })
             .filter(|(_, r)| *r >= minimum)
             .collect();
         scores.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
@@ -81,9 +101,15 @@ impl BinDataset {
 }
 
 // Integer sums preserve exact ties before converting the normalized coefficient to f64.
+#[cfg(test)]
 fn pearson(a: &[u8], b: &[u8]) -> f64 {
+    pearson_values(a.iter().copied().zip(b.iter().copied()))
+}
+
+fn pearson_values(values: impl ExactSizeIterator<Item = (u8, u8)>) -> f64 {
+    let n = values.len() as i32;
     let (mut x, mut y, mut xx, mut yy, mut xy) = (0, 0, 0, 0, 0);
-    for (&u, &v) in a.iter().zip(b) {
+    for (u, v) in values {
         let (u, v) = (i32::from(u), i32::from(v));
         x += u;
         y += v;
@@ -91,7 +117,7 @@ fn pearson(a: &[u8], b: &[u8]) -> f64 {
         yy += v * v;
         xy += u * v;
     }
-    let n = a.len() as i32;
+
     let denominator = f64::from(n * xx - x * x) * f64::from(n * yy - y * y);
     let covariance = f64::from(n * xy - x * y);
     if denominator == 0.0 {
@@ -161,6 +187,7 @@ mod tests {
     fn rank_uses_bins_excludes_seed_and_orders_ties() {
         let ds = BinDataset {
             samples: vec![],
+            groups: BTreeMap::new(),
             profiles: BTreeMap::from_iter(
                 [
                     ("seed", vec![1, 2, 3]),
@@ -173,11 +200,11 @@ mod tests {
             ),
         };
         assert_eq!(
-            ds.rank("seed", 0.0, 3).unwrap(),
+            ds.rank("seed", 0.0, 3, &[0, 1, 2]).unwrap(),
             vec![("a".into(), 1.0), ("b".into(), 1.0), ("flat".into(), 0.0)]
         );
-        assert_eq!(ds.rank("flat", 0.1, 10).unwrap().len(), 0);
+        assert_eq!(ds.rank("flat", 0.1, 10, &[0, 1, 2]).unwrap().len(), 0);
         assert_eq!(pearson(&[1, 2, 3], &[3, 2, 1]), -1.0);
-        assert!(ds.rank("absent", -1.0, 5).is_none());
+        assert!(ds.rank("absent", -1.0, 5, &[0, 1, 2]).is_none());
     }
 }

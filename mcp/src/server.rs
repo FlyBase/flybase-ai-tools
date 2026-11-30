@@ -141,11 +141,13 @@ pub struct FlyBaseServer {
     pub limits: Limits,
     pub release: String,
     pub caches: Arc<Caches>,
+    pub(crate) blast_catalogue: Option<Arc<crate::backends::blast_catalogue::BlastCatalogue>>,
     /// None when BLAST_BASE_URL is unset; the BLAST tools then answer backend_unavailable.
     pub blast: Option<Arc<BlastClient>>,
     /// None when WIKI_BASE_URL is unset; the wiki tools then answer backend_unavailable.
     pub wiki: Option<Arc<Wiki>>,
     pub(crate) bulk_sequence: Option<Arc<crate::backends::bulk_sequence::BulkSequence>>,
+    pub(crate) jbrowse_features: Option<Arc<crate::backends::jbrowse_features::JbrowseFeatures>>,
     pub(crate) precomputed_files: Option<Arc<PrecomputedFiles>>,
     pub(crate) expression: crate::report::gene::ExpressionSources,
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
@@ -207,7 +209,9 @@ impl FlyBaseServer {
             caches,
             blast,
             wiki,
+            blast_catalogue: None,
             bulk_sequence: None,
+            jbrowse_features: None,
             precomputed_files: None,
             record_xrefs: None,
             reference_ris: None,
@@ -329,9 +333,21 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .map(|path| crate::backends::bulk_sequence::BulkSequence::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
+    let jbrowse_features = cfg
+        .jbrowse_features_path
+        .as_deref()
+        .map(|path| crate::backends::jbrowse_features::JbrowseFeatures::load(path, &cfg.release))
+        .transpose()?
+        .map(Arc::new);
     let limits = Limits::new();
     let release = cfg.release.clone();
     let caches = Arc::new(Caches::new(cfg.response_cache_bytes));
+    let blast_catalogue = cfg
+        .blast_catalogue_path
+        .as_deref()
+        .map(crate::backends::blast_catalogue::BlastCatalogue::load)
+        .transpose()?
+        .map(Arc::new);
     let blast = match &cfg.blast_base_url {
         Some(u) => {
             if cfg.blast_token.is_none() {
@@ -376,7 +392,9 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
             wiki.clone(),
         );
         server.expression = expression.clone();
+        server.blast_catalogue = blast_catalogue.clone();
         server.bulk_sequence = bulk_sequence.clone();
+        server.jbrowse_features = jbrowse_features.clone();
         server.precomputed_files = precomputed_files.clone();
         server.record_xrefs = record_xrefs.clone();
         server.reference_ris = reference_ris.clone();

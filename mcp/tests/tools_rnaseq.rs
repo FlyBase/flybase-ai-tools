@@ -296,3 +296,92 @@ async fn similar_genes_validation() {
         .unwrap();
     assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
 }
+
+#[tokio::test]
+async fn selected_samples_and_cross_dataset_bin_conditions() {
+    let path = std::env::temp_dir().join(format!("bins-{:032x}.json", rand::random::<u128>()));
+    let mut datasets = serde_json::Map::new();
+    for (name, width) in [
+        ("modENCODE_development", 30),
+        ("modENCODE_tissues", 29),
+        ("modENCODE_treatments", 25),
+        ("modENCODE_cell_lines", 24),
+    ] {
+        let mut seed = vec![2_u8; width];
+        seed[..3].copy_from_slice(&[2, 3, 8]);
+        let mut other = vec![1_u8; width];
+        other[..3].copy_from_slice(&[1, 8, 2]);
+        datasets.insert(
+            name.to_owned(),
+            json!({
+                "samples":(1..=width).map(|n|format!("sample {n}")).collect::<Vec<_>>(),
+                "groups":{"early":[1,3]},
+                "profiles":{"FBgn0004647":seed,"FBgn0000042":other}
+            }),
+        );
+    }
+    std::fs::write(
+        &path,
+        json!({"release":"FB_TEST","datasets":datasets}).to_string(),
+    )
+    .unwrap();
+    let mut cfg = support::test_config();
+    cfg.expression_bins_path = Some(path.clone());
+    let base = support::server::start(cfg);
+    let c = support::server::client_at(&base).await;
+    std::fs::remove_file(path).unwrap();
+    for tool in ["rnaseq_similar_genes", "rnaseq_profile_search"] {
+        let options = call(&c, tool, json!({"list_options":true})).await;
+        let ds = options["datasets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["dataset"] == "modENCODE_development")
+            .unwrap();
+        assert_eq!(ds["expression_bin_groups"]["early"], json!([1, 3]));
+        assert_eq!(ds["expression_bin_samples"][0], "sample 1");
+    }
+
+    let condition = json!({"dataset":"modENCODE_development","first_sample":1,"last_sample":3,"comparison":"at_least","bin":8});
+    let low =
+        json!({"dataset":"modENCODE_tissues","first_sample":2,"comparison":"at_most","bin":3});
+    let r = call(
+        &c,
+        "rnaseq_profile_search",
+        json!({"bin_conditions":[condition,low]}),
+    )
+    .await;
+    assert_eq!(r["total"], 1);
+    assert_eq!(r["genes"][0]["id"], "FBgn0004647");
+    let r = call(
+        &c,
+        "rnaseq_profile_search",
+        json!({"bin_conditions":[condition],"limit":1}),
+    )
+    .await;
+    assert_eq!(r["total"], 2);
+    assert_eq!(r["next_offset"], 1);
+    assert_eq!(r["genes"][0]["id"], "FBgn0000042");
+    let zero =
+        json!({"dataset":"modENCODE_cell_lines","first_sample":4,"comparison":"at_least","bin":8});
+    let r = call(
+        &c,
+        "rnaseq_profile_search",
+        json!({"bin_conditions":[condition,zero]}),
+    )
+    .await;
+    assert_eq!(r["total"], 0);
+    let similar=call(&c,"rnaseq_similar_genes",json!({"method":"expression_bins","id":"FBgn0004647","dataset":"modENCODE_development","sample_indices":[2,3]})).await;
+    assert_eq!(similar["query"]["samples"], json!(["sample 2", "sample 3"]));
+    assert_eq!(similar["similar"][0]["correlation"], -1.0);
+    let error = call_raw(
+        &c,
+        "rnaseq_similar_genes",
+        json!({"id":"FBgn0004647","dataset":"modENCODE_development","sample_indices":[2,3]}),
+    )
+    .await
+    .unwrap()
+    .structured_content
+    .unwrap();
+    assert_eq!(error["error"], "invalid_input");
+}

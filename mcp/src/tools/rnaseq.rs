@@ -1,3 +1,4 @@
+mod bin_search;
 use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{chado::Chado, species::normalize_species},
@@ -7,6 +8,7 @@ use crate::{
     server::FlyBaseServer,
     tools::search::MAX_OFFSET,
 };
+use bin_search::BinCondition;
 use deadpool_postgres::Object;
 use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
@@ -57,11 +59,13 @@ pub struct Condition {
 pub struct ProfileSearchParams {
     /// One to ten conditions, all in the same dataset; a gene must satisfy every one.
     pub conditions: Option<Vec<Condition>>,
+    /// Published modENCODE bin thresholds. Use instead of conditions. Each must match, including across datasets.
+    pub bin_conditions: Option<Vec<BinCondition>>,
     /// Only Dmel has RNA-seq profiles (default Dmel).
     pub species: Option<String>,
     /// Genes per page (default 25, max 100).
     pub limit: Option<u32>,
-    /// Genes to skip; offset + limit may not exceed 10,000.
+    /// Genes to skip. The RPKM search limits offset + limit to 10,000. Binned searches can page through all matches.
     pub offset: Option<u32>,
     /// If true, return only the datasets with their sample names.
     pub list_options: Option<bool>,
@@ -153,8 +157,10 @@ pub enum SimilarityMethod {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimilarGenesParams {
-    /// log_rpkm (default) uses log2(RPKM + 1). expression_bins uses the FlyBase website's published levels 1–8 across all samples of a modENCODE series.
+    /// log_rpkm (default) uses log2(RPKM + 1). expression_bins uses the FlyBase website's published levels 1–8 for a modENCODE series or the selected sample_indices.
     pub method: Option<SimilarityMethod>,
+    /// For expression_bins, choose at least two distinct one-based positions in expression_bin_samples. Omit to compare the full series.
+    pub sample_indices: Option<Vec<usize>>,
     /// A gene ID (FBgn...). Required unless list_options is true.
     pub id: Option<String>,
     /// Dataset name from list_options (FlyAtlas2, modENCODE_development, modENCODE_tissues, modENCODE_treatments, modENCODE_cell_lines). Required unless list_options is true.
@@ -171,7 +177,7 @@ pub struct SimilarGenesParams {
 impl FlyBaseServer {
     #[tool(
         name = "rnaseq_profile_search",
-        description = "Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use list_options=true first to see dataset and sample names. Use rnaseq_similar_genes to rank genes by profile similarity instead."
+        description = "Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use bin_conditions for published modENCODE levels 1–8. At least one sample in a group must meet an at_least threshold, and every sample must meet an at_most threshold. Use list_options=true for datasets, sample names and group ranges. Use rnaseq_similar_genes to rank genes by profile similarity instead."
     )]
     pub async fn rnaseq_profile_search(
         &self,
@@ -199,12 +205,29 @@ impl FlyBaseServer {
     ) -> ToolResult<CallToolResult> {
         const T: &str = "rnaseq_profile_search";
         require_dmel(&self.chado, T, p.species.as_deref()).await?;
+        if let Some(conditions) = p.bin_conditions.as_deref() {
+            if p.conditions.is_some() || p.list_options.unwrap_or(false) {
+                return Err(bin_search::invalid(
+                    T,
+                    "bin_conditions",
+                    "use bin_conditions alone with optional species and paging",
+                ));
+            }
+            return self.bin_profile_search(conditions, p.offset, p.limit).await;
+        }
         let conn = self.chado.get(T).await?;
         let all = datasets(&conn, T).await?;
         if p.list_options.unwrap_or(false) {
             return Ok(Envelope::new(T, &self.release)
                 .summary(format!("{} RNA-seq datasets: {}. Each condition names a dataset and one of its samples.", all.len(), all.iter().map(|d| d.dataset.as_str()).collect::<Vec<_>>().join(", ")))
-                .field("datasets", json!(all.iter().map(dataset_json).collect::<Vec<_>>()))
+                .field("datasets", json!(all.iter().map(|d| {
+                    let mut option = dataset_json(d);
+                    if let Some(bins) = self.expression_bins.as_ref().and_then(|b| b.dataset(&d.dataset)) {
+                        option["expression_bin_samples"] = json!(bins.samples);
+                        option["expression_bin_groups"] = json!(bins.groups);
+                    }
+                    option
+                }).collect::<Vec<_>>()))
                 .finish());
         }
         let conds = p.conditions.unwrap_or_default();
@@ -325,7 +348,7 @@ impl FlyBaseServer {
 
     #[tool(
         name = "rnaseq_similar_genes",
-        description = "Rank D. melanogaster genes by Pearson correlation across a full dataset. Default log_rpkm uses log2(RPKM + 1) and excludes constant profiles. Choose expression_bins for the modENCODE website similarity ranking on published levels 1–8, where constant profiles score zero. Both methods exclude the seed, return r on [-1,1], and break equal scores by gene ID. The website displays 100 times r and considers the seed. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples."
+        description = "Rank D. melanogaster genes by Pearson correlation across a dataset. With expression_bins, sample_indices can select a subset. Default log_rpkm uses log2(RPKM + 1) and excludes constant profiles. Choose expression_bins for the modENCODE website similarity ranking on published levels 1–8, where constant profiles score zero. Both methods exclude the seed, return r on [-1,1], and break equal scores by gene ID. The website displays 100 times r and considers the seed. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples."
     )]
     pub async fn rnaseq_similar_genes(
         &self,
@@ -370,6 +393,7 @@ impl FlyBaseServer {
                                 {
                                     entry["methods"] = json!(["log_rpkm", "expression_bins"]);
                                     entry["expression_bin_samples"] = json!(bins.samples);
+                                    entry["expression_bin_groups"] = json!(bins.groups);
                                     entry["expression_bin_gene_count"] = json!(bins.count());
                                 }
                                 entry
@@ -403,6 +427,14 @@ impl FlyBaseServer {
             });
         }
         let method = p.method.unwrap_or_default();
+        if p.sample_indices.is_some() && method != SimilarityMethod::ExpressionBins {
+            return Err(bin_search::invalid(
+                T,
+                "sample_indices",
+                "select method=expression_bins to choose samples",
+            ));
+        }
+        let mut selected_labels = None;
         let (scored, n_samples, genes_compared) = if method == SimilarityMethod::ExpressionBins {
             if ds.dataset == "FlyAtlas2" {
                 return Err(ToolError::InvalidInput {
@@ -428,13 +460,23 @@ impl FlyBaseServer {
                     arg: "dataset",
                     message: format!("expression_bins is unavailable for {dataset}"),
                 })?;
-            let scores = data
-                .rank(&id, min_r, limit)
-                .ok_or_else(|| ToolError::NotFound {
-                    tool: T,
-                    message: format!("{id} has no binned profile in {dataset}"),
-                })?;
-            (scores, data.samples.len(), data.count() - 1)
+            let indices =
+                bin_search::selected_indices(p.sample_indices.as_deref(), data.samples.len())?;
+            if p.sample_indices.is_some() {
+                selected_labels = Some(
+                    indices
+                        .iter()
+                        .map(|&i| data.samples[i].clone())
+                        .collect::<Vec<_>>(),
+                );
+            }
+            let scores =
+                data.rank(&id, min_r, limit, &indices)
+                    .ok_or_else(|| ToolError::NotFound {
+                        tool: T,
+                        message: format!("{id} has no binned profile in {dataset}"),
+                    })?;
+            (scores, indices.len(), data.count() - 1)
         } else {
             let n_samples = ds.samples.len();
             // The loader borrows this call's one connection; later calls never run it.
@@ -522,9 +564,14 @@ impl FlyBaseServer {
                 dataset
             ),
         };
+        let mut query = json!({"id": id, "symbol": query_symbol, "dataset": dataset, "n_samples": n_samples, "genes_compared": genes_compared, "method": method, "seed_included": false});
+        if let Some(indices) = &p.sample_indices {
+            query["sample_indices"] = json!(indices);
+            query["samples"] = json!(selected_labels);
+        }
         Ok(Envelope::new(T, &self.release)
             .summary(summary)
-            .field("query", json!({"id": id, "symbol": query_symbol, "dataset": dataset, "n_samples": n_samples, "genes_compared": genes_compared, "method": method, "seed_included": false}))
+            .field("query", query)
             .field("similar", json!(similar))
             .link("report", report_link(&id))
             .link("dataset_report", report_link(&ds.project_id))

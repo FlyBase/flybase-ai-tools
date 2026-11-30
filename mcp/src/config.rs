@@ -30,6 +30,8 @@ pub struct Config {
     pub rnaseq_region_dir: Option<PathBuf>,
     /// Read-only Sequence Downloader records and chromosome blocks for the release.
     pub bulk_sequence_path: Option<PathBuf>,
+    /// Release-pinned JBrowse interval tracks.
+    pub jbrowse_features_path: Option<PathBuf>,
     /// Release-matched curated observations from compiled gene reports.
     pub curated_expression_path: Option<PathBuf>,
     /// Read-only release index used by the website's RNA-seq profile plots.
@@ -39,6 +41,8 @@ pub struct Config {
     /// Release-matched cell-type and microRNA expression atlas.
     pub expression_bargraphs_path: Option<PathBuf>,
     pub pool_size: usize,
+    /// Read-only catalogue shared with the private BLAST worker.
+    pub blast_catalogue_path: Option<PathBuf>,
     pub blast_base_url: Option<Url>,
     pub blast_token: Option<String>,
     /// Private wiki origin (`WIKI_BASE_URL`, `http://` only). Unset: the wiki tools answer `backend_unavailable`.
@@ -95,6 +99,9 @@ impl Config {
             bulk_sequence_path: get("FLYBASE_MCP_BULK_SEQUENCE_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
+            jbrowse_features_path: get("FLYBASE_MCP_JBROWSE_FEATURES_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
             curated_expression_path: get("FLYBASE_MCP_CURATED_EXPRESSION_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
@@ -112,6 +119,9 @@ impl Config {
                 .transpose()
                 .context("CHADO_POOL_SIZE")?
                 .unwrap_or(32),
+            blast_catalogue_path: get("FLYBASE_MCP_BLAST_CATALOGUE_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
             blast_base_url: get("BLAST_BASE_URL")
                 .map(|v| v.parse())
                 .transpose()
@@ -185,6 +195,7 @@ impl std::fmt::Debug for Config {
             .field("precomputed_files_path", &self.precomputed_files_path)
             .field("rnaseq_region_dir", &self.rnaseq_region_dir)
             .field("bulk_sequence_path", &self.bulk_sequence_path)
+            .field("jbrowse_features_path", &self.jbrowse_features_path)
             .field("curated_expression_path", &self.curated_expression_path)
             .field(
                 "quantitative_expression_path",
@@ -193,6 +204,7 @@ impl std::fmt::Debug for Config {
             .field("expression_bargraphs_path", &self.expression_bargraphs_path)
             .field("expression_widgets_path", &self.expression_widgets_path)
             .field("pool_size", &self.pool_size)
+            .field("blast_catalogue_path", &self.blast_catalogue_path)
             .field("blast_base_url", &self.blast_base_url)
             .field("blast_token", &self.blast_token.as_ref().map(|_| "***"))
             .field("wiki_base_url", &self.wiki_base_url)

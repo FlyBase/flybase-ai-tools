@@ -131,19 +131,23 @@ impl FeatureType {
 }
 
 mod feature_mapper;
+mod jbrowse;
 
 #[derive(Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MapSource {
     Chado,
     FeatureMapper,
+    Jbrowse,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MapParams {
-    /// Set feature_mapper to export GFF for selected Dmel landmarks. Defaults to chado.
+    /// Choose chado (default), feature_mapper for selected Dmel landmarks, or jbrowse for named release track records.
     pub source: Option<MapSource>,
+    /// JBrowse only. Track ID from source=jbrowse, list_options=true.
+    pub track: Option<String>,
     /// FeatureMapper only. Submit 1 to 8 exact selected FlyBase IDs, including repeats.
     #[schemars(length(min = 1, max = 8))]
     pub ids: Option<Vec<String>>,
@@ -166,7 +170,7 @@ pub struct MapParams {
     pub limit: Option<u32>,
     /// Features to skip; offset + limit may not exceed 10,000.
     pub offset: Option<u32>,
-    /// If true, return only the feature type names.
+    /// If true, list available types or named tracks for the selected source.
     pub list_options: Option<bool>,
 }
 
@@ -246,7 +250,7 @@ pub async fn overlaps(
 impl FlyBaseServer {
     #[tool(
         name = "map_features",
-        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Use cytosearch for cytological bands and get_sequence for the bases."
+        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to return original GFF3 or VCF records by interval. Use source=jbrowse and list_options=true for RepeatMasker repeats, rescue fragments and Alliance variants. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases."
     )]
     pub async fn map_features(
         &self,
@@ -259,6 +263,16 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
+                    if p.source == Some(MapSource::Jbrowse) {
+                        return jbrowse::run(self, p).await;
+                    }
+                    if p.track.is_some() {
+                        return Err(ToolError::InvalidInput {
+                            tool: T,
+                            arg: "track",
+                            message: "use source=jbrowse for named track records".into(),
+                        });
+                    }
                     if p.source == Some(MapSource::FeatureMapper) {
                         return feature_mapper::run(self, p).await;
                     }

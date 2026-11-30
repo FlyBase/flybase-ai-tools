@@ -83,7 +83,7 @@ impl Database {
         Self::Gss,
         Self::Genpept,
     ];
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Assembly => "assembly",
             Self::Transcript => "transcript",
@@ -98,7 +98,7 @@ impl Database {
             Self::Genpept => "genpept",
         }
     }
-    fn is_protein(self) -> bool {
+    pub(crate) fn is_protein(self) -> bool {
         matches!(self, Self::Translation | Self::Genpept)
     }
     fn describe(self) -> &'static str {
@@ -118,6 +118,8 @@ impl Database {
     }
 }
 
+const MAX_SPECIES: usize = 20;
+
 #[derive(Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct BlastSubmitParams {
@@ -125,7 +127,7 @@ pub struct BlastSubmitParams {
     pub program: Option<Program>,
     /// Target database; translation and genpept are protein, the rest nucleotide. list_options=true describes them.
     pub database: Option<Database>,
-    /// Species to search, FlyBase abbreviations (default ["Dmel"]).
+    /// Up to 20 distinct species to search, using FlyBase abbreviations (default ["Dmel"]).
     pub species: Option<Vec<String>>,
     /// Query sequence, raw or FASTA (one record), up to 100,000 residues.
     pub sequence: Option<String>,
@@ -262,7 +264,7 @@ fn status_json(s: &crate::backends::blast::JobStatus) -> Value {
 impl FlyBaseServer {
     #[tool(
         name = "blast_submit",
-        description = "Submit a BLAST search of a nucleotide or protein sequence against FlyBase databases (genome assembly, transcripts, polypeptides, transposons, and more) for one or more Drosophila species. Returns a job_id and job_token; poll blast_status, then fetch blast_results. Use list_options=true to see programs, databases, and species."
+        description = "Submit a BLAST search of a nucleotide or protein sequence against FlyBase databases (genome assembly, transcripts, polypeptides, transposons, and more) for one or more species. When the worker catalogue is available, each database lists its supported species and programs. Returns a job_id and job_token; poll blast_status, then fetch blast_results. Use list_options=true to see programs, databases, and species."
     )]
     pub async fn blast_submit(
         &self,
@@ -276,13 +278,50 @@ impl FlyBaseServer {
 
     async fn blast_submit_impl(&self, p: BlastSubmitParams) -> ToolResult<CallToolResult> {
         const T: &str = "blast_submit";
+        let catalogue = self.blast_catalogue.as_deref();
+        let available: Vec<&str> = match catalogue {
+            Some(c) => c.species.iter().map(String::as_str).collect(),
+            None => BLAST_SPECIES.to_vec(),
+        };
         if p.list_options.unwrap_or(false) {
+            let mut databases = Vec::new();
+            for database in Database::ALL {
+                let name = database.as_str();
+                let mut entry = json!({
+                    "name": name,
+                    "protein": database.is_protein(),
+                    "description": database.describe()
+                });
+                if let Some(catalogue) = catalogue {
+                    let Some(species) = catalogue.for_database(name) else {
+                        continue;
+                    };
+                    let programs: Vec<_> = Program::ALL
+                        .iter()
+                        .filter(|program| program.searches_protein_db() == database.is_protein())
+                        .map(|program| program.as_str())
+                        .collect();
+                    entry["species"] = json!(species);
+                    entry["programs"] = json!(programs);
+                }
+                databases.push(entry);
+            }
+            let programs: Vec<_> = Program::ALL
+                .iter()
+                .filter(|program| {
+                    Database::ALL.iter().any(|database| {
+                        database.is_protein() == program.searches_protein_db()
+                            && catalogue.is_none_or(|c| c.for_database(database.as_str()).is_some())
+                    })
+                })
+                .map(|p| p.as_str())
+                .collect();
             return Ok(Envelope::new(T, &self.release)
                 .summary(format!(
                     "BLAST options: {} programs, {} databases, {} species. {}",
-                    Program::ALL.len(),
-                    Database::ALL.len(),
-                    BLAST_SPECIES.len(),
+                    programs.len(),
+                    databases.len(),
+                    available.len(),
                     if self.blast.is_some() {
                         "BLAST is configured."
                     } else {
@@ -290,20 +329,14 @@ impl FlyBaseServer {
                     }
                 ))
                 .field("configured", json!(self.blast.is_some()))
+                .field("programs", json!(programs))
+                .field("databases", json!(databases))
+                .field("species", json!(available))
                 .field(
-                    "programs",
-                    json!(Program::ALL.iter().map(|x| x.as_str()).collect::<Vec<_>>()),
+                    "catalogue_version",
+                    json!(catalogue.and_then(|c| c.version.as_deref())),
                 )
-                .field(
-                    "databases",
-                    json!(
-                        Database::ALL
-                            .iter()
-                            .map(|d| json!({"name": d.as_str(), "protein": d.is_protein(), "description": d.describe()}))
-                            .collect::<Vec<_>>()
-                    ),
-                )
-                .field("species", json!(BLAST_SPECIES))
+                .field("max_species_per_job", json!(MAX_SPECIES))
                 .field("matrices", json!(MATRICES))
                 .link("public_blast", PUBLIC_BLAST_URL.into())
                 .finish());
@@ -319,6 +352,13 @@ impl FlyBaseServer {
             arg: "database",
             message: "required; call with list_options=true".into(),
         })?;
+        if catalogue.is_some_and(|c| c.for_database(database.as_str()).is_none()) {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "database",
+                message: format!("{} is absent from the worker catalogue", database.as_str()),
+            });
+        }
         if program.searches_protein_db() != database.is_protein() {
             return Err(ToolError::InvalidInput {
                 tool: T,
@@ -348,13 +388,13 @@ impl FlyBaseServer {
                 arg: "species",
                 message: format!(
                     "give at least one species, or omit it for Dmel; choose from {}",
-                    BLAST_SPECIES.join(", ")
+                    available.join(", ")
                 ),
             });
         }
         let mut species = Vec::new();
         for s in &species_in {
-            let canon = BLAST_SPECIES
+            let canon = available
                 .iter()
                 .find(|x| x.eq_ignore_ascii_case(s.trim()))
                 .ok_or_else(|| ToolError::InvalidInput {
@@ -362,11 +402,32 @@ impl FlyBaseServer {
                     arg: "species",
                     message: format!(
                         "species has no BLAST database; choose from {}",
-                        BLAST_SPECIES.join(", ")
+                        available.join(", ")
                     ),
                 })?;
+            if let Some(c) = catalogue
+                && !c
+                    .for_database(database.as_str())
+                    .is_some_and(|species| species.contains(*canon))
+            {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "species",
+                    message: format!(
+                        "{canon} has no {} database; check list_options for supported pairs",
+                        database.as_str()
+                    ),
+                });
+            }
             let code = canon.to_ascii_lowercase();
             if !species.contains(&code) {
+                if species.len() == MAX_SPECIES {
+                    return Err(ToolError::InvalidInput {
+                        tool: T,
+                        arg: "species",
+                        message: format!("at most {MAX_SPECIES} distinct species per job"),
+                    });
+                }
                 species.push(code);
             }
         }
