@@ -198,7 +198,7 @@ Fetch the hits of a completed BLAST job: subject IDs with FlyBase IDs where pres
       "type": "string"
     },
     "max_hits": {
-      "description": "Hits to return (default 25, max 100).",
+      "description": "Hit summaries to return (default 25, max 100). Set to 0 for the total and download links only.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -207,7 +207,7 @@ Fetch the hits of a completed BLAST job: subject IDs with FlyBase IDs where pres
       ]
     },
     "max_hsps_per_hit": {
-      "description": "HSPs per hit (default 3, max 20).",
+      "description": "HSPs per hit (default 3, max 20). Set to 0 for hit summaries without alignment segments.",
       "format": "uint32",
       "minimum": 0,
       "type": [
