@@ -1,4 +1,4 @@
--- $1 FBgn, $2 species abbreviations or null for all, $3 minimum score or null, $4 best matches only.
+-- $1 resolved Chado gene feature_id, $2 species abbreviations or null for all, $3 minimum score or null, $4 best matches only.
 -- Orthologs from orthologous_to relationships (the gene is the subject). fr.value carries the DIOPT detail block for
 -- non-Drosophila species ("diopt methods:\t...\ndiopt best_score:\tYes\n..."); Drosophila pairs come from OrthoDB
 -- and have no DIOPT block. The score is the human file's (mcp.diopt_orthologs, migration 006), else
@@ -23,7 +23,7 @@ with pairs as (
                        and fd.feature_id = t.feature_id and fd.is_current and db.name = 'HGNC'
                      order by d.accession limit 1) h on true
   left join mcp.diopt_orthologs dio on dio.dmel_gene_id = g.uniquename and dio.hgnc_id = 'HGNC:' || coalesce(hv.accession, h.accession)
-  where g.uniquename = $1 and ($2::text[] is null or o.abbreviation = any($2::text[]))
+  where g.feature_id = $1 and ($2::text[] is null or o.abbreviation = any($2::text[]))
 )
 select ortholog_id, symbol, species, detail, hgnc, score, omim_phenotypes
 from pairs

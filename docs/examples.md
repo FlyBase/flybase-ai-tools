@@ -517,8 +517,10 @@ search and can include rows describing species with no matches.
 
 Choose the species that owns the input symbol or identifier. The tool accepts the twelve
 Homologs tab species as inputs and outputs. By default it uses the website's target species
-selection and includes weak matches. The website also displays available paralogs in the
-input species. Resend the same search with `next_offset` to continue, and restart at offset zero
+selection and includes weak matches. A Dmel-to-Dmel search can return paralogs. The website
+leaves both best-match flags blank on those displayed rows. Use `links.native_tsv` for the
+exported flags and gene symbols as recorded in the native download. Resend the same search
+with `next_offset` to continue, and restart at offset zero
 if the cached result has expired. A result exceeding the website body or row limit requires a
 narrower species selection.
 
