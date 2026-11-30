@@ -25,6 +25,8 @@ pub struct ConvertCoordinatesParams {
     pub to_release: Option<u8>,
     /// Up to 500 positions or ranges: "2L:21485500..21485700", "X:330", "chr3R:3,020,320", "2R:1-10000".
     pub coordinates: Option<Vec<String>>,
+    /// Zero-based block offset for one coordinate. Repeat the same input and release pair using its next_block_offset to read more mapped blocks.
+    pub block_offset: Option<u32>,
     /// If true, return only the supported species and release pairs with their scaffold names.
     pub list_options: Option<bool>,
 }
@@ -41,7 +43,7 @@ fn supported() -> String {
 impl FlyBaseServer {
     #[tool(
         name = "convert_coordinates",
-        description = "Convert genome coordinates between D. melanogaster releases 5 and 6 using the published June 2014 map in both directions. The FlyBase website converter uses the same map for these release pairs. Each input gets a status: mapped (both ends convert to one scaffold; a range that spans regions of change is still mapped, but its length can change, so compare from_length with to_length and check regions_spanned), partial (an end falls in a region of change, the two ends land on different scaffolds or strands, or the blocks between them are not in order in the target; the mapped blocks are listed), unmapped, or invalid. For release 6 to release 5, set from_release=6 and to_release=5. Use list_options=true to see supported pairs."
+        description = "Convert genome coordinates between D. melanogaster releases 5 and 6 using the published June 2014 map in both directions. The FlyBase website converter uses the same map for these release pairs. Each input gets a status: mapped (both ends convert to one scaffold; a range that spans regions of change is still mapped, but its length can change, so compare from_length with to_length and check regions_spanned), partial (an end falls in a region of change, the two ends land on different scaffolds or strands, or the blocks between them are not in order in the target; the mapped blocks are listed), unmapped, or invalid. For a range with next_block_offset, resubmit that coordinate alone with block_offset to read its next blocks. For release 6 to release 5, set from_release=6 and to_release=5. Use list_options=true to see supported pairs."
     )]
     pub async fn convert_coordinates(
         &self,
@@ -62,6 +64,16 @@ impl FlyBaseServer {
         p: ConvertCoordinatesParams,
     ) -> ToolResult<CallToolResult> {
         const T: &str = "convert_coordinates";
+        if p.block_offset.is_some()
+            && (p.list_options.unwrap_or(false) || p.coordinates.as_ref().map(Vec::len) != Some(1))
+        {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "block_offset",
+                message: "submit one coordinate with the same release pair to page its blocks"
+                    .into(),
+            });
+        }
         if p.list_options.unwrap_or(false) {
             let pairs: Vec<Value> = maps::MAPS
                 .iter()
@@ -123,7 +135,7 @@ impl FlyBaseServer {
                     json!({"input": input, "status": "invalid", "from": Value::Null, "to": Value::Null, "from_length": Value::Null, "to_length": Value::Null, "strand_flipped": false, "regions_spanned": 0, "blocks": [], "notes": [msg]})
                 }
                 Ok(parsed) => {
-                    let c = map.range(&parsed.chromosome, parsed.start, parsed.end);
+                    let c = map.range(&parsed.chromosome, parsed.start, parsed.end, p.block_offset.unwrap_or(0) as usize);
                     counts[match c.status { Status::Mapped => 0, Status::Partial => 1, Status::Unmapped => 2 }] += 1;
                     let mut v = serde_json::to_value(&c).unwrap_or_default();
                     v["input"] = json!(input);
@@ -149,7 +161,18 @@ impl FlyBaseServer {
             .field("conversions", json!(conversions))
             .field("counts", json!({"mapped": counts[0], "partial": counts[1], "unmapped": counts[2], "invalid": counts[3]}))
             .link("converter", if (from, to) == (6, 5) { "https://flybase.org/convert/coords625" } else { CONVERTER_URL }.into())
-            .finish();
+            .finish_with_truncation(|body| {
+                // A block cursor refers to all blocks in this row, so only drop whole inputs.
+                let rows = body["conversions"].as_array_mut().expect("conversion rows");
+                if rows.len() < 2 {
+                    return Err(ToolError::LimitExceeded {
+                        tool: T,
+                        message: "one conversion exceeds the response limit; shorten the submitted coordinate text".into(),
+                    });
+                }
+                rows.truncate(rows.len() / 2);
+                Ok(true)
+            })?;
         Ok(note_truncation(r, inputs.len()))
     }
 }

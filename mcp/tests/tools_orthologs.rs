@@ -40,6 +40,29 @@ async fn human_orthologs_carry_scores() {
 }
 
 #[tokio::test]
+async fn non_melanogaster_query_keeps_its_own_species() {
+    let c = client().await;
+    for min_score in [None, Some(100)] {
+        let result = call(
+            &c,
+            "get_orthologs",
+            json!({"id": "FBgn0012846", "species": ["Dmel"], "min_score": min_score}),
+        )
+        .await;
+        assert_eq!(result["query"]["species"], "Dsim");
+        let hits = result["orthologs"].as_array().unwrap();
+        if min_score.is_none() {
+            assert!(
+                hits.iter()
+                    .any(|h| h["id"] == "FBgn0004647" && h["species"] == "Dmel")
+            );
+        } else {
+            assert!(hits.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
 async fn all_species_and_best_only() {
     let c = client().await;
     // Sorted by score descending, so the score-less Drosophila pairs come last: ask for the full list.

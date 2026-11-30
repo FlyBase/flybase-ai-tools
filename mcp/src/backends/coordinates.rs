@@ -106,6 +106,9 @@ pub struct Conversion {
     pub strand_flipped: bool,
     pub regions_spanned: usize,
     pub blocks: Vec<MappedBlock>,
+    /// Resume this same input at the next overlapping block.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_block_offset: Option<usize>,
     pub notes: Vec<String>,
 }
 
@@ -119,6 +122,7 @@ impl Conversion {
             strand_flipped: false,
             regions_spanned: 0,
             blocks: Vec::new(),
+            next_block_offset: None,
             notes: vec![note],
         }
     }
@@ -299,7 +303,7 @@ impl ReleaseMap {
     }
 
     /// Convert a range. A single position is `range(chr, p, p)`.
-    pub fn range(&self, chr: &str, start: u64, end: u64) -> Conversion {
+    pub fn range(&self, chr: &str, start: u64, end: u64, block_offset: usize) -> Conversion {
         let from_length = end - start + 1;
         if !self.chrs.contains_key(chr) {
             return Conversion::unmapped(
@@ -322,6 +326,7 @@ impl ReleaseMap {
         let mut notes = Vec::new();
         let blocks: Vec<MappedBlock> = overlapping
             .iter()
+            .skip(block_offset)
             .take(MAX_BLOCKS_REPORTED)
             .map(|b| {
                 let (fs, fe) = (start.max(b.from_start), end.min(b.from_end));
@@ -341,10 +346,13 @@ impl ReleaseMap {
                 }
             })
             .collect();
-        if overlapping.len() > MAX_BLOCKS_REPORTED {
+        let next = block_offset.saturating_add(blocks.len());
+        let next_block_offset = (next < overlapping.len()).then_some(next);
+        if block_offset > 0 || overlapping.len() > MAX_BLOCKS_REPORTED {
             notes.push(format!(
-                "{} blocks overlap this range; the first {MAX_BLOCKS_REPORTED} are listed",
-                overlapping.len()
+                "{} blocks overlap this range; showing {} from zero-based offset {block_offset}",
+                overlapping.len(),
+                blocks.len()
             ));
         }
         let partial = |mut notes: Vec<String>, note: String| {
@@ -357,6 +365,7 @@ impl ReleaseMap {
                 strand_flipped,
                 regions_spanned,
                 blocks: blocks.clone(),
+                next_block_offset,
                 notes,
             }
         };
@@ -410,6 +419,7 @@ impl ReleaseMap {
                     to_length: Some(to_length),
                     strand_flipped,
                     regions_spanned,
+                    next_block_offset,
                     blocks: if regions_spanned > 0 {
                         blocks
                     } else {
@@ -453,7 +463,7 @@ mod tests {
 
     fn convert(input: &str) -> (Status, Option<Span>, bool) {
         let p = parse_coordinate(input).unwrap();
-        let c = r5().range(&p.chromosome, p.start, p.end);
+        let c = r5().range(&p.chromosome, p.start, p.end, 0);
         (c.status, c.to, c.strand_flipped)
     }
 
@@ -553,7 +563,7 @@ mod tests {
             (Status::Mapped, span("3R", 3626910, 3627690), true)
         );
         let p = parse_coordinate("3RHet:1964215..1936890").unwrap();
-        let c = r5().range(&p.chromosome, p.start, p.end);
+        let c = r5().range(&p.chromosome, p.start, p.end, 0);
         assert_eq!(c.regions_spanned, 5);
         assert_eq!(c.from_length, 27326);
         assert!(c.notes.iter().any(|n| n.contains("different scaffold")));
@@ -603,7 +613,7 @@ mod tests {
     #[test]
     fn start_in_gap_is_partial() {
         let p = parse_coordinate("2L:22420300..22420400").unwrap();
-        let c = r5().range(&p.chromosome, p.start, p.end);
+        let c = r5().range(&p.chromosome, p.start, p.end, 0);
         assert_eq!(c.status, Status::Partial);
         assert!(c.to.is_none());
         assert_eq!((c.from_length, c.to_length), (101, None));
@@ -635,7 +645,10 @@ mod tests {
             (Status::Mapped, span("2L", 21485500, 21485700), false)
         );
         let p = parse_coordinate("2L:21485500..21485700").unwrap();
-        assert_eq!(r5().range(&p.chromosome, p.start, p.end).regions_spanned, 1);
+        assert_eq!(
+            r5().range(&p.chromosome, p.start, p.end, 0).regions_spanned,
+            1
+        );
     }
 
     /// A range whose ends both map but which straddles a 107 kb insertion in release 6: still `mapped`,
@@ -643,7 +656,7 @@ mod tests {
     #[test]
     fn gap_spanning_range_reports_lengths() {
         let p = parse_coordinate("2L:22420200..22420400").unwrap();
-        let c = r5().range(&p.chromosome, p.start, p.end);
+        let c = r5().range(&p.chromosome, p.start, p.end, 0);
         assert_eq!(c.status, Status::Mapped);
         assert_eq!(c.to, span("2L", 22420200, 22527668));
         assert_eq!(c.from_length, 201);
@@ -663,7 +676,7 @@ mod tests {
     fn non_collinear_blocks_are_partial() {
         // 2R:2560..2581 maps to 3R between two 2R blocks: the ends agree, so mapped with a stray-block note.
         let p = parse_coordinate("2R:2400..3100").unwrap();
-        let c = r5().range(&p.chromosome, p.start, p.end);
+        let c = r5().range(&p.chromosome, p.start, p.end, 0);
         assert_eq!(c.status, Status::Mapped);
         assert_eq!(c.blocks.len(), 3);
         assert!(c.notes.iter().any(|n| n.contains("1 interior block(s)")));
@@ -671,7 +684,7 @@ mod tests {
         // An end on the stray block itself: start on 3R, end on 2R, partial.
         let p = parse_coordinate("2R:2570..3100").unwrap();
         assert_eq!(
-            r5().range(&p.chromosome, p.start, p.end).status,
+            r5().range(&p.chromosome, p.start, p.end, 0).status,
             Status::Partial
         );
         // 3RHet:1955714.. and 3RHet:1955399.. are both minus blocks on 3R in descending order: collinear, mapped.
@@ -683,10 +696,10 @@ mod tests {
             "A\t1\t100\tA\t1000\t1099\t+\nA\t101\t200\tA\t500\t599\t+\nA\t201\t300\tA\t1100\t1199\t+\n",
         )
         .unwrap();
-        let c = m.range("A", 50, 250);
+        let c = m.range("A", 50, 250, 0);
         assert_eq!(c.status, Status::Partial);
         assert!(c.notes.iter().any(|n| n.contains("not collinear")));
-        assert_eq!(m.range("A", 50, 150).status, Status::Partial);
+        assert_eq!(m.range("A", 50, 150, 0).status, Status::Partial);
     }
 
     #[test]

@@ -39,11 +39,52 @@ pub(crate) struct TrackRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     strand: Option<String>,
     record: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    feature_id: Option<String>,
 }
 
 pub(crate) struct TrackPage {
     pub records: Vec<TrackRecord>,
     pub next_offset: Option<i64>,
+}
+
+impl Track {
+    pub(crate) fn state_dataset(&self) -> Option<&'static str> {
+        match self.id.as_str() {
+            "chromatin_domains_kc" => Some("FBlc0000187"),
+            "chromatin_domains_s2" => Some("FBlc0000199"),
+            "chromatin_domains_bg3" => Some("FBlc0000200"),
+            _ => None,
+        }
+    }
+    pub(crate) fn has_artifact_url(&self) -> bool {
+        self.format != "chado_tsv"
+    }
+}
+
+fn valid_track_source(track: &Track) -> bool {
+    match track.format.as_str() {
+        "gff3" | "vcf" => track
+            .url
+            .starts_with("https://flybase-jbrowse.s3.amazonaws.com/"),
+        "bed" => matches!(
+            (track.id.as_str(), track.url.as_str()),
+            (
+                "chromatin_domains_s2",
+                "https://s3ftp.flybase.org/flybase/associated_files/r6_liftedover_DataS5_Chromatin9state.S2.bed.gz"
+            ) | (
+                "chromatin_domains_bg3",
+                "https://s3ftp.flybase.org/flybase/associated_files/r6_liftedover_DataS5_Chromatin9state.BG3.bed.gz"
+            )
+        ),
+        "chado_tsv" => {
+            track.id == "chromatin_domains_kc"
+                && track.url == "https://flybase.org/reports/FBlc0000187"
+        }
+        _ => false,
+    }
 }
 
 impl JbrowseFeatures {
@@ -72,10 +113,7 @@ impl JbrowseFeatures {
         ensure!(!tracks.is_empty(), "JBrowse track catalog is empty");
         for track in &tracks {
             ensure!(
-                matches!(track.format.as_str(), "gff3" | "vcf")
-                    && track
-                        .url
-                        .starts_with("https://flybase-jbrowse.s3.amazonaws.com/")
+                valid_track_source(track)
                     && track.sha256.len() == 64
                     && track.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
                     && (1..=i64::from(i32::MAX)).contains(&track.maximum_span),
@@ -161,11 +199,23 @@ impl JbrowseFeatures {
                     next_offset: Some(offset + limit),
                 });
             }
+            let raw: String = row.get(3).map_err(backend)?;
+            let (state, feature_id) = if matches!(track.format.as_str(), "bed" | "chado_tsv") {
+                let mut fields = raw.split('\t').skip(3);
+                (
+                    fields.next().map(str::to_owned),
+                    fields.next().map(str::to_owned),
+                )
+            } else {
+                (None, None)
+            };
             let record = TrackRecord {
                 start: row.get(0).map_err(backend)?,
                 end: row.get(1).map_err(backend)?,
                 strand: row.get(2).map_err(backend)?,
-                record: row.get(3).map_err(backend)?,
+                record: raw,
+                state,
+                feature_id,
             };
             bytes += serde_json::to_vec(&record).map_err(backend)?.len() + 1;
             if bytes > RECORD_BYTE_BUDGET {

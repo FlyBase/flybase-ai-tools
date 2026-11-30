@@ -17,6 +17,15 @@ TRACKS = (
     ("rescue_fragment", "Rescue fragment", "gff3", JBROWSE / "gff/rescue_fragment.gff.gz", "gff/rescue_fragment.gff.gz"),
     ("agr_variants", "FlyBase mutations and variants on Alliance", "vcf", Path("VCF/agr_variants/fly-latest.vcf.gz"), "static/VCF/agr_variants/fly-latest.vcf.gz"),
 )
+ASSOCIATED_FILES = "https://s3ftp.flybase.org/flybase/associated_files"
+STATES = (
+    ("chromatin_domains_kc", "Kc167 chromatin domains (5 states)", "chado_tsv",
+     "Chromatin_types_NKI.Kc167.tsv", "https://flybase.org/reports/FBlc0000187"),
+    ("chromatin_domains_bg3", "BG3 chromatin domains (9 states)", "bed",
+     "r6_liftedover_DataS5_Chromatin9state.BG3.bed.gz", f"{ASSOCIATED_FILES}/r6_liftedover_DataS5_Chromatin9state.BG3.bed.gz"),
+    ("chromatin_domains_s2", "S2 chromatin domains (9 states)", "bed",
+     "r6_liftedover_DataS5_Chromatin9state.S2.bed.gz", f"{ASSOCIATED_FILES}/r6_liftedover_DataS5_Chromatin9state.S2.bed.gz"),
+)
 # Keep in sync with the runtime page budget. A complete row must fit.
 RECORD_BYTE_BUDGET = 256 * 1024 - 4096
 SCHEMA = """
@@ -51,7 +60,8 @@ def read_reference(path):
 
 
 def read_records(path, track, format_, sizes):
-    with gzip.open(path, "rt", encoding="utf-8") as handle:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as handle:
         for ordinal, line in enumerate(handle, 1):
             line = line.rstrip("\n")
             if line.startswith("#") or not line:
@@ -63,6 +73,16 @@ def read_records(path, track, format_, sizes):
                     start, end = int(start), int(end)
                     if strand not in {"+", "-", ".", "?"}:
                         raise ValueError(f"invalid GFF3 strand {strand!r}")
+                elif format_ in {"bed", "chado_tsv"}:
+                    if format_ == "bed":
+                        chromosome, start, end, state = fields
+                        if state not in set("123456789"):
+                            raise ValueError(f"unknown nine-state model assignment {state!r}")
+                    else:
+                        chromosome, start, end, state, domain = fields
+                        if state not in {"BLACK", "BLUE", "GREEN", "RED", "YELLOW"} or not re.fullmatch(r"FBsf[0-9]+", domain):
+                            raise ValueError("invalid Kc167 state or domain ID")
+                    start, end, strand = int(start) + 1, int(end), None
                 else:
                     chromosome, start, _id, reference, _alt, _quality, _filter, info = fields
                     start = int(start)
@@ -84,7 +104,7 @@ def read_records(path, track, format_, sizes):
             yield track, chromosome, start, ordinal, end, strand, line
 
 
-def build(root, release, output):
+def build(root, release, output, chromatin_dir=None):
     if not re.fullmatch(r"FB[0-9]{4}_[0-9]{2}", release):
         raise ValueError(f"invalid FlyBase release {release!r}")
     reference_path = root / REFERENCE
@@ -101,8 +121,12 @@ def build(root, release, output):
         with sqlite3.connect(staged) as db:
             db.executescript(SCHEMA)
             db.executemany("insert into chromosomes values (?,?)", sizes.items())
-            for track, label, format_, relative_path, url_path in TRACKS:
-                path = root / relative_path
+            inputs = [(track, label, fmt, root / relative, f"{SITE}/{url}")
+                      for track, label, fmt, relative, url in TRACKS]
+            if chromatin_dir is not None:
+                inputs.extend((track, label, fmt, chromatin_dir / filename, url)
+                              for track, label, fmt, filename, url in STATES)
+            for track, label, format_, path, url in inputs:
                 digest = sha256(path)
                 db.executemany("insert into records values (?,?,?,?,?,?,?)", read_records(path, track, format_, sizes))
                 count, maximum_span = db.execute(
@@ -110,7 +134,6 @@ def build(root, release, output):
                 ).fetchone()
                 if not count:
                     raise ValueError(f"empty track {track}")
-                url = f"{SITE}/{url_path}"
                 db.execute("insert into tracks values (?,?,?,?,?,?)", (track, label, format_, url, digest, maximum_span))
                 receipt["tracks"][track] = {
                     "format": format_, "url": url, "input_sha256": digest,
@@ -135,8 +158,9 @@ def main():
     parser.add_argument("--source-root", type=Path, required=True, help="Pinned FlyBase website data directory")
     parser.add_argument("--release", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--chromatin-dir", type=Path, help="Directory with the Kc167 Chado export and both nine-state BED files")
     args = parser.parse_args()
-    print(json.dumps(build(args.source_root, args.release, args.output), indent=2))
+    print(json.dumps(build(args.source_root, args.release, args.output, args.chromatin_dir), indent=2))
 
 
 if __name__ == "__main__":

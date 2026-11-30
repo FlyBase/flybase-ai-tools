@@ -198,7 +198,7 @@ Fetch the hits of a completed BLAST job: subject IDs with FlyBase IDs where pres
       "type": "string"
     },
     "max_hits": {
-      "description": "Hits to return (default 25, max 100).",
+      "description": "Hit summaries to return (default 25, max 100). Set to 0 for the total and download links only.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -207,7 +207,7 @@ Fetch the hits of a completed BLAST job: subject IDs with FlyBase IDs where pres
       ]
     },
     "max_hsps_per_hit": {
-      "description": "HSPs per hit (default 3, max 20).",
+      "description": "HSPs per hit (default 3, max 20). Set to 0 for hit summaries without alignment segments.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -388,13 +388,22 @@ Submit a BLAST search of a nucleotide or protein sequence against FlyBase databa
 
 ## `convert_coordinates`
 
-Convert genome coordinates between D. melanogaster releases 5 and 6 using the published June 2014 map in both directions. The FlyBase website converter uses the same map for these release pairs. Each input gets a status: mapped (both ends convert to one scaffold; a range that spans regions of change is still mapped, but its length can change, so compare from_length with to_length and check regions_spanned), partial (an end falls in a region of change, the two ends land on different scaffolds or strands, or the blocks between them are not in order in the target; the mapped blocks are listed), unmapped, or invalid. For release 6 to release 5, set from_release=6 and to_release=5. Use list_options=true to see supported pairs.
+Convert genome coordinates between D. melanogaster releases 5 and 6 using the published June 2014 map in both directions. The FlyBase website converter uses the same map for these release pairs. Each input gets a status: mapped (both ends convert to one scaffold; a range that spans regions of change is still mapped, but its length can change, so compare from_length with to_length and check regions_spanned), partial (an end falls in a region of change, the two ends land on different scaffolds or strands, or the blocks between them are not in order in the target; the mapped blocks are listed), unmapped, or invalid. For a range with next_block_offset, resubmit that coordinate alone with block_offset to read its next blocks. For release 6 to release 5, set from_release=6 and to_release=5. Use list_options=true to see supported pairs.
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "block_offset": {
+      "description": "Zero-based block offset for one coordinate. Repeat the same input and release pair using its next_block_offset to read more mapped blocks.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "coordinates": {
       "description": "Up to 500 positions or ranges: \"2L:21485500..21485700\", \"X:330\", \"chr3R:3,020,320\", \"2R:1-10000\".",
       "items": {
@@ -1149,7 +1158,7 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
 
 ## `get_sequence`
 
-Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). A direct FBtr ID returns the full stored transcript. To select its CDS, UTRs, introns or protein, submit its parent FBgn with `kind` and `transcript_id`. For individual genomic parts with optional padding, read the transcript report coordinates and pass them in `regions` with each part's strand. Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp records (up to 8 submitted IDs of one class). The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol.
+Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). A direct FBtr ID returns the full stored transcript. To select its CDS, UTRs, introns or protein, submit its parent FBgn with `kind` and `transcript_id`. For individual genomic parts with optional padding, read the transcript report coordinates and pass them in `regions` with each part's strand. Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, FBti, or FBtp records (up to 8 submitted IDs of one class). For an FBti insertion, this source returns its published sequence accessions. Omit source for its genomic location and flanks. The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol.
 
 ```json
 {
@@ -1223,7 +1232,7 @@ Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UT
       ]
     },
     "ids": {
-      "description": "IDs of one class. Default bulk supports 1–50 FBgn, FBtr, or FBpp IDs. With source=sequence_downloader, submit 1–8 FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp IDs.",
+      "description": "IDs of one class. Default bulk supports 1–50 FBgn, FBtr, or FBpp IDs. With source=sequence_downloader, submit 1–8 FBgn, FBtr, FBpp, FBcl, FBsf, FBti, or FBtp IDs.",
       "items": {
         "type": "string"
       },
@@ -1733,7 +1742,7 @@ List organisms in FlyBase with their abbreviations (Dmel, Dsim, ...) and the Mul
 
 ## `map_features`
 
-List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to return original GFF3 or VCF records by interval. Use source=jbrowse and list_options=true for RepeatMasker repeats, rescue fragments and Alliance variants. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases.
+List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs or one explicit Dmel region to export FlyBase FeatureMapper GFF. To map a strand-aware flank, use the interval returned by get_sequence with kind upstream or downstream and padding. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or published chromatin domain intervals. Domain boundaries come from the source records and can differ from the viewer display. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases.
 
 ```json
 {
@@ -1903,7 +1912,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
           "type": "null"
         }
       ],
-      "description": "Genomic range, 1-based inclusive, max 500 kb. Provide this or `id`."
+      "description": "Genomic range, 1-based inclusive, max 500 kb. For source=feature_mapper, choose one of the region_chromosomes in list_options and omit strand."
     },
     "source": {
       "anyOf": [
@@ -2085,7 +2094,7 @@ Turn one gene, allele, insertion, stock, cell line, library, strain, or other sy
 
 ## `rnaseq_by_region`
 
-Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index.
+Read modENCODE RNA-seq coverage or RAMPAGE and MachiBase capped 5′-end signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for datasets, units, sample/strand keys and native signal track downloads. Start-site values use the FlyBase signal scale and corrected genomic coordinates. Numeric zero is distinct from a missing sample/chromosome index.
 
 ```json
 {
@@ -2118,6 +2127,16 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
           "const": "treatments_stranded",
           "description": "Strand-specific modENCODE treatments and conditions.",
           "type": "string"
+        },
+        {
+          "const": "rampage_tss",
+          "description": "Strand-specific developmental RAMPAGE capped transcript 5′ ends.",
+          "type": "string"
+        },
+        {
+          "const": "machibase_tss",
+          "description": "Strand-specific MachiBase CAGE capped transcript 5′ ends.",
+          "type": "string"
         }
       ]
     },
@@ -2125,7 +2144,7 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
       "additionalProperties": false,
       "properties": {
         "chromosome": {
-          "description": "Dmel chromosome arm.",
+          "description": "Dmel chromosome arm, or an exact release FASTA reference for RAMPAGE and MachiBase start-site datasets.",
           "type": "string"
         },
         "end": {
@@ -2151,7 +2170,7 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
   "additionalProperties": false,
   "properties": {
     "chromosome": {
-      "description": "Dmel chromosome arm. Supported arms are 2L, 2R, 3L, 3R, X and 4.",
+      "description": "Dmel reference name. modENCODE supports 2L, 2R, 3L, 3R, X and 4. Start-site datasets also accept exact release FASTA names.",
       "type": [
         "string",
         "null"
@@ -2166,7 +2185,7 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
           "type": "null"
         }
       ],
-      "description": "modENCODE dataset. Defaults to developmental stages (celniker_wiggle)."
+      "description": "Regional RNA-seq or capped transcript 5′-end dataset. Defaults to developmental stages (celniker_wiggle)."
     },
     "end": {
       "description": "Last base, inclusive. The maximum span is 100,000 bases for means and 2,048 bases for runs.",
@@ -2178,7 +2197,7 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
     },
     "list_options": {
       "default": false,
-      "description": "List installed datasets and ordered sample keys. Only dataset can accompany this option.",
+      "description": "List installed datasets and native track keys. Select dataset or native_track to narrow the response.",
       "type": "boolean"
     },
     "mode": {
@@ -2191,6 +2210,13 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
         }
       ],
       "description": "Mean across the interval for every sample, or exact inclusive signal runs for one sample."
+    },
+    "native_track": {
+      "description": "Exact native track key from list_options. Use with list_options to get its samples, source and download information.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "regions": {
       "description": "Ordered windows for means. Supply 1–20 windows totaling at most 100,000 bases.\nRepeated and overlapping windows return separate rows. Omit the top-level interval fields.",

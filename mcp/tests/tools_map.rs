@@ -246,3 +246,27 @@ async fn map_rejects_unknown_chromosome() {
         assert!(msg.contains(&format!("'{chrom}'")), "{chrom}: {msg}");
     }
 }
+
+#[tokio::test]
+async fn native_feature_mapper_lists_coordinate_arms_and_rejects_conflicting_inputs() {
+    let c = client().await;
+    let options = call(
+        &c,
+        "map_features",
+        json!({"source": "feature_mapper", "list_options": true}),
+    )
+    .await;
+    assert_eq!(
+        options["region_chromosomes"],
+        json!(["2L", "2R", "3L", "3R", "4", "X"])
+    );
+    let region = json!({"chromosome":"X","start":1,"end":1});
+    for args in [
+        json!({"source":"feature_mapper","region":region,"ids":["FBgn0003996"]}),
+        json!({"source":"feature_mapper","region":region,"list_options":true}),
+        json!({"source":"feature_mapper","region":region,"feature_types":["gene"]}),
+    ] {
+        let result = call_raw(&c, "map_features", args).await.unwrap();
+        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+    }
+}

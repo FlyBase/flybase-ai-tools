@@ -163,9 +163,9 @@ pub struct BlastResultsParams {
     pub job_id: String,
     /// The job_token from blast_submit.
     pub job_token: String,
-    /// Hits to return (default 25, max 100).
+    /// Hit summaries to return (default 25, max 100). Set to 0 for the total and download links only.
     pub max_hits: Option<u32>,
-    /// HSPs per hit (default 3, max 20).
+    /// HSPs per hit (default 3, max 20). Set to 0 for hit summaries without alignment segments.
     pub max_hsps_per_hit: Option<u32>,
 }
 
@@ -632,8 +632,8 @@ impl FlyBaseServer {
         const T: &str = "blast_results";
         let client = self.blast.clone().ok_or_else(|| unconfigured(T))?;
         job_access(&self.caches, T, &p.job_id, &p.job_token)?;
-        let max_hits = p.max_hits.unwrap_or(25).clamp(1, MAX_HITS) as usize;
-        let max_hsps = p.max_hsps_per_hit.unwrap_or(3).clamp(1, MAX_HSPS) as usize;
+        let max_hits = p.max_hits.unwrap_or(25).min(MAX_HITS) as usize;
+        let max_hsps = p.max_hsps_per_hit.unwrap_or(3).min(MAX_HSPS) as usize;
         let status = client.status(&p.job_id).await.map_err(|e| e.into_tool(T))?;
         if status.state != "complete" {
             return Err(ToolError::InvalidInput {
@@ -658,10 +658,7 @@ impl FlyBaseServer {
                 v
             })
             .collect();
-        let mut summary = if hits.is_empty() {
-            format!("Job {} finished with no hits.", p.job_id)
-        } else {
-            let top = &hits[0];
+        let mut summary = if let Some(top) = hits.first() {
             format!(
                 "{} of {total} hit(s) for job {}; best: {} ({}), e-value {:e}, bit score {}.",
                 hits.len(),
@@ -671,6 +668,10 @@ impl FlyBaseServer {
                 top.evalue,
                 top.bitscore
             )
+        } else if total == 0 {
+            format!("Job {} finished with no hits.", p.job_id)
+        } else {
+            format!("{total} hit(s) for job {}. Showing counts only.", p.job_id)
         };
         if results_truncated {
             summary.push_str(

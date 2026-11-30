@@ -107,12 +107,7 @@ impl FlyBaseServer {
             None => None,
         };
         let best_only = p.best_only.unwrap_or(false);
-        let conn = self.chado.get(T).await?;
-        let file_loaded = Chado::query_on(&conn, T, "orthologs/file_loaded", &[])
-            .await?
-            .first()
-            .is_some_and(|r| r.get::<_, bool>("loaded"));
-        let (query, rows): (Value, Vec<Ortholog>) = if looks_like_fb_id(&input) {
+        let resolved_gene = if looks_like_fb_id(&input) {
             if !input.starts_with("FBgn") {
                 return Err(ToolError::InvalidInput {
                     tool: T,
@@ -120,25 +115,30 @@ impl FlyBaseServer {
                     message: format!("'{input}' is not a gene ID (FBgn) or human gene"),
                 });
             }
-            drop(conn);
             let st = resolve_ids(&self.chado, T, std::slice::from_ref(&input))
                 .await?
                 .remove(0);
-            let id = match st.status {
-                "current" | "updated" => st.current_ids[0].clone(),
-                _ => {
-                    return Err(ToolError::NotFound {
-                        tool: T,
-                        message: format!("{input} is not a current gene ID; use resolve"),
-                    });
-                }
-            };
-            let conn = self.chado.get(T).await?;
+            if !matches!(st.status, "current" | "updated") || st.feature_id.is_none() {
+                return Err(ToolError::NotFound {
+                    tool: T,
+                    message: format!("{input} is not a current gene ID; use resolve"),
+                });
+            }
+            Some(st)
+        } else {
+            None
+        };
+        let feature_id = resolved_gene.as_ref().and_then(|st| st.feature_id);
+        let conn = self.chado.get(T).await?;
+        let metadata = Chado::query_on(&conn, T, "orthologs/query_context", &[&feature_id]).await?;
+        let file_loaded: bool = metadata[0].get("loaded");
+        let (query, rows): (Value, Vec<Ortholog>) = if let Some(st) = resolved_gene {
+            let species: Option<String> = metadata[0].get("source_species");
             let rows = Chado::query_on(
                 &conn,
                 T,
                 "orthologs/by_gene",
-                &[&id, &species_filter, &min_score, &best_only],
+                &[&feature_id, &species_filter, &min_score, &best_only],
             )
             .await?;
             let list = rows
@@ -154,7 +154,7 @@ impl FlyBaseServer {
                 })
                 .collect();
             (
-                json!({"id": id, "symbol": st.symbol, "species": "Dmel"}),
+                json!({"id": st.current_ids[0], "symbol": st.symbol, "species": species}),
                 list,
             )
         } else {

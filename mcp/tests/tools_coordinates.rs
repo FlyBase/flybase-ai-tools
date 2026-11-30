@@ -169,3 +169,159 @@ async fn truncated_batch_says_how_many_are_shown() {
     );
     assert!(summary.contains("smaller batches"), "{summary}");
 }
+
+#[tokio::test]
+async fn pages_all_blocks_of_one_range_after_a_batch() {
+    let client = client().await;
+    let region = "2L:1..23513712";
+    let first = call(
+        &client,
+        "convert_coordinates",
+        json!({
+            "from_release": 6, "to_release": 5, "coordinates": ["X:1", region]
+        }),
+    )
+    .await;
+    let first_row = &first["conversions"][1];
+    let mut blocks = first_row["blocks"].as_array().unwrap().clone();
+    let expected = first_row["regions_spanned"].as_u64().unwrap() as usize + 1;
+    assert!(expected > 20);
+    let mut next = first_row["next_block_offset"].as_u64();
+    while let Some(offset) = next {
+        assert_eq!(offset as usize, blocks.len());
+        let page = call(
+            &client,
+            "convert_coordinates",
+            json!({
+                "from_release": 6, "to_release": 5, "coordinates": [region], "block_offset": offset
+            }),
+        )
+        .await;
+        let row = &page["conversions"][0];
+        assert_eq!(row["status"], first_row["status"]);
+        for field in [
+            "to",
+            "from_length",
+            "to_length",
+            "strand_flipped",
+            "regions_spanned",
+        ] {
+            assert_eq!(row[field], first_row[field]);
+        }
+        let chunk = row["blocks"].as_array().unwrap();
+        assert!(!chunk.is_empty() && chunk.len() <= 20);
+        blocks.extend(chunk.iter().cloned());
+        next = row["next_block_offset"].as_u64();
+    }
+    assert_eq!(blocks.len(), expected);
+    assert!(
+        blocks
+            .windows(2)
+            .all(|pair| pair[0]["from"]["end"].as_u64().unwrap()
+                < pair[1]["from"]["start"].as_u64().unwrap())
+    );
+
+    let invalid = call_raw(
+        &client,
+        "convert_coordinates",
+        json!({
+            "coordinates": ["2L:1", "2L:2"], "block_offset": 20
+        }),
+    )
+    .await;
+    assert_eq!(
+        invalid.unwrap().structured_content.unwrap()["error"],
+        "invalid_input"
+    );
+}
+
+#[tokio::test]
+async fn oversized_inputs_only_trim_whole_conversions() {
+    let client = client().await;
+    let wide = format!("{}2L:1..23513712", " ".repeat(150_000));
+    let first = call(
+        &client,
+        "convert_coordinates",
+        json!({
+            "from_release":6, "to_release":5, "coordinates":[wide, wide]
+        }),
+    )
+    .await;
+    let rows = first["conversions"].as_array().unwrap();
+    assert_eq!(first["truncated"], true);
+    assert_eq!(rows.len(), 1);
+    let head = rows[0]["blocks"].as_array().unwrap();
+    assert_eq!(head.len(), 20);
+    assert_eq!(rows[0]["next_block_offset"], head.len());
+    let next = call(
+        &client,
+        "convert_coordinates",
+        json!({
+            "from_release":6, "to_release":5, "coordinates":[wide], "block_offset":head.len()
+        }),
+    )
+    .await;
+    assert_eq!(next["truncated"], false);
+    let second = &next["conversions"][0];
+    assert_eq!(second["blocks"].as_array().unwrap().len(), 20);
+    assert!(
+        head.last().unwrap()["from"]["end"].as_u64().unwrap()
+            < second["blocks"][0]["from"]["start"].as_u64().unwrap()
+    );
+
+    let too_large = "z".repeat(270_000);
+    let error = call_raw(
+        &client,
+        "convert_coordinates",
+        json!({"coordinates":[too_large]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(error.structured_content.unwrap()["error"], "limit_exceeded");
+}
+
+#[tokio::test]
+async fn block_offsets_slice_short_ranges_without_changing_their_geometry() {
+    let c = client().await;
+    let p = json!({"coordinates":["2R:2400..3100"]});
+    let a = call(&c, "convert_coordinates", p.clone()).await;
+    let original = &a["conversions"][0];
+    let full = original["blocks"].as_array().unwrap();
+    assert_eq!(full.len(), 3);
+    for offset in [0, 1, 3, 100] {
+        let mut args = p.clone();
+        args["block_offset"] = json!(offset);
+        let b = call(&c, "convert_coordinates", args).await;
+        let row = &b["conversions"][0];
+        assert_eq!(row["blocks"], json!(&full[offset.min(full.len())..]));
+        assert!(row.get("next_block_offset").is_none());
+        for key in [
+            "status",
+            "from",
+            "to",
+            "from_length",
+            "to_length",
+            "regions_spanned",
+            "strand_flipped",
+        ] {
+            assert_eq!(row[key], original[key]);
+        }
+        if offset > 0 {
+            assert!(
+                row["notes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v.as_str().unwrap().contains(&format!("offset {offset}")))
+            );
+        }
+    }
+    for args in [
+        json!({"list_options":true,"coordinates":["X:1"],"block_offset":0}),
+        json!({"coordinates":[],"block_offset":0}),
+        json!({"block_offset":0}),
+    ] {
+        let result = call_raw(&c, "convert_coordinates", args).await.unwrap();
+        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+    }
+}

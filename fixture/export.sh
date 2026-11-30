@@ -143,7 +143,7 @@ cp_ "select l.* from library_dbxref l join dbxref x using (dbxref_id) join db us
 # second copy into library_feature (load.sh maps it, as it does for the golden paths); the RNA-seq libraries are
 # disjoint from FBlc0000001, so the two copies never share a row.
 cp_ "select * from library_relationship" library_relationship
-RNA_LIBS="(select library_id from library where name like 'mE_mRNA_%' or name like 'RNA-Seq_Profile_FlyAtlas2_%')"
+RNA_LIBS="(select library_id from library where name like 'mE_mRNA_%' or name like 'RNA-Seq_Profile_FlyAtlas2_%' or uniquename = 'FBlc0000202')"
 cp_ "select * from library_feature where library_id in $RNA_LIBS and $(in_ feature_id "$FIDS")" zz_library_feature_rnaseq
 # The id array makes this an index probe on library_featureprop (library_feature_id); a join on the feature-id filter
 # is misestimated and seq-scans the whole table (85 s on public chado).

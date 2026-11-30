@@ -316,6 +316,20 @@ and its 5′ UTR covers X:2796309–2796466. They are both on the minus strand.
 
 The result contains separate padded FASTA records in the submitted order.
 
+### Is this base in an exon or an intron?
+
+The answer can depend on the transcript. At X:19961689, the Nep3-RA
+report places the base in its 5′ UTR, and Nep3-RC places it in an intron.
+
+```json
+{"name":"get_report","arguments":{"id":"FBtr0070000","sections":["location","utrs","introns"]}}
+{"name":"get_report","arguments":{"id":"FBtr0307555","sections":["location","utrs","introns"]}}
+```
+
+FlyBase Decorated FASTA combines the features of overlapping models when
+styling a base. To identify other transcripts covering that position, use
+`map_features` with a single-base region and the relevant transcript types.
+
 ### "Download the Dmel FASTA records for these transcripts."
 
 ```json
@@ -356,6 +370,15 @@ in submission order, including repeats.
 The values `record_absent` and `sequence_unavailable` distinguish an ID absent
 from the release HitList index from a present report with no published sequence.
 Submit up to eight IDs of one class. For large FASTA results, request fewer IDs.
+
+For clone `FBcl0383108`, the published FASTA accession includes `EV594906`.
+The clone report’s `relationships` section identifies this as a 3′ EST
+and lists the associated gene, CG5969.
+
+With an insertion ID such as `FBti0061710`, choose `source="sequence_downloader"`
+for the published insertion accession. Omit `source` to retrieve genomic
+sequence at its mapped location with flanking bases. The insertion report
+identifies the associated construct (`FBtp`) when known.
 
 ## The genome: features, cytology, and coordinates
 
@@ -412,6 +435,8 @@ length but is flagged as spanning 1 region of change.
 ```
 
 The June 2014 map places this base at `3RHet:134383` on the opposite strand. Converting it forward returns `3R:1300000`. The FlyBase website back-converter also returns `3RHet:134383`.
+
+A long interval such as R6 `2L:1..23513712` can cross more than 20 map blocks. When a conversion row contains `next_block_offset`, repeat that one coordinate and its release pair with `block_offset` set to the returned value. Append each page’s `blocks` in order. The conversion status and endpoints describe the entire interval on every page. The offset skips that many blocks of the submitted interval. An offset at or beyond the number of overlapping blocks returns an empty block page.
 
 ## Controlled vocabularies
 
@@ -517,8 +542,10 @@ search and can include rows describing species with no matches.
 
 Choose the species that owns the input symbol or identifier. The tool accepts the twelve
 Homologs tab species as inputs and outputs. By default it uses the website's target species
-selection and includes weak matches. The website also displays available paralogs in the
-input species. Resend the same search with `next_offset` to continue, and restart at offset zero
+selection and includes weak matches. A Dmel-to-Dmel search can return paralogs. The website
+leaves both best-match flags blank on those displayed rows. Use `links.native_tsv` for the
+exported flags and gene symbols as recorded in the native download. Resend the same search
+with `next_offset` to continue, and restart at offset zero
 if the cached result has expired. A result exceeding the website body or row limit requires a
 narrower species selection.
 
@@ -669,6 +696,35 @@ Cell-line and treatment means integrate the runs over every base in the interval
 and truncate to one decimal place. Developmental and tissue means retain the
 website region mapper’s calculation, including its behavior at sparse catalog
 boundaries. Use `treatments_stranded` for the published treatment samples and their strand keys.
+
+### "Which genomic base carries MachiBase embryo 5′-end signal?"
+
+```json
+{"name":"rnaseq_by_region","arguments":{"dataset":"machibase_tss","mode":"runs","sample":"embryo_plus","chromosome":"2L","start":8894,"end":8895}}
+```
+
+For FB2026_03, the plus-strand signal rises from zero at 8894 to 10 at 8895.
+Use `dataset="rampage_tss"` for the developmental RAMPAGE series and
+`list_options=true` with a dataset to obtain its exact sample keys.
+These two regional datasets report FlyBase's positive linear track units for each
+strand. Values are scaled and can saturate. The genomic positions correct the
+one-base leftward displacement documented in the [FlyBase track guide](https://wiki.flybase.org/wiki/FlyBase:JBrowse_Tracks#Transcription_Start_Sites).
+For the integrated embryonic TSS feature experiment, use the `tss_profile` section of
+`get_report`.
+
+### "Which FlyAtlas2 microRNA measurements cover the digestive system?"
+
+```json
+{"name":"rnaseq_by_region","arguments":{"list_options":true,"native_track":"topoview_flyatlas2_small_digestive_system"}}
+```
+
+The result gives the public compressed WIG archive and maps each sample to its
+exact member filename. FlyAtlas2 total RNA and microRNA use separate sample
+files. Queries with `list_options=true` list all installed native track keys,
+including Lai small RNAs, third-instar Knoblich CNS coverage and the three
+cutoffs for the Oliver aggregate. Each source describes its own units and file
+conventions.
+
 
 ### "Which RNA-seq datasets and samples can I filter on?"
 
@@ -931,6 +987,18 @@ that ID. With `include_overlaps` omitted, features that cross the landmark
 boundaries are included. Find the exact type names with
 `source="feature_mapper", list_options=true`.
 
+For features upstream of a landmark, use its strand-aware flank. For example,
+`get_sequence(id="FBgn0003996", kind="upstream", padding=10000)` returns
+`X:2796467..2806466` on the minus strand of *white*. Use the chromosome and
+inclusive endpoints in the FeatureMapper region. The same workflow accepts
+`kind="downstream"`. Set `include_overlaps` to false to select only features
+entirely within the window.
+
+```json
+{"name":"map_features","arguments":{"source":"feature_mapper","region":{"chromosome":"X","start":2796467,"end":2806466},"feature_mapper_types":["Gene"],"include_overlaps":true}}
+```
+
+
 ## Build a network from selected genes or alleles
 
 Use `interaction_network` to retrieve the FlyBase Interaction Browser edges
@@ -995,3 +1063,23 @@ Request the `domains` section of `get_report` with a polypeptide ID such as `FBp
 Call `get_report` with a gene ID and `sections=["protein_domains"]` to retrieve domain annotations for all current FlyBase proteins linked to its current transcripts. Each row identifies the transcript and protein. A protein with no recorded domain has a row with `domain: null`. A gene with no linked protein returns an empty first page. Request the section alone and follow `next_offset` until it is null.
 
 Domain coordinates are 1-based inclusive amino acid positions on the named protein. Separate transcript/product associations remain separate, including multiple products linked to one transcript. For an individual protein, use its `domains` section directly.
+
+## Embryonic transcription start site profiles
+
+For a modENCODE embryonic transcription start site, request the optional
+`tss_profile` sequence-feature report section. The example returns two
+consecutive positions from the profile of a minus-strand peak.
+
+```json
+{"name":"get_report","arguments":{"id":"FBsf0000415593","sections":["tss_profile"],"offset":19,"limit_per_section":2}}
+```
+
+The section identifies the embryonic dataset (FBlc0000202), the strand in the
+released profile, its length in bases and the total TSS read count. Each row
+contains a zero-based offset from the beginning of the stored profile, its
+probability and an estimated read count obtained by multiplying probability by
+total TSS read count and rounding to the nearest integer. Offsets follow the
+stored order for both strands. The profile and current genome annotation can
+differ in strand or span, so use these offsets within the source profile. Follow `next_offset` to read the remaining
+positions. An unrelated sequence feature returns a null profile. The
+developmental RAMPAGE signal is a separate dataset.

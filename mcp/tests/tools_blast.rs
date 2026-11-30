@@ -126,6 +126,43 @@ async fn submit_status_results_round_trip() {
     .await;
     assert_eq!(all["hits"].as_array().unwrap().len(), 2);
     assert_eq!(all["hits"][1]["flybase_id"], "FBtr0300399");
+    let counts = call_raw(
+        &c,
+        "blast_results",
+        json!({"job_id": "job-0001", "job_token": token, "max_hits": 0}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        counts.content[0]
+            .as_text()
+            .unwrap()
+            .text
+            .starts_with("2 hit(s)")
+    );
+    let counts = counts.structured_content.unwrap();
+    assert_eq!(counts["total_hits"], 2);
+    assert_eq!(counts["hits_shown"], 0);
+    assert_eq!(counts["hits"], json!([]));
+    assert_eq!(counts["downloads"], all["downloads"]);
+
+    let summaries = call(
+        &c,
+        "blast_results",
+        json!({"job_id": "job-0001", "job_token": token, "max_hsps_per_hit": 0}),
+    )
+    .await;
+    for (hit, full) in summaries["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(all["hits"].as_array().unwrap())
+    {
+        let mut expected = full.clone();
+        expected["hsps"] = json!([]);
+        assert_eq!(hit, &expected);
+    }
+    assert_eq!(summaries["hits_shown"], 2);
     mock.verify().await;
 }
 

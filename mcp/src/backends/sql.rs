@@ -50,7 +50,7 @@ pub fn get(name: &str) -> &'static str {
         "map/overlaps" => include_str!("../../sql/queries/map/overlaps.sql"),
         "orthologs/by_gene" => include_str!("../../sql/queries/orthologs/by_gene.sql"),
         "orthologs/by_human" => include_str!("../../sql/queries/orthologs/by_human.sql"),
-        "orthologs/file_loaded" => include_str!("../../sql/queries/orthologs/file_loaded.sql"),
+        "orthologs/query_context" => include_str!("../../sql/queries/orthologs/query_context.sql"),
         "orthologs/human_gene" => include_str!("../../sql/queries/orthologs/human_gene.sql"),
         "report/disease/do_terms" => include_str!("../../sql/queries/report/disease/do_terms.sql"),
         "report/disease/genes" => include_str!("../../sql/queries/report/disease/genes.sql"),
@@ -262,6 +262,9 @@ pub fn get(name: &str) -> &'static str {
             include_str!("../../sql/queries/report/reference/data_types.sql")
         }
         "report/reference/genes" => include_str!("../../sql/queries/report/reference/genes.sql"),
+        "report/sequence_feature/tss_profile" => {
+            include_str!("../../sql/queries/report/sequence_feature/tss_profile.sql")
+        }
         "report/segment/components" => {
             include_str!("../../sql/queries/report/segment/components.sql")
         }
