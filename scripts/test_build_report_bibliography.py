@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from build_report_bibliography import PREFIXES, build
+from build_report_bibliography import BASE_ARCHIVES, build
 
 
 def page(owner, papers, groups):
@@ -25,7 +25,7 @@ class BibliographyBuildTests(unittest.TestCase):
             paper = dict(id="FBrf0000001", title='A & B', miniref="Test", year=2021, type="paper")
             groups = [dict(name=k, displayName=k, count=1) for k in ("all", "paper", "representative")]
             spec = {}
-            for cl in PREFIXES:
+            for cl in sorted(BASE_ARCHIVES):
                 file = root / (cl + ".zip")
                 with ZipFile(file, "w") as archive:
                     for n in (1, 2):
@@ -45,7 +45,23 @@ class BibliographyBuildTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 build(root, manifest, "FB2026_03", out)
             bad = root / "bad.sqlite"
-            cl = PREFIXES[0]
+            for archive_name, owners in {"FBsf": ["FBsf0000000001"], "FBtp": ["FBmc0000001", "FBms0000001", "FBtp0000001"]}.items():
+                file = root / (archive_name + ".zip")
+                with ZipFile(file, "w") as archive:
+                    for owner in owners:
+                        archive.writestr(owner + ".tx", page(owner, [paper, dict(paper, type="representative")], groups))
+                spec[archive_name] = dict(sha256=sha256(file.read_bytes()).hexdigest(), reports=len(owners))
+            save()
+            expanded = root / "expanded.sqlite"
+            build(root, manifest, "FB2026_03", expanded)
+            with sqlite3.connect(expanded.as_uri() + "?mode=ro", uri=True) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM owners").fetchone(), (14,))
+                self.assertEqual(db.execute("SELECT count(*) FROM bundles").fetchone(), (1,))
+            for unsupported in (set(spec) - {"FBgn"}, set(spec) | {"FBig"}):
+                manifest.write_text(json.dumps({"release": "FB2026_03", "archives": dict.fromkeys(unsupported)}))
+                with self.assertRaisesRegex(ValueError, "five base archives"):
+                    build(root, manifest, "FB2026_03", root / "invalid.sqlite")
+            cl = "FBba"
             file = root / (cl + ".zip")
             for pubs, group_list, reported_owner in [
                 ([paper, paper], groups, cl + "0000001"),

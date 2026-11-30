@@ -245,13 +245,17 @@ existing database.
 
 ## Report bibliographies
 
-Build the index from the five released report archives for genes (FBgn), transcripts (FBtr), polypeptides (FBpp), balancers (FBba) and libraries (FBlc). Verify the website's report catalog against its trusted release manifest. Create a JSON source manifest with the release name and an `archives` object keyed by each of those five prefixes. Each object has `sha256` from the catalog's `source_sha256` and `reports` from its reconciled record count. Supply the directory containing the five ZIP files and a new output path.
+The base archives cover genes (FBgn), transcripts (FBtr), polypeptides (FBpp), balancers (FBba) and libraries (FBlc). An existing five-archive index continues to work. To include additional report bibliographies, add their release archives to the manifest. Supported additional archive codes are FBab, FBal, FBch, FBcl, FBco, FBgg, FBhh, FBsf, FBsn, FBtc, FBte, FBti, FBto and FBtp. The FBtp archive includes constructs, molecular segments and plasmids. The server lists the bibliography section for each additional class represented in the installed index.
+
+Verify the website's report catalog against its trusted release manifest. Create a JSON source manifest with the release name and an `archives` object keyed by the five base prefixes and any selected additional archive codes. Each object has `sha256` from the catalog's `source_sha256` and `reports` from its reconciled record count. Supply the directory containing the listed ZIP files and a new output path.
 
 ```sh
 python3 scripts/build_report_bibliography.py --directory /release/reports \
   --source-manifest /release/bibliography-manifest.json --release "$FLYBASE_RELEASE" \
   --output /release/report-bibliography.sqlite
 ```
+
+Deploy a compatible server and index together. When rolling back to a server that supports only the five base archives, restore its original index.
 
 Mount the completed file read-only at `FLYBASE_MCP_REPORT_BIBLIOGRAPHY_PATH` and restart the MCP service. Call `get_report` with `sections=["bibliography"]` to read all citations in report order. The first page includes each group's exact name, display label and full count. Pass a group name in `bibliography_group` to page that group. `website_initial_group` identifies the tab initially selected by the website. Keep the same ID, section and group when passing `next_offset`.
 

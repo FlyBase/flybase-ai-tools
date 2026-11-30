@@ -7,7 +7,7 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{path::Path, sync::Arc};
+use std::{collections::BTreeSet, path::Path, sync::Arc};
 use tokio::sync::Mutex;
 
 const TOOL: &str = "get_report";
@@ -18,14 +18,17 @@ const PAGE: &str =
     "SELECT m.ordinal, CASE WHEN length(CAST(c.row_json AS BLOB)) <= ?5 THEN c.row_json END
     FROM members m JOIN citations c ON c.id=m.citation
     WHERE m.bundle=?1 AND m.group_name=?2 AND m.ordinal>=?3 ORDER BY m.ordinal LIMIT ?4";
-const PREFIXES: [&str; 5] = ["FBba", "FBgn", "FBlc", "FBpp", "FBtr"];
-
-pub(crate) fn supported(id: &str) -> bool {
-    id.get(..4).is_some_and(|prefix| PREFIXES.contains(&prefix))
-}
+const BASE_ARCHIVES: [&str; 5] = ["FBba", "FBgn", "FBlc", "FBpp", "FBtr"];
+const EXTRA_ARCHIVES: [&str; 14] = [
+    "FBab", "FBal", "FBch", "FBcl", "FBco", "FBgg", "FBhh", "FBsf", "FBsn", "FBtc", "FBte", "FBti",
+    "FBto", "FBtp",
+];
 
 #[derive(Clone)]
-pub(crate) struct ReportBibliography(Arc<Mutex<Connection>>);
+pub(crate) struct ReportBibliography {
+    db: Arc<Mutex<Connection>>,
+    classes: Arc<BTreeSet<String>>,
+}
 
 #[derive(Serialize, Deserialize)]
 struct Group {
@@ -35,6 +38,11 @@ struct Group {
 }
 
 impl ReportBibliography {
+    pub(crate) fn supports(&self, id: &str) -> bool {
+        id.get(..4)
+            .is_some_and(|prefix| self.classes.contains(prefix))
+    }
+
     pub(crate) fn load(path: &Path, release: &str) -> Result<Self> {
         let db = super::sealed_sqlite::open(path)?;
         for (key, expected) in [
@@ -54,12 +62,41 @@ impl ReportBibliography {
             })?;
         let classes: std::collections::BTreeMap<String, Value> = serde_json::from_str(&raw)?;
         ensure!(
-            classes.len() == PREFIXES.len() && PREFIXES.iter().all(|c| classes.contains_key(*c)),
+            BASE_ARCHIVES.iter().all(|c| classes.contains_key(*c))
+                && classes
+                    .keys()
+                    .all(|c| BASE_ARCHIVES.contains(&c.as_str())
+                        || EXTRA_ARCHIVES.contains(&c.as_str())),
             "incomplete bibliography classes"
         );
         db.prepare_cached(OWNER)?;
         db.prepare_cached(PAGE)?;
-        Ok(Self(Arc::new(Mutex::new(db))))
+        let mut supported: BTreeSet<String> = BASE_ARCHIVES.into_iter().map(String::from).collect();
+        for archive in classes
+            .keys()
+            .filter(|c| EXTRA_ARCHIVES.contains(&c.as_str()))
+        {
+            let candidates: &[&str] = if archive == "FBtp" {
+                &["FBtp", "FBmc", "FBms"]
+            } else {
+                &[archive.as_str()]
+            };
+            for prefix in candidates {
+                // Stable IDs have decimal suffixes. This is a bounded primary-key range lookup.
+                let present: bool = db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM owners WHERE owner>=?1 AND owner<?2)",
+                    params![format!("{prefix}0"), format!("{prefix}:")],
+                    |r| r.get(0),
+                )?;
+                if present {
+                    supported.insert((*prefix).to_owned());
+                }
+            }
+        }
+        Ok(Self {
+            db: Arc::new(Mutex::new(db)),
+            classes: Arc::new(supported),
+        })
     }
 
     pub(crate) async fn page(
@@ -69,7 +106,7 @@ impl ReportBibliography {
         offset: i64,
         limit: i64,
     ) -> ToolResult<Value> {
-        let db = tokio::time::timeout(POOL_WAIT, self.0.clone().lock_owned())
+        let db = tokio::time::timeout(POOL_WAIT, self.db.clone().lock_owned())
             .await
             .map_err(|_| ToolError::BackendUnavailable {
                 tool: TOOL,

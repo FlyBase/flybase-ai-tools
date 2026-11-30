@@ -272,8 +272,7 @@ async fn secondary_ids_belong_to_the_report_owner() {
     }
 }
 
-#[tokio::test]
-async fn released_bibliography_pages_and_groups_are_owned_by_the_report() {
+fn bibliography_index(sources: &[&str], extra_owners: &[&str]) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!(
         "bibliography-{:032x}.sqlite",
         rand::random::<u128>()
@@ -281,8 +280,7 @@ async fn released_bibliography_pages_and_groups_are_owned_by_the_report() {
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute_batch(r#"
         CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT);
-        INSERT INTO metadata VALUES('release','FB_TEST'),('schema_version','1'),('complete','true'),
-          ('sources','{"FBba":{},"FBgn":{},"FBlc":{},"FBpp":{},"FBtr":{}}');
+        INSERT INTO metadata VALUES('release','FB_TEST'),('schema_version','1'),('complete','true');
         CREATE TABLE owners(owner TEXT PRIMARY KEY,bundle INTEGER);
         INSERT INTO owners VALUES('FBlc0000001',1),('FBlc0000002',2);
         CREATE TABLE bundles(id INTEGER PRIMARY KEY,groups_json TEXT);
@@ -305,7 +303,28 @@ async fn released_bibliography_pages_and_groups_are_owned_by_the_report() {
         )
         .unwrap();
     }
+    let sources: serde_json::Map<_, _> = sources
+        .iter()
+        .map(|name| ((*name).to_owned(), json!({})))
+        .collect();
+    db.execute(
+        "INSERT INTO metadata VALUES('sources', ?1)",
+        [json!(sources).to_string()],
+    )
+    .unwrap();
+    for owner in extra_owners {
+        db.execute("INSERT INTO owners VALUES(?1,1)", [owner])
+            .unwrap();
+    }
     drop(db);
+    path
+}
+const BASE_BIBLIOGRAPHIES: [&str; 5] = ["FBba", "FBgn", "FBlc", "FBpp", "FBtr"];
+
+#[tokio::test]
+async fn released_bibliography_pages_and_groups_are_owned_by_the_report() {
+    let path = bibliography_index(&BASE_BIBLIOGRAPHIES, &[]);
+
     let mut cfg = support::test_config();
     cfg.report_bibliography_path = Some(path.clone());
     let c = support::server::client_at(&support::server::start(cfg)).await;
@@ -359,4 +378,69 @@ async fn released_bibliography_pages_and_groups_are_owned_by_the_report() {
     assert_eq!(empty["items"], json!([]));
     assert_eq!(empty["website_initial_group"], "all");
     std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn expanded_bibliography_uses_only_supplied_archives_and_present_subclasses() {
+    let mut archives = BASE_BIBLIOGRAPHIES.to_vec();
+    archives.extend(["FBtp", "FBsf"]);
+    let path = bibliography_index(&archives, &["FBmc0000001", "FBsf0000096789"]);
+    let mut cfg = support::test_config();
+    cfg.report_bibliography_path = Some(path.clone());
+    let c = support::server::client_at(&support::server::start(cfg)).await;
+    for (id, expected) in [
+        ("FBmc0000001", true),
+        ("FBms0000001", false),
+        ("FBig0000000001", false),
+        ("FBsf0000096789", true),
+    ] {
+        let options = call(&c, "get_report", json!({"id":id,"list_options":true})).await;
+        let sections = options["optional_sections"].as_array().unwrap();
+        assert_eq!(
+            sections.iter().any(|s| s == "bibliography"),
+            expected,
+            "{id}"
+        );
+    }
+    for owner in ["FBmc0000001", "FBsf0000096789"] {
+        let data = call(
+            &c,
+            "get_report",
+            json!({"id":owner,"sections":["bibliography"],"limit_per_section":1}),
+        )
+        .await;
+        assert_eq!(data["id"], owner);
+        assert_eq!(
+            data["sections"]["bibliography"]["items"][0]["id"],
+            "FBrf0000002"
+        );
+    }
+    let unknown = support::server::call_raw(
+        &c,
+        "get_report",
+        json!({"id":"FBsf9999999999","sections":["bibliography"]}),
+    )
+    .await
+    .unwrap();
+    assert!(unknown.is_error.unwrap_or(false));
+    assert_eq!(unknown.structured_content.unwrap()["error"], "not_found");
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn bibliography_rejects_incompatible_archive_lists() {
+    for archives in [
+        vec!["FBba"],
+        vec!["FBba", "FBgn", "FBlc", "FBpp", "FBtr", "FBig"],
+    ] {
+        let path = bibliography_index(&archives, &[]);
+        let mut cfg = support::test_config();
+        cfg.report_bibliography_path = Some(path.clone());
+        let db = flybase_mcp::backends::chado::Chado::connect(&cfg)
+            .await
+            .unwrap();
+        let error = flybase_mcp::server::app(&cfg, db).unwrap_err();
+        assert!(format!("{error:#}").contains("incomplete bibliography classes"));
+        std::fs::remove_file(path).unwrap();
+    }
 }

@@ -13,7 +13,9 @@ import stat
 import tempfile
 from zipfile import ZipFile
 
-PREFIXES = ("FBba", "FBgn", "FBlc", "FBpp", "FBtr")
+BASE_ARCHIVES = {"FBba", "FBgn", "FBlc", "FBpp", "FBtr"}
+EXTRA_ARCHIVES = {"FBab", "FBal", "FBch", "FBcl", "FBco", "FBgg", "FBhh", "FBsf", "FBsn",
+                  "FBtc", "FBte", "FBti", "FBto", "FBtp"}
 MAX_MEMBER_BYTES = 64 * 1024 * 1024
 MAX_ROW_BYTES = 240 * 1024
 OWNER = re.compile(rb'FlyBase ID\s*</div>\s*<div class="[^"]*">([^<]*)</div>')
@@ -117,8 +119,16 @@ def add_archive(db, path, prefix, spec):
             members = archive.infolist()
             if len(members) != spec["reports"]:
                 raise ValueError(f"{path}: archive report count differs from manifest")
+            # Constructs, plasmids and molecular segments share a release archive.
+            if prefix == "FBtp":
+                owner_pattern = r"((?:FBtp|FBmc|FBms)[0-9]{7})"
+            elif prefix == "FBsf":
+                owner_pattern = r"(FBsf[0-9]{10})"
+            else:
+                owner_pattern = rf"({prefix}[0-9]{{7}})"
+            filename = re.compile(owner_pattern + r"\.tx")
             for member in members:
-                match = re.fullmatch(rf"({prefix}[0-9]{{7}})\.tx", member.filename)
+                match = filename.fullmatch(member.filename)
                 if not match or member.file_size > MAX_MEMBER_BYTES:
                     raise ValueError(f"unexpected archive member {member.filename}")
                 with archive.open(member) as entry:
@@ -134,8 +144,9 @@ def build(directory, manifest, release, output):
     spec = json.loads(manifest.read_bytes())
     if not re.fullmatch(r"FB[0-9]{4}_[0-9]{2}", release) or spec["release"] != release:
         raise ValueError("source manifest release mismatch")
-    if set(spec["archives"]) != set(PREFIXES):
-        raise ValueError("source manifest must include each supported bibliography archive")
+    supplied = set(spec["archives"])
+    if not BASE_ARCHIVES <= supplied <= BASE_ARCHIVES | EXTRA_ARCHIVES:
+        raise ValueError("source manifest must include the five base archives and only supported extra archives")
     if os.path.lexists(output):
         raise FileExistsError(output)
     fd, tmp = tempfile.mkstemp(dir=output.parent, prefix=".bibliography-")
@@ -146,7 +157,7 @@ def build(directory, manifest, release, output):
             db.execute("PRAGMA foreign_keys=ON")
             db.executescript(SCHEMA)
             with db:
-                for prefix in PREFIXES:
+                for prefix in sorted(supplied):
                     add_archive(db, directory / f"{prefix}.zip", prefix, spec["archives"][prefix])
                 db.executemany("INSERT INTO metadata VALUES (?,?)", [
                     ("release", release), ("schema_version", "1"), ("complete", "true"),
