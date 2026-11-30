@@ -12,7 +12,7 @@ use rmcp::model::CallToolResult;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry},
     time::Duration,
 };
 
@@ -229,7 +229,12 @@ impl FlyBaseServer {
         let _permit = self.limits.website(TOOL).await?;
         tokio::time::timeout(
             Duration::from_secs(45),
-            download_selection(&self.release, ids),
+            download_selection(
+                &self.release,
+                ids,
+                async |release, ids| published_ids(TOOL, release, ids).await,
+                download,
+            ),
         )
         .await
         .map_err(|_| {
@@ -241,14 +246,19 @@ impl FlyBaseServer {
     }
 }
 
-async fn download_selection(release: &str, ids: Vec<String>) -> ToolResult<CallToolResult> {
+async fn download_selection(
+    release: &str,
+    ids: Vec<String>,
+    lookup: impl AsyncFn(&str, &[String]) -> ToolResult<HashSet<String>>,
+    fetch: impl AsyncFn(&str, &str) -> ToolResult<(Vec<NativeSequence>, Vec<String>)>,
+) -> ToolResult<CallToolResult> {
     let unique: Vec<_> = ids
         .iter()
         .cloned()
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let published = published_ids(TOOL, release, &unique).await?;
+    let published = lookup(release, &unique).await?;
     let mut status_by_id = BTreeMap::new();
     let mut records = BTreeMap::new();
     let mut fasta_bytes = 0;
@@ -265,7 +275,7 @@ async fn download_selection(release: &str, ids: Vec<String>) -> ToolResult<CallT
             );
             continue;
         }
-        let (sequences, missing_accessions) = download(release, &id).await?;
+        let (sequences, missing_accessions) = fetch(release, &id).await?;
         let status = if sequences.is_empty() {
             Availability::SequenceUnavailable
         } else {
@@ -356,6 +366,50 @@ mod tests {
         ] {
             assert!(parse(invalid).is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn insertion_accessions_follow_availability_and_keep_input_attribution() {
+        let positive = "FBti0061710";
+        let unavailable = "FBti0067132";
+        let absent = "FBti9999999";
+        let ids = selected_ids(
+            serde_json::from_value(json!({
+                "source":"sequence_downloader","ids":[unavailable, positive, absent, positive]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let result = download_selection(CATALOG_RELEASE, ids,
+            async |_, requested| {
+                assert_eq!(requested, [positive, unavailable, absent]);
+                Ok(HashSet::from([positive.to_string(), unavailable.to_string()]))
+            },
+            async |release, id| {
+                let url = download_url(id);
+                let (hits, missing) = match id {
+                    "FBti0061710" => (vec![json!({"id":positive,"description":"insertion fixture","sequence":"NNN"})], vec![]),
+                    "FBti0067132" => (vec![], vec![unavailable]),
+                    _ => panic!("queried an absent insertion"),
+                };
+                let body = json!({"resultset":{"api_version":"1.0","data_provider":"FlyBase",
+                    "data_version":release,"query_url":url,"num_fetched":hits.len(),"result":hits,"not_found":missing}});
+                parse_download(&body.to_string(),release,&url)
+            }
+        ).await.unwrap().structured_content.unwrap();
+        let available = json!({"id":positive,"status":"available","accessions":[positive],"missing_accessions":[]});
+        assert_eq!(
+            result["records"],
+            json!([
+                {"id":unavailable,"status":"sequence_unavailable","accessions":[],"missing_accessions":[unavailable]},
+                available,
+                {"id":absent,"status":"record_absent","accessions":[],"missing_accessions":[]},
+                available
+            ])
+        );
+        assert_eq!(result["fasta"], ">FBti0061710 insertion fixture\nNNN\n");
+        assert_eq!(result["record_count"], 1);
+        assert_eq!(result["missing_count"], 2);
     }
 
     #[test]

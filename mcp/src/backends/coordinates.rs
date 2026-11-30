@@ -348,7 +348,7 @@ impl ReleaseMap {
             .collect();
         let next = block_offset.saturating_add(blocks.len());
         let next_block_offset = (next < overlapping.len()).then_some(next);
-        if overlapping.len() > MAX_BLOCKS_REPORTED {
+        if block_offset > 0 || overlapping.len() > MAX_BLOCKS_REPORTED {
             notes.push(format!(
                 "{} blocks overlap this range; showing {} from zero-based offset {block_offset}",
                 overlapping.len(),

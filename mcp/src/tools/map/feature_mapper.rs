@@ -3,6 +3,7 @@ use super::{MAX_COORD, MapParams};
 use crate::{
     backends::website,
     error::{ToolError, ToolResult},
+    limits::Limits,
     output::Envelope,
     server::FlyBaseServer,
     tools::sequence::{MAX_REGION, Region},
@@ -374,6 +375,15 @@ fn region_landmark(region: &Region) -> ToolResult<String> {
 }
 
 pub(super) async fn run(server: &FlyBaseServer, params: MapParams) -> ToolResult<CallToolResult> {
+    run_at(&server.limits, &server.release, params, URL).await
+}
+
+async fn run_at(
+    limits: &Limits,
+    release: &str,
+    params: MapParams,
+    url: &str,
+) -> ToolResult<CallToolResult> {
     if params.id.is_some()
         || params.feature_types.is_some()
         || params.padding.is_some()
@@ -389,7 +399,7 @@ pub(super) async fn run(server: &FlyBaseServer, params: MapParams) -> ToolResult
             "FeatureMapper uses ids or region with optional feature_mapper_types and include_overlaps for Dmel",
         ));
     }
-    let envelope = Envelope::new(TOOL, &server.release).field("source", json!("feature_mapper"));
+    let envelope = Envelope::new(TOOL, release).field("source", json!("feature_mapper"));
     if params.list_options.unwrap_or(false) {
         if params.ids.is_some()
             || params.region.is_some()
@@ -459,16 +469,16 @@ pub(super) async fn run(server: &FlyBaseServer, params: MapParams) -> ToolResult
         form.push(("overlap", "yes"));
     }
     form.extend(selectors.into_iter().map(|selector| ("objtype", selector)));
-    let _permit = server.limits.website(TOOL).await?;
+    let _permit = limits.website(TOOL).await?;
     let response = website::client(TOOL)?
-        .post(URL)
+        .post(url)
         .form(&form)
         .send()
         .await
         .map_err(|_| website::unavailable(TOOL, "could not query FlyBase FeatureMapper"))?;
     website::check_content_type(TOOL, &response, "text/html")?;
     let html = website::body(TOOL, response, MAX_HTML_BYTES).await?;
-    let mapping = parse(&html, &ids, &server.release).ok_or_else(|| {
+    let mapping = parse(&html, &ids, release).ok_or_else(|| {
         website::unavailable(
             TOOL,
             "could not verify the FlyBase FeatureMapper release or result",
@@ -526,8 +536,53 @@ mod tests {
         region.strand = Some(-1);
         assert!(region_landmark(&region).is_err());
         region.strand = None;
+        for (start, end) in [(0, 1), (2, 1), (1, MAX_COORD + 1)] {
+            region.start = start;
+            region.end = end;
+            assert!(region_landmark(&region).is_err());
+        }
+        region.start = 1;
+        region.end = 1;
         region.chromosome = "Y".into();
         assert!(region_landmark(&region).is_err());
+    }
+
+    #[tokio::test]
+    async fn coordinate_query_posts_native_form_and_returns_verified_gff() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+        let mock = MockServer::start().await;
+        let region = "X:2..7";
+        let html = format!(
+            "<input value=\"Get ALL-in-one GFF file\"><pre><table><tr><td><h4>{region}<p></h4></td></tr><tr><td>X\t.\tgene\t2\t7\t.\t+\t.\tName=A</td></tr></table></pre><footer><strong id=\"release\">version {RELEASE}, released September 2026</strong></footer>"
+        );
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(html, "text/html"))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let params = serde_json::from_value(json!({"source":"feature_mapper","feature_mapper_types":["Gene"],"include_overlaps":true,"region":{"chromosome":"X","start":2,"end":7}})).unwrap();
+        let result = run_at(&Limits::new(), RELEASE, params, &mock.uri())
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(result["gff"], "X\t.\tgene\t2\t7\t.\t+\t.\tName=A\n");
+        assert_eq!(result["landmarks"][0]["id"], region);
+        assert_eq!(result["landmarks"][0]["status"], "matched");
+        let requests = mock.received_requests().await.unwrap();
+        let form: std::collections::BTreeMap<_, _> = url::form_urlencoded::parse(&requests[0].body)
+            .into_owned()
+            .collect();
+        for (key, value) in [
+            ("xfield1", region),
+            ("interval", "within"),
+            ("objtype", "gene"),
+            ("mode", "gff"),
+            ("species", "dmel"),
+            ("overlap", "yes"),
+        ] {
+            assert_eq!(form.get(key).map(String::as_str), Some(value));
+        }
     }
 
     #[test]

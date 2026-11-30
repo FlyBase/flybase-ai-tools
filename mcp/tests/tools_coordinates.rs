@@ -199,7 +199,15 @@ async fn pages_all_blocks_of_one_range_after_a_batch() {
         .await;
         let row = &page["conversions"][0];
         assert_eq!(row["status"], first_row["status"]);
-        assert_eq!(row["to"], first_row["to"]);
+        for field in [
+            "to",
+            "from_length",
+            "to_length",
+            "strand_flipped",
+            "regions_spanned",
+        ] {
+            assert_eq!(row[field], first_row[field]);
+        }
         let chunk = row["blocks"].as_array().unwrap();
         assert!(!chunk.is_empty() && chunk.len() <= 20);
         blocks.extend(chunk.iter().cloned());
@@ -270,4 +278,50 @@ async fn oversized_inputs_only_trim_whole_conversions() {
     .await
     .unwrap();
     assert_eq!(error.structured_content.unwrap()["error"], "limit_exceeded");
+}
+
+#[tokio::test]
+async fn block_offsets_slice_short_ranges_without_changing_their_geometry() {
+    let c = client().await;
+    let p = json!({"coordinates":["2R:2400..3100"]});
+    let a = call(&c, "convert_coordinates", p.clone()).await;
+    let original = &a["conversions"][0];
+    let full = original["blocks"].as_array().unwrap();
+    assert_eq!(full.len(), 3);
+    for offset in [0, 1, 3, 100] {
+        let mut args = p.clone();
+        args["block_offset"] = json!(offset);
+        let b = call(&c, "convert_coordinates", args).await;
+        let row = &b["conversions"][0];
+        assert_eq!(row["blocks"], json!(&full[offset.min(full.len())..]));
+        assert!(row.get("next_block_offset").is_none());
+        for key in [
+            "status",
+            "from",
+            "to",
+            "from_length",
+            "to_length",
+            "regions_spanned",
+            "strand_flipped",
+        ] {
+            assert_eq!(row[key], original[key]);
+        }
+        if offset > 0 {
+            assert!(
+                row["notes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v.as_str().unwrap().contains(&format!("offset {offset}")))
+            );
+        }
+    }
+    for args in [
+        json!({"list_options":true,"coordinates":["X:1"],"block_offset":0}),
+        json!({"coordinates":[],"block_offset":0}),
+        json!({"block_offset":0}),
+    ] {
+        let result = call_raw(&c, "convert_coordinates", args).await.unwrap();
+        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+    }
 }

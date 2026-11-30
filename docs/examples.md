@@ -436,7 +436,7 @@ length but is flagged as spanning 1 region of change.
 
 The June 2014 map places this base at `3RHet:134383` on the opposite strand. Converting it forward returns `3R:1300000`. The FlyBase website back-converter also returns `3RHet:134383`.
 
-A long interval such as R6 `2L:1..23513712` can cross more than 20 map blocks. When a conversion row contains `next_block_offset`, repeat that one coordinate and its release pair with `block_offset` set to the returned value. Append each page’s `blocks` in order. The conversion status and endpoints describe the entire interval on every page.
+A long interval such as R6 `2L:1..23513712` can cross more than 20 map blocks. When a conversion row contains `next_block_offset`, repeat that one coordinate and its release pair with `block_offset` set to the returned value. Append each page’s `blocks` in order. The conversion status and endpoints describe the entire interval on every page. The offset skips that many blocks of the submitted interval. An offset at or beyond the number of overlapping blocks returns an empty block page.
 
 ## Controlled vocabularies
 
