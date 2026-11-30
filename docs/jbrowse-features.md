@@ -61,3 +61,5 @@ python3 scripts/build_jbrowse_features.py --source-root "$website_release_data" 
 ```
 
 Download the nine-state files from the source links on the interval results or directly from FlyBase. [S2 BED](https://s3ftp.flybase.org/flybase/associated_files/r6_liftedover_DataS5_Chromatin9state.S2.bed.gz) · [BG3 BED](https://s3ftp.flybase.org/flybase/associated_files/r6_liftedover_DataS5_Chromatin9state.BG3.bed.gz) · [Kc167 collection](https://flybase.org/reports/FBlc0000187)
+
+Chromatin state lookups use the deposited S2 and BG3 BED interval boundaries and the curated Kc167 Chado locations. The genome viewer uses a separate display track that can show a different state at the edges of these domains.
