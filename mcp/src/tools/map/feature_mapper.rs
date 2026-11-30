@@ -536,7 +536,10 @@ mod tests {
         region.strand = Some(-1);
         assert!(region_landmark(&region).is_err());
         region.strand = None;
-        for (start, end) in [(0, 1), (2, 1), (1, MAX_COORD + 1)] {
+        region.start = MAX_COORD;
+        region.end = MAX_COORD;
+        assert!(region_landmark(&region).is_ok());
+        for (start, end) in [(0, 1), (2, 1), (MAX_COORD + 1, MAX_COORD + 1)] {
             region.start = start;
             region.end = end;
             assert!(region_landmark(&region).is_err());
