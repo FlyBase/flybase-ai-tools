@@ -71,6 +71,29 @@ pub(crate) struct SignalResult {
     pub runs: Option<Vec<Run>>,
 }
 
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SignalWindow {
+    /// Dmel chromosome arm.
+    pub chromosome: String,
+    /// First base, 1-based and inclusive.
+    pub start: i64,
+    /// Last base, inclusive.
+    pub end: i64,
+}
+
+#[derive(Serialize)]
+pub(crate) struct WindowMean {
+    pub region: SignalWindow,
+    pub signals: BTreeMap<String, f64>,
+}
+
+pub(crate) struct WindowMeans {
+    pub report: String,
+    pub subsets: Vec<String>,
+    pub windows: Vec<WindowMean>,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub(crate) struct Run {
     start: i64,
@@ -206,19 +229,67 @@ impl RegionSignals {
         end: i64,
         sample: Option<String>,
     ) -> ToolResult<SignalResult> {
-        let permit = self.workers.clone().try_acquire_owned().map_err(|_| {
-            ToolError::BackendUnavailable {
-                tool: TOOL,
-                message: "RNA-seq signal readers busy; try again shortly".into(),
-            }
-        })?;
+        let permit = self.worker()?;
         let source = self.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            source.read_signals(dataset, &chromosome, start, end, sample.as_deref())
+            source.read_signals(
+                dataset,
+                &chromosome,
+                start,
+                end,
+                sample.as_deref(),
+                &mut Budget::new(),
+            )
         })
         .await
         .map_err(backend)?
+    }
+
+    pub async fn window_means(
+        self: &Arc<Self>,
+        dataset: SignalDataset,
+        regions: Vec<SignalWindow>,
+    ) -> ToolResult<WindowMeans> {
+        let permit = self.worker()?;
+        let source = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let catalog = source.catalog(dataset)?;
+            let mut budget = Budget::new();
+            let mut windows = Vec::with_capacity(regions.len());
+            for region in regions {
+                let result = source.read_signals(
+                    dataset,
+                    &region.chromosome,
+                    region.start,
+                    region.end,
+                    None,
+                    &mut budget,
+                )?;
+                windows.push(WindowMean {
+                    region,
+                    signals: result.signals,
+                });
+            }
+            Ok(WindowMeans {
+                report: catalog.settings.report.clone(),
+                subsets: catalog.settings.subsets.clone(),
+                windows,
+            })
+        })
+        .await
+        .map_err(backend)?
+    }
+
+    fn worker(&self) -> ToolResult<tokio::sync::OwnedSemaphorePermit> {
+        self.workers
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| ToolError::BackendUnavailable {
+                tool: TOOL,
+                message: "RNA-seq signal readers busy; try again shortly".into(),
+            })
     }
 
     fn read_signals(
@@ -228,8 +299,8 @@ impl RegionSignals {
         start: i64,
         end: i64,
         sample: Option<&str>,
+        budget: &mut Budget,
     ) -> ToolResult<SignalResult> {
-        let mut budget = Budget::new();
         let catalog = self.catalog(dataset)?;
         if let Some(name) = sample
             && !catalog.settings.subsets.iter().any(|s| s == name)
@@ -287,7 +358,7 @@ impl RegionSignals {
                     dataset,
                     SignalDataset::CelnikerWiggle | SignalDataset::TissuesStranded
                 );
-            let offset = signal_offset(&mut reader, &mut budget, start, website_mean)?;
+            let offset = signal_offset(&mut reader, budget, start, website_mean)?;
             if offset == 0 {
                 if sample.is_some() {
                     runs = Some(vec![Run {
@@ -304,11 +375,11 @@ impl RegionSignals {
             if website_mean {
                 signals.insert(
                     subset.clone(),
-                    average_signal(&mut reader, &mut budget, start, end)?,
+                    average_signal(&mut reader, budget, start, end)?,
                 );
             } else {
                 let (average, intervals) =
-                    exact_profile(&mut reader, &mut budget, start, end, sample.is_some())?;
+                    exact_profile(&mut reader, budget, start, end, sample.is_some())?;
                 if sample.is_some() {
                     runs = Some(intervals);
                 } else {
@@ -671,6 +742,7 @@ mod tests {
             json!({"chromosome":"2L"}),
             json!({"start":1}),
             json!({"end":1}),
+            json!({"regions":[{"chromosome":"2L","start":1,"end":1}]}),
         ] {
             let mut arguments = extra;
             arguments["list_options"] = json!(true);
@@ -682,6 +754,54 @@ mod tests {
             call(json!({"list_options":true,"dataset":"treatments_stranded"})).await["error"],
             "backend_unavailable"
         );
+        assert_eq!(options["maximum_regions"], 20);
+        let batch = call(json!({
+            "regions": [
+                {"chromosome":"2L","start":2_000_003,"end":2_000_003},
+                {"chromosome":"2l","start":2_000_001,"end":2_000_003},
+                {"chromosome":"X","start":1,"end":1},
+                {"chromosome":"2L","start":2_000_003,"end":2_000_003}
+            ]
+        }))
+        .await;
+        let windows = batch["regions"].as_array().unwrap();
+        assert_eq!(batch["mode"], "mean");
+        assert_eq!(batch["subsets"], result["subsets"]);
+        assert_eq!(windows.len(), 4);
+        assert_eq!(
+            windows[0]["signals"],
+            json!({"weighted":1.,"fallback":1.,"zero":0.})
+        );
+        assert_eq!(windows[1]["region"], result["region"]);
+        assert_eq!(windows[1]["signals"], result["signals"]);
+        assert_eq!(windows[2]["signals"], json!({}));
+        assert_eq!(windows[0], windows[3]);
+        let one_window = json!([{"chromosome":"2L","start":1,"end":1}]);
+        for invalid in [
+            json!({"regions":[]}),
+            json!({"regions":one_window,"chromosome":"2L"}),
+            json!({"regions":one_window,"start":1}),
+            json!({"regions":one_window,"end":1}),
+            json!({"regions":one_window,"sample":"weighted"}),
+            json!({"regions":one_window,"mode":"runs"}),
+            json!({"regions":[{"chromosome":"2L","start":2,"end":1}]}),
+        ] {
+            assert_eq!(call(invalid).await["error"], "invalid_input");
+        }
+        let over_count = vec![json!({"chromosome":"2L","start":1,"end":1}); 21];
+        assert_eq!(
+            call(json!({"regions":over_count})).await["error"],
+            "limit_exceeded"
+        );
+        assert_eq!(
+            call(json!({"regions":[
+                {"chromosome":"2L","start":1,"end":50_000},
+                {"chromosome":"2L","start":50_000,"end":100_000}
+            ]}))
+            .await["error"],
+            "limit_exceeded"
+        );
+
         let run = |sample| json!({"mode":"runs","sample":sample,"chromosome":"2L","start":2_000_001,"end":2_000_003});
         let result_runs = call(run("weighted")).await;
         assert_eq!(

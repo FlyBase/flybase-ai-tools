@@ -509,11 +509,18 @@ Convert a selected list of FlyBase records of one class into related records of 
 
 ## `cytosearch`
 
-Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to estimated genomic windows. The standard result uses Chado sequence coordinates for features and estimated spans from cytological breakpoint bands for aberrations. Standard insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use mapping_source=cytology, sequence, or both to return release CytoSearch mapping rows with optional mapping_classes. Cytology-mapped rows have estimated genomic intervals and include available mapping evidence, while sequence-mapped rows use release catalog coordinates. Page mapping rows with next_offset. Use map_features for other sequence features.
+Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to estimated genomic windows. The standard result uses Chado sequence coordinates for features and estimated spans from cytological breakpoint bands for aberrations. Standard insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use mapping_source=cytology, sequence, or both to return release CytoSearch mapping rows with optional mapping_classes. Cytology-mapped rows have estimated genomic intervals and include available mapping evidence, while sequence-mapped rows use release catalog coordinates. In mapping mode with a band input, band_source=website uses the released website band window instead of the default Chado estimate. Page mapping rows with next_offset. Use map_features for other sequence features.
 
 ```json
 {
   "$defs": {
+    "BandSource": {
+      "enum": [
+        "chado",
+        "website"
+      ],
+      "type": "string"
+    },
     "FeatureType": {
       "enum": [
         "gene",
@@ -563,6 +570,17 @@ Find genes, insertions, other features, and aberrations in a cytological locatio
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "band_source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BandSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Band names only and requires mapping_source. Select chado (default) or the website estimate for the query window."
+    },
     "feature_types": {
       "description": "Feature types to return (default gene, insertion); see map_features list_options.",
       "items": {
@@ -581,7 +599,7 @@ Find genes, insertions, other features, and aberrations in a cytological locatio
       ]
     },
     "include_partial": {
-      "description": "Keep rows that only partly overlap the range (default true). In the standard search, a filtered page may be short; follow has_more.",
+      "description": "Keep partly overlapping rows (default true). In mapping mode, false retains within and contains. In the standard search, a filtered page may be short; follow has_more.",
       "type": [
         "boolean",
         "null"
@@ -1112,7 +1130,7 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
       ]
     },
     "sections": {
-      "description": "Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library relationships and deposited_files give related records and directly attached files. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.",
+      "description": "Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library relationships and deposited_files give related records and directly attached files. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.",
       "items": {
         "type": "string"
       },
@@ -1131,7 +1149,7 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
 
 ## `get_sequence`
 
-Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp records (up to 8 submitted IDs of one class). The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol.
+Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). A direct FBtr ID returns the full stored transcript. To select its CDS, UTRs, introns or protein, submit its parent FBgn with `kind` and `transcript_id`. For individual genomic parts with optional padding, read the transcript report coordinates and pass them in `regions` with each part's strand. Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, or FBtp records (up to 8 submitted IDs of one class). The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). Use resolve first if you only have a symbol.
 
 ```json
 {
@@ -1223,7 +1241,7 @@ Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UT
           "type": "null"
         }
       ],
-      "description": "For FBgn: which sequence to return (default gene = genomic span). Transcript-level kinds return one record per isoform."
+      "description": "For FBgn: which sequence to return (default gene = genomic span). Transcript-level kinds return one record per isoform. For a direct FBtr ID, omit kind or use transcript."
     },
     "padding": {
       "description": "Extra bases on each side for gene, FBti, or bulk regions. Required flank length for upstream and downstream. Max 50000. FBti default 500.",
@@ -1284,7 +1302,7 @@ Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UT
       ]
     },
     "transcript_id": {
-      "description": "Limit transcript-level kinds to one isoform.",
+      "description": "With a gene ID and a transcript-level kind, select one isoform by its FBtr ID.",
       "type": [
         "string",
         "null"
@@ -2067,7 +2085,7 @@ Turn one gene, allele, insertion, stock, cell line, library, strain, or other sy
 
 ## `rnaseq_by_region`
 
-Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index.
+Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index.
 
 ```json
 {
@@ -2102,6 +2120,31 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
           "type": "string"
         }
       ]
+    },
+    "SignalWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "chromosome": {
+          "description": "Dmel chromosome arm.",
+          "type": "string"
+        },
+        "end": {
+          "description": "Last base, inclusive.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "start": {
+          "description": "First base, 1-based and inclusive.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chromosome",
+        "start",
+        "end"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2148,6 +2191,16 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
         }
       ],
       "description": "Mean across the interval for every sample, or exact inclusive signal runs for one sample."
+    },
+    "regions": {
+      "description": "Ordered windows for means. Supply 1–20 windows totaling at most 100,000 bases.\nRepeated and overlapping windows return separate rows. Omit the top-level interval fields.",
+      "items": {
+        "$ref": "#/$defs/SignalWindow"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
     },
     "sample": {
       "description": "Exact case-sensitive sample key for runs, including the strand suffix where present.",

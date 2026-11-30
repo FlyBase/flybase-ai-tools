@@ -60,23 +60,10 @@ impl ReportType for Polypeptide {
             }
             "length" => feature_identity(ctx).await?["length"].clone(),
             "domains" => {
-                let r = ctx
+                let rows = ctx
                     .query("report/polypeptide/domains", &[id, &ctx.fetch, &ctx.offset])
                     .await?;
-                offset_page(
-                    rows_to_json(&r, |r| {
-                        json!({
-                            "name": r.get::<_, Option<String>>("name"),
-                            "start": r.get::<_, Option<i32>>("fmin").map(|x| x + 1),
-                            "end": r.get::<_, Option<i32>>("fmax"),
-                            "accessions": r.get::<_, Option<String>>("accessions"),
-                            "abbrev": r.get::<_, Option<String>>("abbrev"),
-                            "classification": r.get::<_, Option<String>>("classification"),
-                        })
-                    }),
-                    ctx.limit,
-                    ctx.offset,
-                )
+                offset_page(rows_to_json(&rows, domain_hit), ctx.limit, ctx.offset)
             }
             "external_links" => external_links_section(ctx).await?,
             "references" => references_section(ctx).await?,
@@ -90,4 +77,15 @@ impl ReportType for Polypeptide {
             }
         })
     }
+}
+
+pub(super) fn domain_hit(row: &tokio_postgres::Row) -> Value {
+    json!({
+        "name": row.get::<_, Option<String>>("name"),
+        "start": row.get::<_, Option<i32>>("fmin").map(|v| v + 1),
+        "end": row.get::<_, Option<i32>>("fmax"),
+        "accessions": row.get::<_, Option<String>>("accessions"),
+        "abbrev": row.get::<_, Option<String>>("abbrev"),
+        "classification": row.get::<_, Option<String>>("classification"),
+    })
 }

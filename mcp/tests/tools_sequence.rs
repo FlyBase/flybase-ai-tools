@@ -107,6 +107,52 @@ async fn transcript_and_protein_match_website_fasta() {
 }
 
 #[tokio::test]
+async fn direct_transcript_kind_cannot_silently_return_the_wrong_sequence() {
+    let c = client().await;
+    let id = "FBtr0070507";
+    let direct = call(&c, "get_sequence", json!({"id": id})).await;
+    let transcript = call(&c, "get_sequence", json!({"id": id, "kind": "transcript"})).await;
+    assert_eq!(transcript["fasta"], direct["fasta"]);
+
+    for id in [id, "FBtr0344909"] {
+        let result = call_raw(&c, "get_sequence", json!({"id": id, "kind": "cds"}))
+            .await
+            .unwrap();
+        assert_eq!(result.is_error, Some(true));
+        let data = result.structured_content.unwrap();
+        assert_eq!(data["error"], "invalid_input");
+        assert!(data["message"].as_str().unwrap().contains("transcript_id"));
+        assert!(data.get("sequence").is_none());
+    }
+
+    let cds = call(
+        &c,
+        "get_sequence",
+        json!({"id": "FBgn0004647", "kind": "cds", "transcript_id": id}),
+    )
+    .await;
+    assert_eq!(cds["records"][0]["transcript_id"], id);
+    assert_eq!(cds["records"][0]["length"], 8112);
+
+    let noncoding = call_raw(
+        &c,
+        "get_sequence",
+        json!({"id": "FBgn0266625", "kind": "cds", "transcript_id": "FBtr0344909"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(noncoding.is_error, Some(true));
+    let data = noncoding.structured_content.unwrap();
+    assert_eq!(data["error"], "not_found");
+    assert!(
+        data["message"]
+            .as_str()
+            .unwrap()
+            .contains("no cds sequence")
+    );
+}
+
+#[tokio::test]
 async fn gene_cds_per_isoform() {
     let c = client().await;
     let s = call(

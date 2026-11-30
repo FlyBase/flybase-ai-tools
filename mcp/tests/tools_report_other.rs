@@ -43,6 +43,7 @@ async fn report_options_advertise_only_sections_that_can_resume() {
                 "modencode_development",
                 "modencode_tissues",
                 "modencode_treatments",
+                "protein_domains",
                 "references",
                 "representative_publications",
                 "variant_consequences",

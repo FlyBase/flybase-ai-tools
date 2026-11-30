@@ -32,6 +32,7 @@ pub const DEFAULT: &[&str] = &[
 ];
 pub const OPTIONAL: &[&str] = &[
     "variant_consequences",
+    "protein_domains",
     "alleles",
     "transcripts",
     "go_full",
@@ -73,6 +74,7 @@ impl ReportType for Gene {
     fn offset_sections(&self) -> &'static [&'static str] {
         &[
             "variant_consequences",
+            "protein_domains",
             "references",
             "representative_publications",
             "alleles",
@@ -279,6 +281,24 @@ impl ReportType for Gene {
                             "papers": r.get::<_, Option<i64>>("paper_count"),
                             "classes": r.get::<_, Option<String>>("classes"),
                         })
+                    }),
+                    ctx.limit,
+                    ctx.offset,
+                )
+            }
+            "protein_domains" => {
+                let rows = ctx
+                    .query(
+                        "report/gene/protein_domains",
+                        &[id, &ctx.fetch, &ctx.offset],
+                    )
+                    .await?;
+                offset_page(
+                    rows_to_json(&rows, |row| {
+                        let domain = row
+                            .get::<_, Option<i32>>("domain_id")
+                            .map(|_| super::polypeptide::domain_hit(row));
+                        json!({"transcript_id":row.get::<_,String>("transcript_id"), "protein_id":row.get::<_,String>("protein_id"), "domain":domain})
                     }),
                     ctx.limit,
                     ctx.offset,

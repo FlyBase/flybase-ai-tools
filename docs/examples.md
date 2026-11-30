@@ -279,6 +279,40 @@ Returns 2,000 bp from 3R:23141907..23143906 on the minus strand, the gene's own 
 
 Returns 142 bp of FASTA, starting `TCAGTTAAGCGTTGGCACTG`.
 
+### "Get the CDS for a specific Notch transcript."
+
+Use the parent gene ID and select the transcript. A direct transcript ID returns
+the full stored transcript.
+
+```json
+{"name": "get_sequence", "arguments": {"id": "FBgn0004647", "kind": "cds", "transcript_id": "FBtr0070507"}}
+```
+
+The selected N-RA transcript has 8,112 coding bases. The same route accepts
+`five_prime_utr`, `three_prime_utr`, `intron`, and `protein` for the selected
+isoform. If that isoform has no sequence for the selected kind, the tool
+returns `not_found`.
+
+### "Get the sequence of individual exons and UTRs with flanking bases."
+
+Request the coordinates from the transcript report, then pass each wanted
+interval to `get_sequence`. The `strand` of each interval determines its FASTA
+orientation. Order the intervals from larger to smaller coordinates for a
+minus-strand transcript if you want the output in transcript order.
+
+```json
+{"name": "get_report", "arguments": {"id": "FBtr0070490", "sections": ["location", "exons", "utrs"]}}
+```
+
+For example, the first w-RA exon in transcript order covers X:2796237–2796466
+and its 5′ UTR covers X:2796309–2796466. They are both on the minus strand.
+
+```json
+{"name": "get_sequence", "arguments": {"padding": 17, "regions": [{"chromosome": "X", "start": 2796237, "end": 2796466, "strand": -1}, {"chromosome": "X", "start": 2796309, "end": 2796466, "strand": -1}]}}
+```
+
+The result contains separate padded FASTA records in the submitted order.
+
 ### "Download the Dmel FASTA records for these transcripts."
 
 ```json
@@ -589,6 +623,31 @@ in this interval. They are pupae two days after white prepupae (0.8), pupae thre
 after white prepupae (1.0), and adult males five days after eclosion (0.9). Use
 `tissues_stranded` for strand-specific tissue samples.
 Coordinates are 1-based and inclusive.
+
+### What is the RNA-seq signal across each exon of net-RB?
+
+Retrieve the exon coordinates for the exact transcript ID. Pass them to
+`rnaseq_by_region` as an ordered list of regions. This example lists the
+reverse-strand exons in transcription order.
+
+```json
+{"name":"get_report","arguments":{"id":"FBtr0290323","sections":["location","exons"]}}
+{"name":"rnaseq_by_region","arguments":{"dataset":"tissues_stranded","regions":[{"chromosome":"2L","start":87020,"end":87387},{"chromosome":"2L","start":82421,"end":84277}]}}
+```
+
+Each window has its own mean for every indexed sample. The shared `subsets` field
+lists samples in dataset order. Strand-specific keys end in `.+` or `.-`; both
+are returned independently. A numeric zero is an indexed mean. A sample missing
+from a window's `signals` object has no catalog entry for that chromosome.
+The output keeps the supplied window order, including repeated or overlapping
+windows. Use up to 20 windows totaling 100,000 bases or fewer.
+
+The website's gene-based RNA-Seq by Region lookup expands mRNA exon rows
+across the gene's isoforms. To compare such distinct exon intervals, list the
+gene's transcripts, select the mRNA records, retrieve their exon coordinates and
+combine equal intervals.
+Keep different endpoints separate, even when the windows overlap. Use one
+transcript report when the question concerns a specific isoform.
 
 ### Which cell-line samples have coverage in this interval, and where does OSS signal change?
 
@@ -927,3 +986,9 @@ page is 15,168 characters, so this call returns the first 2,000 with `text_trunc
 ## Protein domain annotations
 
 Request the `domains` section of `get_report` with a polypeptide ID such as `FBpp0070483`. Each hit includes its amino-acid interval, accessions, InterPro abbreviation (`abbrev`) and domain `classification`. An unavailable label is returned as JSON null. Follow `next_offset` for additional hits in protein-position order.
+
+### All products of a gene
+
+Call `get_report` with a gene ID and `sections=["protein_domains"]` to retrieve domain annotations for all current FlyBase proteins linked to its current transcripts. Each row identifies the transcript and protein. A protein with no recorded domain has a row with `domain: null`. A gene with no linked protein returns an empty first page. Request the section alone and follow `next_offset` until it is null.
+
+Domain coordinates are 1-based inclusive amino acid positions on the named protein. Separate transcript/product associations remain separate, including multiple products linked to one transcript. For an individual protein, use its `domains` section directly.
