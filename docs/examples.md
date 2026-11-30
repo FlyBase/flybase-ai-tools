@@ -997,3 +997,22 @@ Request the `domains` section of `get_report` with a polypeptide ID such as `FBp
 Call `get_report` with a gene ID and `sections=["protein_domains"]` to retrieve domain annotations for all current FlyBase proteins linked to its current transcripts. Each row identifies the transcript and protein. A protein with no recorded domain has a row with `domain: null`. A gene with no linked protein returns an empty first page. Request the section alone and follow `next_offset` until it is null.
 
 Domain coordinates are 1-based inclusive amino acid positions on the named protein. Separate transcript/product associations remain separate, including multiple products linked to one transcript. For an individual protein, use its `domains` section directly.
+
+## Embryonic transcription start site profiles
+
+For a modENCODE embryonic transcription start site, request the optional
+`tss_profile` sequence-feature report section. The example returns two
+consecutive positions from the profile of a minus-strand peak.
+
+```json
+{"name":"get_report","arguments":{"id":"FBsf0000415593","sections":["tss_profile"],"offset":19,"limit_per_section":2}}
+```
+
+The section identifies the embryonic dataset (FBlc0000202), the strand in the
+released profile, its length in bases and the total TSS read count. Each row
+contains a zero-based offset from the beginning of the stored profile, its
+probability and an estimated read count obtained by multiplying probability by
+total TSS read count and rounding to the nearest integer. Offsets follow the
+stored order for both strands. Follow `next_offset` to read the remaining
+positions. An unrelated sequence feature returns a null profile. The
+developmental RAMPAGE signal is a separate dataset.

@@ -262,6 +262,9 @@ pub fn get(name: &str) -> &'static str {
             include_str!("../../sql/queries/report/reference/data_types.sql")
         }
         "report/reference/genes" => include_str!("../../sql/queries/report/reference/genes.sql"),
+        "report/sequence_feature/tss_profile" => {
+            include_str!("../../sql/queries/report/sequence_feature/tss_profile.sql")
+        }
         "report/segment/components" => {
             include_str!("../../sql/queries/report/segment/components.sql")
         }

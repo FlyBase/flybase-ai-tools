@@ -20,6 +20,34 @@ pub const DEFAULT: &[&str] = &["identity", "location", "properties", "relationsh
 pub const DEFAULT_COMPONENTS: &[&str] = &["identity", "location", "properties", "components"];
 pub const OPTIONAL: &[&str] = &["references", "synonyms", "external_links"];
 
+async fn tss_profile(ctx: &SectionCtx) -> ToolResult<Value> {
+    let rows = ctx
+        .query(
+            "report/sequence_feature/tss_profile",
+            &[&ctx.id, &ctx.fetch, &ctx.offset],
+        )
+        .await?;
+    let Some(profile) = rows.first() else {
+        return Ok(Value::Null);
+    };
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        if let Some(offset) = row.get::<_, Option<i64>>("profile_offset") {
+            items.push(json!({
+                "profile_offset": offset,
+                "probability": row.get::<_, f64>("probability"),
+                "estimated_reads": row.get::<_, i64>("estimated_reads")
+            }));
+        }
+    }
+    let mut page = offset_page(items, ctx.limit, ctx.offset);
+    page["positions"] = json!(profile.get::<_, i32>("positions"));
+    page["profile_strand"] = json!(profile.get::<_, &str>("strand"));
+    page["total_read_count"] = json!(profile.get::<_, f64>("read_count"));
+    page["dataset_id"] = json!("FBlc0000202");
+    Ok(page)
+}
+
 #[async_trait::async_trait]
 impl ReportType for GenericFeature {
     fn name(&self) -> &'static str {
@@ -33,18 +61,18 @@ impl ReportType for GenericFeature {
         }
     }
     fn optional_sections(&self) -> &'static [&'static str] {
-        if self.name == "chemical" {
-            &["references", "synonyms", "external_links", "chemical_roles"]
-        } else {
-            OPTIONAL
+        match self.name {
+            "chemical" => &["references", "synonyms", "external_links", "chemical_roles"],
+            "sequence_feature" => &["references", "synonyms", "external_links", "tss_profile"],
+            _ => OPTIONAL,
         }
     }
 
     fn offset_sections(&self) -> &'static [&'static str] {
-        if self.name == "chemical" {
-            &["references", "chemical_roles"]
-        } else {
-            &["references"]
+        match self.name {
+            "chemical" => &["references", "chemical_roles"],
+            "sequence_feature" => &["references", "tss_profile"],
+            _ => &["references"],
         }
     }
 
@@ -61,6 +89,7 @@ impl ReportType for GenericFeature {
             )),
             "relationships" if !self.components => relationships_section(ctx).await?,
             "components" if self.components => relationships_section(ctx).await?,
+            "tss_profile" if self.name == "sequence_feature" => tss_profile(ctx).await?,
             "chemical_roles" if self.name == "chemical" => {
                 let roles = ctx.release_terms.as_ref()
                     .and_then(|catalog| catalog.chemical_roles(&ctx.id))

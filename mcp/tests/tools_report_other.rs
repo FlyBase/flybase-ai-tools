@@ -7,6 +7,7 @@ async fn report_options_advertise_only_sections_that_can_resume() {
     let c = client().await;
     for (id, expected) in [
         ("FBrf0227604", vec![]),
+        ("FBsf0000415593", vec!["references", "tss_profile"]),
         (
             "FBal0012701",
             vec!["phenotypes", "references", "variant_consequences"],
@@ -237,4 +238,39 @@ async fn optional_sections() {
             .iter()
             .any(|d| d["type"] == "gene")
     );
+}
+
+#[tokio::test]
+async fn embryonic_tss_profile_preserves_base_order_and_rounding() {
+    let c = client().await;
+    let request = |id: &str, offset| json!({"id": id, "sections": ["tss_profile"], "offset": offset, "limit_per_section": 2});
+    let result = call(&c, "get_report", request("FBsf0000415593", 19)).await;
+    let page = &result["sections"]["tss_profile"];
+    assert_eq!(page["dataset_id"], "FBlc0000202");
+    assert_eq!(page["profile_strand"], "-1");
+    assert_eq!(page["positions"], 270);
+    assert_eq!(page["total_read_count"], 399.14);
+    assert_eq!(
+        page["items"][0],
+        json!({"profile_offset":19,"estimated_reads":0,"probability":0.001235})
+    );
+    assert_eq!(
+        page["items"][1],
+        json!({"profile_offset":20,"estimated_reads":1,"probability":0.001411})
+    );
+    assert_eq!(page["next_offset"], 21);
+    let end = call(&c, "get_report", request("FBsf0000415593", 269)).await;
+    assert_eq!(end["sections"]["tss_profile"]["count_shown"], 1);
+    assert!(end["sections"]["tss_profile"]["next_offset"].is_null());
+    let other = call(&c, "get_report", request("FBsf0000439629", 0)).await;
+    assert_eq!(
+        other["sections"].get("tss_profile"),
+        Some(&serde_json::Value::Null)
+    );
+    assert!(other.get("section_errors").is_none());
+    let beyond = call(&c, "get_report", request("FBsf0000415593", 270)).await;
+    let empty = &beyond["sections"]["tss_profile"];
+    assert_eq!(empty["positions"], 270);
+    assert_eq!(empty["items"], json!([]));
+    assert!(empty["next_offset"].is_null());
 }
