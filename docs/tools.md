@@ -2144,7 +2144,7 @@ Read modENCODE RNA-seq coverage or RAMPAGE and MachiBase capped 5′-end signal 
       "additionalProperties": false,
       "properties": {
         "chromosome": {
-          "description": "Dmel chromosome arm.",
+          "description": "Dmel chromosome arm, or an exact release FASTA reference for RAMPAGE and MachiBase start-site datasets.",
           "type": "string"
         },
         "end": {

@@ -110,7 +110,7 @@ pub(crate) struct SignalResult {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SignalWindow {
-    /// Dmel chromosome arm.
+    /// Dmel chromosome arm, or an exact release FASTA reference for RAMPAGE and MachiBase start-site datasets.
     pub chromosome: String,
     /// First base, 1-based and inclusive.
     pub start: i64,
