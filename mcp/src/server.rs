@@ -156,6 +156,7 @@ pub struct FlyBaseServer {
     pub(crate) representative_publications:
         Option<Arc<crate::backends::representative_publications::RepresentativePublications>>,
     pub(crate) expression_bins: Option<Arc<crate::backends::expression_bins::ExpressionBins>>,
+    pub(crate) term_memberships: Option<Arc<crate::backends::term_memberships::TermMemberships>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
     pub(crate) rnaseq_region: Option<Arc<RegionSignals>>,
@@ -219,6 +220,7 @@ impl FlyBaseServer {
             expression: Default::default(),
             representative_publications: None,
             expression_bins: None,
+            term_memberships: None,
             release_images: None,
             release_terms: None,
             rnaseq_region: None,
@@ -257,6 +259,12 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .expression_bins_path
         .as_deref()
         .map(|path| crate::backends::expression_bins::ExpressionBins::load(path, &cfg.release))
+        .transpose()?
+        .map(Arc::new);
+    let term_memberships = cfg
+        .term_memberships_path
+        .as_deref()
+        .map(|path| crate::backends::term_memberships::TermMemberships::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
     let release_images = cfg
@@ -401,6 +409,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.interaction_network = interaction_network.clone();
         server.representative_publications = representative_publications.clone();
         server.expression_bins = expression_bins.clone();
+        server.term_memberships = term_memberships.clone();
         server.release_images = release_images.clone();
         server.release_terms = release_terms.clone();
         server.rnaseq_region = rnaseq_region.clone();

@@ -39,6 +39,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "009_feature_publications",
         include_str!("../sql/migrations/009_feature_publications.sql"),
     ),
+    (
+        "010_reference_doi",
+        include_str!("../sql/migrations/010_reference_doi.sql"),
+    ),
 ];
 
 /// The database's own explanation of a failure (SQLSTATE and message) when there is one, else the client error.

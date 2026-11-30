@@ -134,6 +134,7 @@ impl FlyBaseServer {
             }
         };
         let ctx = SectionCtx {
+            release_terms: None,
             representative_publications: None,
             expression: Default::default(),
             source: crate::report::SectionSource::Chado(self.chado.get(T).await?),

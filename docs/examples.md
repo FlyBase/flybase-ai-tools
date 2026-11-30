@@ -590,6 +590,24 @@ after white prepupae (1.0), and adult males five days after eclosion (0.9). Use
 `tissues_stranded` for strand-specific tissue samples.
 Coordinates are 1-based and inclusive.
 
+### Which cell-line samples have coverage in this interval, and where does OSS signal change?
+
+```json
+{"name":"rnaseq_by_region","arguments":{"list_options":true,"dataset":"cell_lines_stranded"}}
+{"name":"rnaseq_by_region","arguments":{"dataset":"cell_lines_stranded","chromosome":"2L","start":2459700,"end":2459750}}
+{"name":"rnaseq_by_region","arguments":{"mode":"runs","dataset":"cell_lines_stranded","sample":"OSS.+","chromosome":"2L","start":2459700,"end":2459750}}
+```
+
+The regional mean for the positive OSS strand on FB2026_03 is 2.2.
+Each run gives the inclusive first and last base with the same linear RNA-seq
+coverage value on the FlyBase mapper's integer scale. An indexed all-zero
+interval returns an explicit zero run. A sample with no index for that
+chromosome returns `status="no_catalog_entry"` and an empty list.
+Cell-line and treatment means integrate the runs over every base in the interval
+and truncate to one decimal place. Developmental and tissue means retain the
+website region mapper’s calculation, including its behavior at sparse catalog
+boundaries. Use `treatments_stranded` for the published treatment samples and their strand keys.
+
 ### "Which RNA-seq datasets and samples can I filter on?"
 
 ```json

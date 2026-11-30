@@ -271,6 +271,7 @@ pub fn get(name: &str) -> &'static str {
         "report/transcript/polypeptide" => {
             include_str!("../../sql/queries/report/transcript/polypeptide.sql")
         }
+        "resolve/doi" => include_str!("../../sql/queries/resolve/doi.sql"),
         "resolve/candidates" => include_str!("../../sql/queries/resolve/candidates.sql"),
         "resolve/id_status" => include_str!("../../sql/queries/resolve/id_status.sql"),
         "rnaseq/datasets" => include_str!("../../sql/queries/rnaseq/datasets.sql"),

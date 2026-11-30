@@ -13,24 +13,48 @@ use serde_json::json;
 use std::time::Instant;
 
 const MAX_SPAN: i64 = 100_000;
+const MAX_RUN_SPAN: i64 = 2_048;
+const UNITS: &str = "modENCODE linear RNA-seq signal (FlyBase mapper integer scale)";
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Mode {
+    #[default]
+    Mean,
+    Runs,
+}
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SignalParams {
     /// Dmel chromosome arm. Supported arms are 2L, 2R, 3L, 3R, X and 4.
-    chromosome: String,
+    chromosome: Option<String>,
     /// First base of the region, 1-based and inclusive.
-    start: i64,
-    /// Last base of the region, inclusive. The maximum span is 100,000 bases.
-    end: i64,
-    /// celniker_wiggle (developmental stages, default) or tissues_stranded.
+    start: Option<i64>,
+    /// Last base, inclusive. The maximum span is 100,000 bases for means and 2,048 bases for runs.
+    end: Option<i64>,
+    /// modENCODE dataset. Defaults to developmental stages (celniker_wiggle).
+    dataset: Option<SignalDataset>,
+    /// Mean across the interval for every sample, or exact inclusive signal runs for one sample.
+    mode: Option<Mode>,
+    /// Exact case-sensitive sample key for runs, including the strand suffix where present.
+    sample: Option<String>,
+    /// List installed datasets and ordered sample keys. Only dataset can accompany this option.
     #[serde(default)]
-    dataset: SignalDataset,
+    list_options: bool,
 }
 
 impl SignalParams {
-    fn chromosome(&self) -> Result<String, ToolError> {
-        let chromosome = self.chromosome.trim().to_ascii_uppercase();
+    fn interval(&self) -> Result<(String, i64, i64), ToolError> {
+        let (Some(chromosome), Some(start), Some(end)) = (&self.chromosome, self.start, self.end)
+        else {
+            return Err(ToolError::InvalidInput {
+                tool: TOOL,
+                arg: "chromosome/start/end",
+                message: "provide a complete interval, or set list_options=true".into(),
+            });
+        };
+        let chromosome = chromosome.trim().to_ascii_uppercase();
         // Release 6 reference chromosome-arm lengths (dos Santos et al., 2015, Table 2).
         let length = match chromosome.as_str() {
             "2L" => 23_513_712,
@@ -47,7 +71,7 @@ impl SignalParams {
                 });
             }
         };
-        if self.start < 1 || self.end < self.start || self.end > length {
+        if start < 1 || end < start || end > length {
             return Err(ToolError::InvalidInput {
                 tool: TOOL,
                 arg: "start/end",
@@ -56,13 +80,18 @@ impl SignalParams {
                 ),
             });
         }
-        if self.end - self.start + 1 > MAX_SPAN {
+        let max_span = if self.mode == Some(Mode::Runs) {
+            MAX_RUN_SPAN
+        } else {
+            MAX_SPAN
+        };
+        if end - start + 1 > max_span {
             return Err(ToolError::LimitExceeded {
                 tool: TOOL,
-                message: format!("region exceeds {MAX_SPAN} bases; narrow the interval"),
+                message: format!("region exceeds {max_span} bases; narrow the interval"),
             });
         }
-        Ok(chromosome)
+        Ok((chromosome, start, end))
     }
 }
 
@@ -70,7 +99,7 @@ impl SignalParams {
 impl FlyBaseServer {
     #[tool(
         name = "rnaseq_by_region",
-        description = "Get mean modENCODE RNA-seq signal by sample for one Dmel Release 6 interval of up to 100,000 bases (1-based inclusive). Choose developmental stages (celniker_wiggle, default) or strand-specific tissues (tissues_stranded). Numeric zeros are reported explicitly. Samples without a catalog entry are omitted from signals."
+        description = "Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index."
     )]
     pub(crate) async fn rnaseq_by_region(
         &self,
@@ -78,7 +107,6 @@ impl FlyBaseServer {
     ) -> Result<CallToolResult, ErrorData> {
         let started = Instant::now();
         let result = async {
-            let chromosome = params.chromosome()?;
             let source =
                 self.rnaseq_region
                     .as_ref()
@@ -87,30 +115,96 @@ impl FlyBaseServer {
                         message: "RNA-seq signal data are unavailable for this release or server"
                             .into(),
                     })?;
+            if params.list_options {
+                if params.mode.is_some()
+                    || params.sample.is_some()
+                    || params.chromosome.is_some()
+                    || params.start.is_some()
+                    || params.end.is_some()
+                {
+                    return Err(ToolError::InvalidInput {
+                        tool: TOOL,
+                        arg: "list_options",
+                        message: "only dataset can be used with list_options=true".into(),
+                    });
+                }
+                let datasets = source.options(params.dataset)?;
+                return Ok(Envelope::new(TOOL, &self.release)
+                    .summary(format!(
+                        "{} installed modENCODE regional signal dataset(s).",
+                        datasets.len()
+                    ))
+                    .field("datasets", json!(datasets))
+                    .field("assembly", json!("Dmel Release 6"))
+                    .field("coordinate_system", json!("1-based inclusive"))
+                    .field("units", json!(UNITS))
+                    .field("maximum_span", json!({"mean":MAX_SPAN,"runs":MAX_RUN_SPAN}))
+                    .finish());
+            }
+            let (chromosome, start, end) = params.interval()?;
+            let mode = params.mode.unwrap_or_default();
+            if (mode == Mode::Runs) != params.sample.is_some() {
+                return Err(ToolError::InvalidInput {
+                    tool: TOOL,
+                    arg: "sample",
+                    message: "runs mode requires one exact sample; mean mode returns all samples"
+                        .into(),
+                });
+            }
+            let dataset = params.dataset.unwrap_or_default();
             let result = source
-                .signals(params.dataset, chromosome.clone(), params.start, params.end)
+                .signals(
+                    dataset,
+                    chromosome.clone(),
+                    start,
+                    end,
+                    params.sample.clone(),
+                )
                 .await?;
-            Ok(Envelope::new(TOOL, &self.release)
-                .summary(format!(
-                    "RNA-seq signal for {} samples on Dmel {chromosome}:{}..{}.",
-                    result.signals.len(),
-                    params.start,
-                    params.end
-                ))
+            let envelope = Envelope::new(TOOL, &self.release)
                 .link("dataset_report", report_link(&result.report))
-                .field("dataset", json!(params.dataset))
+                .field("dataset", json!(dataset))
                 .field("species", json!("Dmel"))
+                .field("assembly", json!("Dmel Release 6"))
+                .field("units", json!(UNITS))
+                .field("coordinate_system", json!("1-based inclusive"))
+                .field("mode", json!(mode))
                 .field(
                     "region",
-                    json!({
-                        "chromosome": chromosome,
-                        "start": params.start,
-                        "end": params.end,
-                    }),
-                )
-                .field("subsets", json!(result.subsets))
-                .field("signals", json!(result.signals))
-                .finish())
+                    json!({"chromosome": chromosome, "start":start, "end":end}),
+                );
+            if let Some(sample) = params.sample {
+                let status = if result.runs.is_some() {
+                    "indexed"
+                } else {
+                    "no_catalog_entry"
+                };
+                let strand = if sample.ends_with(".+") {
+                    "+"
+                } else if sample.ends_with(".-") {
+                    "-"
+                } else {
+                    "unstranded"
+                };
+                Ok(envelope
+                    .summary(format!(
+                        "{sample} signal on Dmel {chromosome}:{start}..{end} ({status})."
+                    ))
+                    .field("sample", json!(sample))
+                    .field("strand", json!(strand))
+                    .field("status", json!(status))
+                    .field("runs", json!(result.runs.unwrap_or_default()))
+                    .finish())
+            } else {
+                Ok(envelope
+                    .summary(format!(
+                        "RNA-seq signal for {} samples on Dmel {chromosome}:{start}..{end}.",
+                        result.signals.len()
+                    ))
+                    .field("subsets", json!(result.subsets))
+                    .field("signals", json!(result.signals))
+                    .finish())
+            }
         }
         .await;
         Ok(complete(TOOL, started, result))
@@ -123,29 +217,25 @@ mod tests {
 
     #[test]
     fn validates_r6_signal_intervals() {
-        let mut request = SignalParams {
-            chromosome: "2l".into(),
-            start: 1,
-            end: MAX_SPAN,
-            dataset: SignalDataset::default(),
-        };
-        assert_eq!(request.chromosome().unwrap(), "2L");
-        request.end += 1;
-        assert_eq!(request.chromosome().unwrap_err().code(), "limit_exceeded");
-        request.end = 23_513_713;
-        assert_eq!(request.chromosome().unwrap_err().code(), "invalid_input");
-        request.end = 1;
-        request.start = 0;
-        assert_eq!(request.chromosome().unwrap_err().code(), "invalid_input");
-        request.start = 2;
-        assert_eq!(request.chromosome().unwrap_err().code(), "invalid_input");
+        let mut request: SignalParams =
+            serde_json::from_value(json!({"chromosome":"2l","start":1,"end":MAX_SPAN})).unwrap();
+        assert_eq!(request.interval().unwrap().0, "2L");
+        request.end = Some(MAX_SPAN + 1);
+        assert_eq!(request.interval().unwrap_err().code(), "limit_exceeded");
+        request.end = Some(23_513_713);
+        assert_eq!(request.interval().unwrap_err().code(), "invalid_input");
+        request.end = Some(1);
+        request.start = Some(0);
+        assert_eq!(request.interval().unwrap_err().code(), "invalid_input");
+        request.start = Some(2);
+        assert_eq!(request.interval().unwrap_err().code(), "invalid_input");
         assert!(
             serde_json::from_value::<SignalParams>(json!({
                 "chromosome":"2L", "start":1, "end":1, "unexpected":true
             }))
             .is_err()
         );
-        request.chromosome = "Y".into();
-        assert_eq!(request.chromosome().unwrap_err().code(), "invalid_input");
+        request.chromosome = Some("Y".into());
+        assert_eq!(request.interval().unwrap_err().code(), "invalid_input");
     }
 }

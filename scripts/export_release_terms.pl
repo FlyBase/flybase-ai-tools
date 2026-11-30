@@ -100,6 +100,20 @@ while (my ($id, $raw) = each %definitions) {
     }
     $term->{synonyms} = [map { $synonyms{$_} } sort keys %synonyms];
 }
+# The same decoder maps chemical records to their released ChEBI roles.
+my %chemical_roles;
+my $role_count = 0;
+while (my ($chemical, $raw) = each %decoder) {
+    next unless $chemical =~ /\AFBch[0-9]{7}\z/;
+    my @roles = grep { /\ACHEBI:[0-9]+\z/ && exists $decoder{$_} } split /\t/, $raw;
+    next unless @roles;
+    my %seen;
+    for my $role (@roles) {
+        die "Unknown or duplicate role $role for $chemical\n" unless exists $terms{$role} && !$seen{$role}++;
+    }
+    $chemical_roles{$chemical} = [sort @roles];
+    $role_count += @roles;
+}
 untie %decoder;
 untie %definitions;
 die "Missing indexed terms: " . join(', ', sort keys %obo) . "\n" if %obo;
@@ -151,6 +165,7 @@ print JSON::PP->new->utf8->canonical->encode({
     term_counts => \%term_counts,
     alias_count => scalar keys %aliases,
     edge_count => $edge_count,
+    chemical_roles => { edge_count => $role_count, by_chemical => \%chemical_roles },
     terms => \%terms,
     aliases => \%aliases,
 }), "\n" or die "stdout: $!\n";

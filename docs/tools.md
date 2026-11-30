@@ -599,7 +599,7 @@ Find genes, insertions, other features, and aberrations in a cytological locatio
 
 ## `entities_for_term`
 
-List the genes, alleles, disease models, or gene groups annotated to a vocabulary term (GO process, anatomy FBbt phenotype, DOID disease, ...), optionally including its descendant terms, with evidence or qualifier summaries and reference counts. For FBsv stock terms, use get_term for stock counts and its FlyBase report link for stock lists. For other Chado vocabularies, use after search_vocabulary or get_term; use get_report on a hit for details.
+List records associated with vocabulary terms. Chado returns annotated genes, alleles, disease models and gene groups with evidence summaries, including is_a and part_of descendants by default. Use source=release_memberships for published FlyBase gene, gene_group or image membership, including the full published subtree and regulatory relationships. For anatomical image searches use data_class=image. Combine up to eight roots with additional_term_ids. Use include_descendants=false for direct membership. For stock counts use get_term.
 
 ```json
 {
@@ -609,7 +609,15 @@ List the genes, alleles, disease models, or gene groups annotated to a vocabular
         "gene",
         "allele",
         "disease_model",
-        "gene_group"
+        "gene_group",
+        "image"
+      ],
+      "type": "string"
+    },
+    "MembershipSource": {
+      "enum": [
+        "chado",
+        "release_memberships"
       ],
       "type": "string"
     }
@@ -617,12 +625,22 @@ List the genes, alleles, disease models, or gene groups annotated to a vocabular
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "additional_term_ids": {
+      "description": "Up to seven additional term IDs for a deduplicated union in release_memberships.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "data_class": {
       "$ref": "#/$defs/EntityClass",
-      "description": "gene (feature_cvterm annotations such as GO), allele (disease annotations for DOID terms, otherwise phenotypes\nwhose anatomy or phenotypic class is the term), disease_model, or gene_group."
+      "description": "gene (feature_cvterm annotations such as GO), allele (disease annotations for DOID terms, otherwise phenotypes\nwhose anatomy or phenotypic class is the term), disease_model, gene_group, or image."
     },
     "include_descendants": {
-      "description": "Include terms below this one (is_a and part_of), default true. Sets over 5,000 terms are refused.",
+      "description": "Include descendant terms, default true. Chado follows is_a and part_of (max 5,000 descendants).\nRelease membership follows the published FlyBase child graph, including regulatory links (max 40,000 terms).",
       "type": [
         "boolean",
         "null"
@@ -638,7 +656,7 @@ List the genes, alleles, disease models, or gene groups annotated to a vocabular
       ]
     },
     "offset": {
-      "description": "Entities to skip; offset + limit may not exceed 10,000.",
+      "description": "Entities to skip. For Chado, offset + limit may not exceed 10,000.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -646,8 +664,19 @@ List the genes, alleles, disease models, or gene groups annotated to a vocabular
         "null"
       ]
     },
+    "source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MembershipSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "chado (default for existing classes) returns annotation evidence. release_memberships returns\npublished gene, gene_group, or image membership IDs. Images use release_memberships by default."
+    },
     "species": {
-      "description": "Species abbreviation (genes and alleles only).",
+      "description": "Species abbreviation (Chado genes and alleles only).",
       "type": [
         "string",
         "null"
@@ -1298,7 +1327,7 @@ Fly stocks available from stock centres (Bloomington, Kyoto, VDRC, NIG-Fly, Kore
 
 ## `get_term`
 
-Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. Use search_vocabulary to find Chado term IDs. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles.
+Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. Use search_vocabulary to find term IDs by name or synonym. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles.
 
 ```json
 {
@@ -1919,29 +1948,38 @@ Count categories of a FlyBase HitList field across selected records of one class
 
 ## `resolve`
 
-Turn one gene, allele, insertion, stock, cell line, library, strain, or other symbol, name, synonym, stock number, or ID into current FlyBase IDs. Handles obsolete and secondary IDs (secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh). Use this first whenever you have a name and need an ID for another tool. For a batch of exact IDs use validate_ids; for free-text discovery use search.
+Turn one gene, allele, insertion, stock, cell line, library, strain, or other symbol, name, synonym, stock number, or ID into current FlyBase IDs. An exact publication DOI returns matching reference IDs and distinguishes current and obsolete records. Handles obsolete and secondary IDs (secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh). Use this first whenever you have a name and need an ID for another tool. For a batch of exact IDs use validate_ids; for free-text discovery use search.
 
 ```json
 {
   "$defs": {
     "DataClass": {
-      "enum": [
-        "gene",
-        "allele",
-        "insertion",
-        "construct",
-        "aberration",
-        "balancer",
-        "gene_group",
-        "disease_model",
-        "stock",
-        "ortholog",
-        "split_system_combination",
-        "cell_line",
-        "library",
-        "strain"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "gene",
+            "allele",
+            "insertion",
+            "construct",
+            "aberration",
+            "balancer",
+            "gene_group",
+            "disease_model",
+            "stock",
+            "ortholog",
+            "split_system_combination",
+            "cell_line",
+            "library",
+            "strain"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "reference",
+          "description": "FlyBase publication reference (FBrf).",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1968,7 +2006,7 @@ Turn one gene, allele, insertion, stock, cell line, library, strain, or other sy
       ]
     },
     "query": {
-      "description": "A symbol (N, w[1118]), full name (Notch), synonym, or any FlyBase ID (FBgn0004647, including obsolete or secondary IDs).",
+      "description": "An exact publication DOI (bare, doi: prefix, or doi.org URL), symbol (N, w[1118]), full name (Notch), synonym, or any FlyBase ID (FBgn0004647, including obsolete or secondary IDs).",
       "type": "string"
     },
     "species": {
@@ -1988,11 +2026,18 @@ Turn one gene, allele, insertion, stock, cell line, library, strain, or other sy
 
 ## `rnaseq_by_region`
 
-Get mean modENCODE RNA-seq signal by sample for one Dmel Release 6 interval of up to 100,000 bases (1-based inclusive). Choose developmental stages (celniker_wiggle, default) or strand-specific tissues (tissues_stranded). Numeric zeros are reported explicitly. Samples without a catalog entry are omitted from signals.
+Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index.
 
 ```json
 {
   "$defs": {
+    "Mode": {
+      "enum": [
+        "mean",
+        "runs"
+      ],
+      "type": "string"
+    },
     "SignalDataset": {
       "oneOf": [
         {
@@ -2004,6 +2049,16 @@ Get mean modENCODE RNA-seq signal by sample for one Dmel Release 6 interval of u
           "const": "tissues_stranded",
           "description": "58 strand-specific modENCODE tissue samples.",
           "type": "string"
+        },
+        {
+          "const": "cell_lines_stranded",
+          "description": "Strand-specific modENCODE cell lines.",
+          "type": "string"
+        },
+        {
+          "const": "treatments_stranded",
+          "description": "Strand-specific modENCODE treatments and conditions.",
+          "type": "string"
         }
       ]
     }
@@ -2013,29 +2068,62 @@ Get mean modENCODE RNA-seq signal by sample for one Dmel Release 6 interval of u
   "properties": {
     "chromosome": {
       "description": "Dmel chromosome arm. Supported arms are 2L, 2R, 3L, 3R, X and 4.",
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "dataset": {
-      "$ref": "#/$defs/SignalDataset",
-      "default": "celniker_wiggle",
-      "description": "celniker_wiggle (developmental stages, default) or tissues_stranded."
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SignalDataset"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "modENCODE dataset. Defaults to developmental stages (celniker_wiggle)."
     },
     "end": {
-      "description": "Last base of the region, inclusive. The maximum span is 100,000 bases.",
+      "description": "Last base, inclusive. The maximum span is 100,000 bases for means and 2,048 bases for runs.",
       "format": "int64",
-      "type": "integer"
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "list_options": {
+      "default": false,
+      "description": "List installed datasets and ordered sample keys. Only dataset can accompany this option.",
+      "type": "boolean"
+    },
+    "mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Mode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Mean across the interval for every sample, or exact inclusive signal runs for one sample."
+    },
+    "sample": {
+      "description": "Exact case-sensitive sample key for runs, including the strand suffix where present.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "start": {
       "description": "First base of the region, 1-based and inclusive.",
       "format": "int64",
-      "type": "integer"
+      "type": [
+        "integer",
+        "null"
+      ]
     }
   },
-  "required": [
-    "chromosome",
-    "start",
-    "end"
-  ],
   "type": "object"
 }
 ```
@@ -2457,7 +2545,7 @@ Search the FlyBase Homologs tab by gene symbol or identifier in one of its twelv
 
 ## `search_vocabulary`
 
-Search FlyBase controlled vocabularies (GO, anatomy FBbt, development FBdv, disease DOID, sequence SO, miscellaneous FBcv, PSI-MI, stock FBsv) by term name or synonym. Returns term IDs for get_term. Use when you need the ID of a biological concept rather than a gene or allele.
+Search FlyBase controlled vocabularies (GO, anatomy FBbt, development FBdv, disease DOID, sequence SO, miscellaneous FBcv, PSI-MI, stock FBsv, and release-backed ChEBI role and FBbi imaging terms) by term name or synonym. Returns term IDs for get_term. Use when you need the ID of a biological concept rather than a gene or allele.
 
 ```json
 {
@@ -2503,6 +2591,16 @@ Search FlyBase controlled vocabularies (GO, anatomy FBbt, development FBdv, dise
           "const": "stock",
           "description": "FlyBase stock vocabulary (FBsv).",
           "type": "string"
+        },
+        {
+          "const": "chebi",
+          "description": "FlyBase release slice of ChEBI Application and Biological Role terms.",
+          "type": "string"
+        },
+        {
+          "const": "fbbi",
+          "description": "Imaging Methods (FBbi) terms in this FlyBase release.",
+          "type": "string"
         }
       ]
     }
@@ -2527,6 +2625,7 @@ Search FlyBase controlled vocabularies (GO, anatomy FBbt, development FBdv, dise
       ]
     },
     "query": {
+      "default": "",
       "description": "Free text, at least 2 characters; matches term names and synonyms.",
       "type": "string"
     },
@@ -2541,9 +2640,6 @@ Search FlyBase controlled vocabularies (GO, anatomy FBbt, development FBdv, dise
       ]
     }
   },
-  "required": [
-    "query"
-  ],
   "type": "object"
 }
 ```
@@ -2595,23 +2691,32 @@ Validate and update up to 50,000 identifiers: FlyBase IDs (including secondary, 
 {
   "$defs": {
     "DataClass": {
-      "enum": [
-        "gene",
-        "allele",
-        "insertion",
-        "construct",
-        "aberration",
-        "balancer",
-        "gene_group",
-        "disease_model",
-        "stock",
-        "ortholog",
-        "split_system_combination",
-        "cell_line",
-        "library",
-        "strain"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "gene",
+            "allele",
+            "insertion",
+            "construct",
+            "aberration",
+            "balancer",
+            "gene_group",
+            "disease_model",
+            "stock",
+            "ortholog",
+            "split_system_combination",
+            "cell_line",
+            "library",
+            "strain"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "reference",
+          "description": "FlyBase publication reference (FBrf).",
+          "type": "string"
+        }
+      ]
     },
     "ValidationMode": {
       "enum": [
