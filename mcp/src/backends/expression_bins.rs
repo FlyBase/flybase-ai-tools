@@ -95,7 +95,13 @@ fn pearson(a: &[u8], b: &[u8]) -> f64 {
     let denominator = f64::from(n * xx - x * x) * f64::from(n * yy - y * y);
     let covariance = f64::from(n * xy - x * y);
     if denominator == 0.0 {
-        0.0
+        return 0.0;
+    }
+    // An exact integer root yields a rational coefficient. Divide once so inclusive
+    // decimal cutoffs agree with their nearest representable f64.
+    let root = denominator.sqrt();
+    if root == root.trunc() {
+        covariance / root
     } else {
         (covariance * covariance / denominator)
             .sqrt()
@@ -136,6 +142,19 @@ mod tests {
                 ]
             ),
             0.8
+        );
+        assert_eq!(
+            pearson(
+                &[
+                    6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 3, 3, 3, 3,
+                    3, 4, 5, 5
+                ],
+                &[
+                    6, 4, 5, 5, 5, 4, 4, 3, 3, 3, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 3, 2, 3, 3,
+                    3, 4, 5, 5
+                ]
+            ),
+            0.925
         );
     }
     #[test]
