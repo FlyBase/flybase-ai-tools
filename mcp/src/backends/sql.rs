@@ -237,11 +237,11 @@ pub fn get(name: &str) -> &'static str {
         "report/library/synonyms" => include_str!("../../sql/queries/report/library/synonyms.sql"),
         "report/polypeptide/domains" => concat!(
             include_str!("../../sql/queries/report/polypeptide/domains.sql"),
-            include_str!("../../sql/queries/report/shared/protein_domain_hits.sql"),
+            include_str!("../../sql/fragments/protein_domain_hits.sql"),
         ),
         "report/gene/protein_domains" => concat!(
             include_str!("../../sql/queries/report/gene/protein_domains.sql"),
-            include_str!("../../sql/queries/report/shared/protein_domain_hits.sql"),
+            include_str!("../../sql/fragments/protein_domain_hits.sql"),
         ),
         "report/polypeptide/transcript" => {
             include_str!("../../sql/queries/report/polypeptide/transcript.sql")
@@ -348,10 +348,13 @@ mod tests {
         }
     }
 
-    /// Every query file on disk is registered under its path-derived key, with its exact contents.
+    /// Every query file is registered under its path-derived key with its exact assembled contents.
     #[test]
     fn registry_covers_every_query_file() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("sql/queries");
+        let sql = Path::new(env!("CARGO_MANIFEST_DIR")).join("sql");
+        let root = sql.join("queries");
+        let domain_hits =
+            std::fs::read_to_string(sql.join("fragments/protein_domain_hits.sql")).unwrap();
         let mut files = Vec::new();
         sql_files(&root, &mut files);
         assert!(files.len() >= 10, "found {} query files", files.len());
@@ -362,7 +365,13 @@ mod tests {
                 .with_extension("")
                 .to_string_lossy()
                 .into_owned();
-            let on_disk = std::fs::read_to_string(&f).unwrap();
+            let mut on_disk = std::fs::read_to_string(&f).unwrap();
+            if matches!(
+                key.as_str(),
+                "report/gene/protein_domains" | "report/polypeptide/domains"
+            ) {
+                on_disk.push_str(&domain_hits);
+            }
             assert_eq!(get(&key), on_disk, "registry entry for {key} is stale");
         }
     }
