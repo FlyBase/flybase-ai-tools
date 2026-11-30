@@ -509,7 +509,7 @@ Convert a selected list of FlyBase records of one class into related records of 
 
 ## `cytosearch`
 
-Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to genome coordinates; aberrations are those with mapped breakpoints only; insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use when a paper gives a cytological position; use map_features when you already have coordinates.
+Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to estimated genomic windows. The standard result uses Chado sequence coordinates for features and estimated spans from cytological breakpoint bands for aberrations. Standard insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use mapping_source=cytology, sequence, or both to return release CytoSearch mapping rows with optional mapping_classes. Cytology-mapped rows have estimated genomic intervals and include available mapping evidence, while sequence-mapped rows use release catalog coordinates. Page mapping rows with next_offset. Use map_features for other sequence features.
 
 ```json
 {
@@ -538,6 +538,26 @@ Find genes, insertions, other features, and aberrations in a cytological locatio
         "bac"
       ],
       "type": "string"
+    },
+    "MappingClass": {
+      "enum": [
+        "gene",
+        "insertion",
+        "deleted_segment",
+        "duplicated_segment",
+        "inversion_breakpoint",
+        "translocation_or_transposition_breakpoint",
+        "other_breakpoint"
+      ],
+      "type": "string"
+    },
+    "MappingSource": {
+      "enum": [
+        "cytology",
+        "sequence",
+        "both"
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -554,14 +574,14 @@ Find genes, insertions, other features, and aberrations in a cytological locatio
       ]
     },
     "include_aberrations": {
-      "description": "Also list aberrations (deficiencies, duplications, inversions) whose cytological extent overlaps (default true). Only aberrations with mapped breakpoints appear.",
+      "description": "Include aberrations (default true). The standard result projects cytological breakpoint bands to estimated spans.",
       "type": [
         "boolean",
         "null"
       ]
     },
     "include_partial": {
-      "description": "Keep features that only partly overlap the range (default true). When false, pages may be shorter than limit; follow has_more.",
+      "description": "Keep rows that only partly overlap the range (default true). In the standard search, a filtered page may be short; follow has_more.",
       "type": [
         "boolean",
         "null"
@@ -580,8 +600,29 @@ Find genes, insertions, other features, and aberrations in a cytological locatio
       "description": "A band (91A1), subdivision (91A), division (91), a band range on one arm (91A1-91B2), or a genomic range (3R:18268611..18297020).",
       "type": "string"
     },
+    "mapping_classes": {
+      "description": "For mapping_source only. Select native mapping classes. Omit for all classes matching the requested source.",
+      "items": {
+        "$ref": "#/$defs/MappingClass"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "mapping_source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MappingSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Omit for the existing overlap search. Set cytology, sequence, or both to select mapping provenance from the release CytoSearch catalog."
+    },
     "offset": {
-      "description": "Features and aberrations to skip.",
+      "description": "Features, aberrations, or mapping rows to skip.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -1071,7 +1112,7 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
       ]
     },
     "sections": {
-      "description": "Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. Omit for the type's default summary set. Pass list_options=true to see valid names.",
+      "description": "Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library relationships and deposited_files give related records and directly attached files. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.",
       "items": {
         "type": "string"
       },
@@ -1327,7 +1368,7 @@ Fly stocks available from stock centres (Bloomington, Kyoto, VDRC, NIG-Fly, Kore
 
 ## `get_term`
 
-Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. Use search_vocabulary to find term IDs by name or synonym. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles.
+Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replacements and separate terms to consider, with a link to the release source. Use search_vocabulary to find term IDs by name or synonym. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles.
 
 ```json
 {

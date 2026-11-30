@@ -115,6 +115,52 @@ async fn library_cvterms_and_props() {
 }
 
 #[tokio::test]
+async fn library_relationships_keep_direction_and_files_keep_owner() {
+    let c = client().await;
+    let library = call(
+        &c,
+        "get_report",
+        json!({
+            "id":"FBlc0000085", "sections":["deposited_files"]
+        }),
+    )
+    .await;
+    let file = &library["sections"]["deposited_files"]["items"][0];
+    assert_eq!(file["owner_id"], "FBlc0000085");
+    assert_eq!(file["file_size"], "1.9 MB");
+    assert_eq!(file["file_type"], "wig");
+    assert!(
+        file["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/modencode_30devstages.tar.gz")
+    );
+    if support::full_db() {
+        assert_eq!(file["reference_ids"], json!(["FBrf0213330"]));
+    }
+
+    let sample = call(
+        &c,
+        "get_report",
+        json!({
+            "id":"FBlc0000903", "sections":["relationships","deposited_files"]
+        }),
+    )
+    .await;
+    assert_eq!(sample["sections"]["deposited_files"]["items"], json!([]));
+    let edges = sample["sections"]["relationships"]["items"]
+        .as_array()
+        .unwrap();
+    assert_eq!(edges.len(), 2);
+    assert_eq!(edges[0]["subject"]["id"], "FBlc0000022");
+    assert_eq!(edges[0]["relationship"], "assay_of");
+    assert_eq!(edges[0]["object"]["id"], "FBlc0000903");
+    assert_eq!(edges[1]["subject"]["id"], "FBlc0000903");
+    assert_eq!(edges[1]["relationship"], "belongs_to");
+    assert_eq!(edges[1]["object"]["id"], "FBlc0003325");
+}
+
+#[tokio::test]
 async fn long_tail_feature_reports() {
     let c = client().await;
     let chem = call(&c, "get_report", json!({"id": "FBch0000003"})).await;

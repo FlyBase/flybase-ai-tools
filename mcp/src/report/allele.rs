@@ -16,6 +16,7 @@ pub const DEFAULT: &[&str] = &[
     "stock_count",
 ];
 pub const OPTIONAL: &[&str] = &[
+    "variant_consequences",
     "phenotypes",
     "transgenic_product_class",
     "insertions",
@@ -37,10 +38,15 @@ impl ReportType for Allele {
         OPTIONAL
     }
 
+    fn offset_sections(&self) -> &'static [&'static str] {
+        &["references", "phenotypes", "variant_consequences"]
+    }
+
     async fn section(&self, ctx: &SectionCtx, name: &str) -> ToolResult<Value> {
         let id = &ctx.id;
         let t = ctx.tool;
         Ok(match name {
+            "variant_consequences" => ctx.variant_consequence_page().await?,
             "identity" => {
                 let r = ctx.query("report/allele/identity", &[id]).await?;
                 let r = r.first().ok_or_else(|| ToolError::NotFound {

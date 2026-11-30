@@ -152,6 +152,29 @@ tool's name, description, or parameters change.
 
 See [`docs/deployment.md`](../docs/deployment.md) for the environment, migrations, and nginx.
 
+### Cytological mapping sources
+
+Use `cytosearch` with `mapping_source="cytology"` for band-based mapping,
+`"sequence"` for the sequence-mapped CytoSearch catalog, or `"both"` to compare
+them in one response. For example, query `location="91A1"` and
+`mapping_classes=["gene", "insertion", "inversion_breakpoint"]`. Send the same
+selectors and the returned `next_offset` for the next page.
+
+Band queries use the Chado chromosome-band projection to set the window. Rows
+come from the same six arm catalogs used by the native FlyBase website. Their
+cytological labels and location strings preserve the catalog's text. A
+cytology-mapped row's start and end are estimated from its cytology; the
+underlying mapping can be based on microscopy, relative molecular mapping, or
+other curated evidence. The `mapping_evidence` list gives available Chado
+properties and references explicitly attached to each property. An unordered
+native location keeps its text with null numeric boundaries and overlap. The
+catalog covers 2L, 2R, 3L, 3R, 4 and X.
+
+To enable these selectors, mount the matching website release's
+`cytosearch/regions` directory read-only and set `FLYBASE_MCP_CYTO_CATALOG_DIR`.
+It must contain the native `cytosearch-regions.json` manifest and its six TSV
+files. The service checks the release, sizes, and SHA-256 digests at startup.
+
 ### Imaging Methods and ChEBI term reports
 
 `get_term` and `get_report` support exact FBbi and ChEBI term IDs when the server has
@@ -176,6 +199,14 @@ server loads it at startup and rejects incomplete projections or a release that 
 Chemical reports accept the pageable `chemical_roles` section. The exporter includes the chemical-to-role
 associations displayed by the FlyBase website. Regenerate older projections to enable this section,
 and regenerate from the same website release each time you update `FLYBASE_RELEASE`.
+
+The same projection provides `get_term` with `sections.ontology_history` when
+the term occurs in the ten released source ontologies. It includes the OBO
+source link, `alternate_ids`, `is_obsolete`, `replaced_by`, and `consider`.
+The two guidance lists preserve different source tags. An exact primary
+stanza takes precedence, including an obsolete primary ID also listed as an
+alternate by a current term. A uniquely owned alternate ID resolves to its
+primary ID. ChEBI coverage follows the FlyBase role slice.
 
 ### Image reports
 

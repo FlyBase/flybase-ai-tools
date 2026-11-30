@@ -63,6 +63,14 @@ async fn pathway_members_carry_labels() {
             .unwrap()
             .contains("NOTCH SIGNALING PATHWAY CORE COMPONENTS")
     );
+    assert_eq!(n["subgroup_id"], "FBgg0001064");
+    assert_eq!(n["membership"], "derived_grpmember_feature");
+    assert!(
+        n["reference_ids"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("FBrf0253162"))
+    );
 }
 
 #[tokio::test]

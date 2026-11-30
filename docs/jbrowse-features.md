@@ -28,3 +28,17 @@ python3 scripts/build_jbrowse_features.py \
 Check the output SHA-256 and source digests in the receipt before staging. Mount the new immutable file read-only under `FLYBASE_MCP_JBROWSE_FEATURES_PATH`. The app validates the index schema and release and rejects SQLite sidecars. Leave the setting unset on servers without this artifact.
 
 Smoke-test `list_options=true`, the example RepeatMasker query, a rescue fragment at 2L:9359..9408, and the Alliance VCF at 2L:2000362. Compare the output to the same release's indexed assets. Verify that a single-base query at a feature endpoint still returns that record, the adjacent base does not, and paged rows do not repeat or skip.
+
+## Reported variant consequences
+
+For D. melanogaster Release 6 variant predictions associated with an allele or gene ID, use `get_report` with `sections=["variant_consequences"]`. Each item identifies the source variant, its 1-based VCF position, a transcript ID, predicted consequence terms and VEP impact. A variant can affect several transcripts, including transcripts of neighboring genes. When the release lists the variant without transcript predictions, its transcript ID and impact are null and its consequence list is empty. Allele lookups match the VCF’s `allele_ids`. Gene lookups match `allele_of_gene_ids`, the genes of the recorded alleles. An affected transcript of a neighboring gene can appear on a row associated with the allele’s own gene. An empty first page means no VCF rows list the supplied ID in its corresponding field. A later page can be empty when its offset is past the last item. Request this section individually to page with `next_offset`.
+
+The section gives the release and the SHA-256 of the exact compressed VCF used. FlyBase can update the file at the published VCF URL.
+
+Build the report index from the same release VCF as the interval track, then configure its immutable path with `FLYBASE_MCP_VARIANT_CONSEQUENCES_PATH`.
+
+```bash
+python3 scripts/build_variant_consequences.py \
+  --vcf "$website_release_data/VCF/agr_variants/fly-latest.vcf.gz" \
+  --release "$FLYBASE_RELEASE" --output variant-consequences.sqlite
+```

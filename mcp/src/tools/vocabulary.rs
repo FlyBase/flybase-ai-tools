@@ -327,7 +327,7 @@ impl FlyBaseServer {
 
     #[tool(
         name = "get_term",
-        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. Use search_vocabulary to find term IDs by name or synonym. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles."
+        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replacements and separate terms to consider, with a link to the release source. Use search_vocabulary to find term IDs by name or synonym. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles."
     )]
     pub async fn get_term(
         &self,
@@ -353,13 +353,23 @@ impl FlyBaseServer {
     async fn get_term_impl(&self, p: GetTermParams) -> ToolResult<CallToolResult> {
         const T: &str = "get_term";
         let input = p.term_id.trim();
-        let id = canonical_term_id(input).ok_or_else(|| ToolError::InvalidInput {
-            tool: T,
-            arg: "term_id",
-            message: format!(
-                "'{input}' is not a vocabulary term ID such as GO:0007219 or FBbt:00004729"
-            ),
-        })?;
+        let history = self
+            .release_terms
+            .as_ref()
+            .and_then(|catalog| catalog.ontology_history());
+        let id = canonical_term_id(input)
+            .or_else(|| {
+                history
+                    .filter(|h| !h.alternates(input).is_empty())
+                    .map(|_| input.to_owned())
+            })
+            .ok_or_else(|| ToolError::InvalidInput {
+                tool: T,
+                arg: "term_id",
+                message: format!(
+                    "'{input}' is not a vocabulary term ID such as GO:0007219 or FBbt:00004729"
+                ),
+            })?;
         let offset = i64::from(p.offset.unwrap_or(0));
         if offset + 100 > MAX_OFFSET {
             return Err(ToolError::InvalidInput {
@@ -368,7 +378,26 @@ impl FlyBaseServer {
                 message: format!("offset + 100 may not exceed {MAX_OFFSET}"),
             });
         }
-        let ctx = self.report_context(T, id.clone(), 100, offset).await?;
+        let lookup_id = match history
+            .map(|history| history.alternates(&id))
+            .unwrap_or_default()
+        {
+            [] => &id,
+            [owner] => owner,
+            owners => {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "term_id",
+                    message: format!(
+                        "{id} is an alternate ID for multiple terms: {}",
+                        owners.join(", ")
+                    ),
+                });
+            }
+        };
+        let ctx = self
+            .report_context(T, lookup_id.clone(), 100, offset)
+            .await?;
         let rt = CvTerm::for_id(&ctx.id);
         let names: Vec<&str> = rt
             .default_sections()
@@ -395,6 +424,16 @@ impl FlyBaseServer {
                     section_errors.push(name.to_string());
                 }
             }
+        }
+        if let Some((history, file)) = history.and_then(|history| history.get(&ctx.id)) {
+            let source_url = format!(
+                "https://s3ftp.flybase.org/releases/{}/precomputed_files/ontologies/{file}",
+                self.release,
+            );
+            let mut metadata =
+                serde_json::to_value(history).expect("serializable ontology history");
+            metadata["source_url"] = json!(source_url);
+            sections.insert("ontology_history".into(), metadata);
         }
         let label = sections["definition"]["name"]
             .as_str()
