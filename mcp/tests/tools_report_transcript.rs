@@ -172,3 +172,77 @@ async fn polypeptide_external_links() {
             .any(|l| l["database"] == "UniProt/Swiss-Prot" && l["accession"] == "P07207")
     );
 }
+
+#[tokio::test]
+async fn gene_domain_page_keeps_the_transcript_and_protein() {
+    let c = client().await;
+    let args = json!({"id":"FBgn0004647","sections":["protein_domains"],"limit_per_section":2});
+    let result = call(&c, "get_report", args.clone()).await;
+    let page = &result["sections"]["protein_domains"];
+    assert_eq!(page["next_offset"], 2);
+    let product = call(
+        &c,
+        "get_report",
+        json!({"id":"FBpp0070483", "sections":["domains"], "limit_per_section":3}),
+    )
+    .await;
+    let hits = &product["sections"]["domains"]["items"];
+    for index in 0..2 {
+        let row = &page["items"][index];
+        assert_eq!(row["transcript_id"], "FBtr0070507");
+        assert_eq!(row["protein_id"], "FBpp0070483");
+        assert_eq!(row["domain"], hits[index]);
+    }
+    let mut continuation = args;
+    continuation["offset"] = page["next_offset"].clone();
+    let next = call(&c, "get_report", continuation).await;
+    assert_eq!(
+        next["sections"]["protein_domains"]["items"][0]["domain"],
+        hits[2]
+    );
+}
+
+#[tokio::test]
+async fn all_cad_rb_products_are_reported_even_without_domain_annotations() {
+    let c = client().await;
+    let result = call(
+        &c,
+        "get_report",
+        json!({
+            "id":"FBgn0000251", "sections":["protein_domains"], "limit_per_section":100
+        }),
+    )
+    .await;
+    let rb: Vec<_> = result["sections"]["protein_domains"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["transcript_id"] == "FBtr0081413")
+        .collect();
+    assert!(
+        rb.iter()
+            .any(|row| row["protein_id"] == "FBpp0002383" && row["domain"].is_null())
+    );
+    assert!(
+        rb.iter()
+            .any(|row| row["protein_id"] == "FBpp0089336" && row["domain"]["start"].is_number())
+    );
+    let domainless = call(
+        &c,
+        "get_report",
+        json!({"id":"FBpp0002383","sections":["domains"]}),
+    )
+    .await;
+    assert_eq!(domainless["sections"]["domains"]["items"], json!([]));
+    assert_eq!(
+        domainless["sections"]["domains"]["next_offset"],
+        serde_json::Value::Null
+    );
+    let noncoding = call(
+        &c,
+        "get_report",
+        json!({"id":"FBgn0266625","sections":["protein_domains"]}),
+    )
+    .await;
+    assert_eq!(noncoding["sections"]["protein_domains"]["items"], json!([]));
+}

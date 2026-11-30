@@ -235,9 +235,14 @@ pub fn get(name: &str) -> &'static str {
             include_str!("../../sql/queries/report/library/secondary_ids.sql")
         }
         "report/library/synonyms" => include_str!("../../sql/queries/report/library/synonyms.sql"),
-        "report/polypeptide/domains" => {
-            include_str!("../../sql/queries/report/polypeptide/domains.sql")
-        }
+        "report/polypeptide/domains" => concat!(
+            include_str!("../../sql/queries/report/polypeptide/domains.sql"),
+            include_str!("../../sql/queries/report/shared/protein_domain_hits.sql"),
+        ),
+        "report/gene/protein_domains" => concat!(
+            include_str!("../../sql/queries/report/gene/protein_domains.sql"),
+            include_str!("../../sql/queries/report/shared/protein_domain_hits.sql"),
+        ),
         "report/polypeptide/transcript" => {
             include_str!("../../sql/queries/report/polypeptide/transcript.sql")
         }

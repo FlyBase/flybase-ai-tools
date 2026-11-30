@@ -1,6 +1,9 @@
 use crate::backends::cache::ResponseCache;
 use crate::{
-    backends::{chado::Chado, cyto_catalog::CytoRow},
+    backends::{
+        chado::Chado,
+        cyto_catalog::{CytoCatalog, CytoRow},
+    },
     error::{ToolError, ToolResult},
     limits::clamp_limit,
     output::{Envelope, complete, report_link},
@@ -30,12 +33,14 @@ pub struct CytoParams {
     pub feature_types: Option<Vec<FeatureType>>,
     /// Include aberrations (default true). The standard result projects cytological breakpoint bands to estimated spans.
     pub include_aberrations: Option<bool>,
-    /// Keep rows that only partly overlap the range (default true). In the standard search, a filtered page may be short; follow has_more.
+    /// Keep partly overlapping rows (default true). In mapping mode, false retains within and contains. In the standard search, a filtered page may be short; follow has_more.
     pub include_partial: Option<bool>,
     /// Features per page (default 25, max 100); aberrations use the same page size.
     pub limit: Option<u32>,
     /// Omit for the existing overlap search. Set cytology, sequence, or both to select mapping provenance from the release CytoSearch catalog.
     pub mapping_source: Option<MappingSource>,
+    /// Band names only and requires mapping_source. Select chado (default) or the website estimate for the query window.
+    pub band_source: Option<BandSource>,
     /// For mapping_source only. Select native mapping classes. Omit for all classes matching the requested source.
     pub mapping_classes: Option<Vec<MappingClass>>,
     /// Features, aberrations, or mapping rows to skip.
@@ -48,6 +53,14 @@ pub enum MappingSource {
     Cytology,
     Sequence,
     Both,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BandSource {
+    #[default]
+    Chado,
+    Website,
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -200,11 +213,79 @@ async fn band(tx: &Transaction<'_>, t: &'static str, name: &str) -> ToolResult<B
     })
 }
 
+fn website_range(catalog: &CytoCatalog, location: Loc) -> ToolResult<(Range, Vec<Band>)> {
+    const T: &str = "cytosearch";
+    let find_band = |name: &str| {
+        catalog
+            .website_band(name)
+            .ok_or_else(|| ToolError::NotFound {
+                tool: T,
+                message: format!("no polytene band or grouping named '{name}' in the website map"),
+            })
+    };
+    let projected = match location {
+        Loc::Band(name) => {
+            let window = find_band(&name)?;
+            vec![(name, window)]
+        }
+        Loc::BandRange(first, last) => {
+            let (start, end) = (find_band(&first)?, find_band(&last)?);
+            if !start.precedes(end) {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "location",
+                    message: format!(
+                        "{first}-{last} must be a forward band range on one chromosome arm"
+                    ),
+                });
+            }
+            vec![(first, start), (last, end)]
+        }
+        Loc::Range { .. } => {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "band_source",
+                message: "band_source requires a band name or band range".into(),
+            });
+        }
+    };
+    let bands: Vec<_> = projected
+        .into_iter()
+        .map(|(band, window)| Band {
+            band,
+            level: window.level.into(),
+            arm: window.arm.into(),
+            fmin: window.start - 1,
+            fmax: window.end,
+        })
+        .collect();
+    let range = Range {
+        species: "Dmel".into(),
+        chromosome: bands[0].arm.clone(),
+        fmin: bands[0].fmin,
+        fmax: bands[bands.len() - 1].fmax,
+    };
+    Ok((range, bands))
+}
+
+fn check_width(tool: &'static str, location: &str, range: &Range) -> ToolResult<()> {
+    if range.fmax - range.fmin > MAX_REGION as i64 * 4 {
+        return Err(ToolError::LimitExceeded {
+            tool,
+            message: format!(
+                "{location} spans {} bp; search a subdivision or band instead",
+                range.fmax - range.fmin
+            ),
+        });
+    }
+    Ok(())
+}
+
 #[tool_router(router = tool_router_cyto, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
         name = "cytosearch",
-        description = "Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to estimated genomic windows. The standard result uses Chado sequence coordinates for features and estimated spans from cytological breakpoint bands for aberrations. Standard insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use mapping_source=cytology, sequence, or both to return release CytoSearch mapping rows with optional mapping_classes. Cytology-mapped rows have estimated genomic intervals and include available mapping evidence, while sequence-mapped rows use release catalog coordinates. Page mapping rows with next_offset. Use map_features for other sequence features."
+        description = "Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to estimated genomic windows. The standard result uses Chado sequence coordinates for features and estimated spans from cytological breakpoint bands for aberrations. Standard insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use mapping_source=cytology, sequence, or both to return release CytoSearch mapping rows with optional mapping_classes. Cytology-mapped rows have estimated genomic intervals and include available mapping evidence, while sequence-mapped rows use release catalog coordinates. In mapping mode with a band input, band_source=website uses the released website band window instead of the default Chado estimate. Page mapping rows with next_offset. Use map_features for other sequence features."
     )]
     pub async fn cytosearch(
         &self,
@@ -257,6 +338,16 @@ impl FlyBaseServer {
                 message: "mapping_classes requires mapping_source".into(),
             });
         }
+        if p.band_source.is_some()
+            && (p.mapping_source.is_none() || matches!(loc, Loc::Range { .. }))
+        {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "band_source",
+                message: "band_source requires mapping_source and a band name or band range".into(),
+            });
+        }
+        let band_source = p.band_source.unwrap_or_default();
         let types = p
             .feature_types
             .filter(|t| !t.is_empty())
@@ -266,7 +357,23 @@ impl FlyBaseServer {
         let include_partial = p.include_partial.unwrap_or(true);
         let include_aberrations = p.include_aberrations.unwrap_or(true);
         let location = p.location.trim().to_string();
-        let (range, bands, rows, ab_rows) = self
+        let (range, bands, rows, ab_rows) = if band_source == BandSource::Website {
+            let catalog = self
+                .cyto_catalog
+                .as_ref()
+                .filter(|catalog| catalog.has_website_bands())
+                .ok_or_else(|| ToolError::BackendUnavailable {
+                    tool: T,
+                    message: format!(
+                        "website cytology band map is unavailable for {}",
+                        self.release
+                    ),
+                })?;
+            let (range, bands) = website_range(catalog, loc)?;
+            check_width(T, &location, &range)?;
+            (range, bands, Vec::new(), Vec::new())
+        } else {
+            self
             .chado
             .heavy(T, async |tx| {
                 let (range, bands): (Range, Vec<Band>) = match loc {
@@ -319,15 +426,7 @@ impl FlyBaseServer {
                         )
                     }
                 };
-                if range.fmax - range.fmin > MAX_REGION as i64 * 4 {
-                    return Err(ToolError::LimitExceeded {
-                        tool: T,
-                        message: format!(
-                            "{location} spans {} bp; search a subdivision or band instead",
-                            range.fmax - range.fmin
-                        ),
-                    });
-                }
+                check_width(T, &location, &range)?;
                 if p.mapping_source.is_some() {
                     return Ok((range, bands, Vec::new(), Vec::new()));
                 }
@@ -351,7 +450,8 @@ impl FlyBaseServer {
                 };
                 Ok((range, bands, rows, ab_rows))
             })
-            .await?;
+            .await?
+        };
         let resolved = json!({
             "chromosome": range.chromosome, "start": range.fmin + 1, "end": range.fmax,
             "bands": bands.iter().map(|b| json!({"band": b.band, "level": b.level, "start": b.fmin + 1, "end": b.fmax})).collect::<Vec<_>>(),
@@ -429,7 +529,7 @@ impl FlyBaseServer {
                     "overlap": native_overlap(row, start, end), "mapping_evidence": entries,
                 })
             }).collect();
-            return Ok(Envelope::new(T, &self.release)
+            let env = Envelope::new(T, &self.release)
                 .summary(format!(
                     "{location} resolves to {}:{start}..{end}: {} mapping row(s).",
                     range.chromosome,
@@ -452,8 +552,12 @@ impl FlyBaseServer {
                 .field("mapping_source", json!(source))
                 .field("rows", json!(rows))
                 .field("offset", json!(offset))
-                .field("next_offset", json!(next_offset))
-                .finish());
+                .field("next_offset", json!(next_offset));
+            return Ok(if bands.is_empty() {
+                env.finish()
+            } else {
+                env.field("band_source", json!(band_source)).finish()
+            });
         }
         // Partial hits are filtered after the fetch, so a page may come back short when they are excluded; has_more still tells the caller to continue.
         let has_more = rows.len() as i64 > limit;

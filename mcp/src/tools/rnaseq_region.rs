@@ -1,5 +1,5 @@
 use crate::{
-    backends::rnaseq_region::{SignalDataset, TOOL},
+    backends::rnaseq_region::{SignalDataset, SignalWindow, TOOL},
     error::ToolError,
     output::{Envelope, complete, report_link},
     server::FlyBaseServer,
@@ -14,6 +14,7 @@ use std::time::Instant;
 
 const MAX_SPAN: i64 = 100_000;
 const MAX_RUN_SPAN: i64 = 2_048;
+const MAX_REGIONS: usize = 20;
 const UNITS: &str = "modENCODE linear RNA-seq signal (FlyBase mapper integer scale)";
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq)]
@@ -33,6 +34,9 @@ pub(crate) struct SignalParams {
     start: Option<i64>,
     /// Last base, inclusive. The maximum span is 100,000 bases for means and 2,048 bases for runs.
     end: Option<i64>,
+    /// Ordered windows for means. Supply 1–20 windows totaling at most 100,000 bases.
+    /// Repeated and overlapping windows return separate rows. Omit the top-level interval fields.
+    regions: Option<Vec<SignalWindow>>,
     /// modENCODE dataset. Defaults to developmental stages (celniker_wiggle).
     dataset: Option<SignalDataset>,
     /// Mean across the interval for every sample, or exact inclusive signal runs for one sample.
@@ -54,52 +58,109 @@ impl SignalParams {
                 message: "provide a complete interval, or set list_options=true".into(),
             });
         };
-        let chromosome = chromosome.trim().to_ascii_uppercase();
-        // Release 6 reference chromosome-arm lengths (dos Santos et al., 2015, Table 2).
-        let length = match chromosome.as_str() {
-            "2L" => 23_513_712,
-            "2R" => 25_286_936,
-            "3L" => 28_110_227,
-            "3R" => 32_079_331,
-            "X" => 23_542_271,
-            "4" => 1_348_131,
-            _ => {
-                return Err(ToolError::InvalidInput {
-                    tool: TOOL,
-                    arg: "chromosome",
-                    message: "use a Dmel chromosome arm: 2L, 2R, 3L, 3R, X or 4".into(),
-                });
-            }
-        };
-        if start < 1 || end < start || end > length {
-            return Err(ToolError::InvalidInput {
-                tool: TOOL,
-                arg: "start/end",
-                message: format!(
-                    "use 1-based inclusive coordinates between 1 and {length}, with start <= end"
-                ),
-            });
-        }
         let max_span = if self.mode == Some(Mode::Runs) {
             MAX_RUN_SPAN
         } else {
             MAX_SPAN
         };
-        if end - start + 1 > max_span {
-            return Err(ToolError::LimitExceeded {
+        let region = validate_window(chromosome, start, end, max_span)?;
+        Ok((region.chromosome, region.start, region.end))
+    }
+
+    fn ordered_windows(&self, windows: &[SignalWindow]) -> Result<Vec<SignalWindow>, ToolError> {
+        if self.chromosome.is_some()
+            || self.start.is_some()
+            || self.end.is_some()
+            || self.sample.is_some()
+            || self.mode == Some(Mode::Runs)
+        {
+            return Err(ToolError::InvalidInput {
                 tool: TOOL,
-                message: format!("region exceeds {max_span} bases; narrow the interval"),
+                arg: "regions",
+                message: "use regions for means without a sample or top-level interval".into(),
             });
         }
-        Ok((chromosome, start, end))
+        if windows.is_empty() {
+            return Err(ToolError::InvalidInput {
+                tool: TOOL,
+                arg: "regions",
+                message: "provide at least one window".into(),
+            });
+        }
+        if windows.len() > MAX_REGIONS {
+            return Err(ToolError::LimitExceeded {
+                tool: TOOL,
+                message: format!("use at most {MAX_REGIONS} windows"),
+            });
+        }
+        let regions = windows
+            .iter()
+            .map(|window| validate_window(&window.chromosome, window.start, window.end, MAX_SPAN))
+            .collect::<Result<Vec<_>, _>>()?;
+        let span = regions
+            .iter()
+            .map(|window| window.end - window.start + 1)
+            .sum::<i64>();
+        if span > MAX_SPAN {
+            return Err(ToolError::LimitExceeded {
+                tool: TOOL,
+                message: format!("combined region span exceeds {MAX_SPAN} bases"),
+            });
+        }
+        Ok(regions)
     }
+}
+
+fn validate_window(
+    chromosome: &str,
+    start: i64,
+    end: i64,
+    max_span: i64,
+) -> Result<SignalWindow, ToolError> {
+    let chromosome = chromosome.trim().to_ascii_uppercase();
+    // Release 6 reference chromosome-arm lengths (dos Santos et al., 2015, Table 2).
+    let length = match chromosome.as_str() {
+        "2L" => 23_513_712,
+        "2R" => 25_286_936,
+        "3L" => 28_110_227,
+        "3R" => 32_079_331,
+        "X" => 23_542_271,
+        "4" => 1_348_131,
+        _ => {
+            return Err(ToolError::InvalidInput {
+                tool: TOOL,
+                arg: "chromosome",
+                message: "use a Dmel chromosome arm: 2L, 2R, 3L, 3R, X or 4".into(),
+            });
+        }
+    };
+    if start < 1 || end < start || end > length {
+        return Err(ToolError::InvalidInput {
+            tool: TOOL,
+            arg: "start/end",
+            message: format!(
+                "use 1-based inclusive coordinates between 1 and {length}, with start <= end"
+            ),
+        });
+    }
+    if end - start + 1 > max_span {
+        return Err(ToolError::LimitExceeded {
+            tool: TOOL,
+            message: format!("region exceeds {max_span} bases; narrow the interval"),
+        });
+    }
+    Ok(SignalWindow {
+        chromosome,
+        start,
+        end,
+    })
 }
 
 #[tool_router(router = tool_router_rnaseq_region, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
         name = "rnaseq_by_region",
-        description = "Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index."
+        description = "Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index."
     )]
     pub(crate) async fn rnaseq_by_region(
         &self,
@@ -121,6 +182,7 @@ impl FlyBaseServer {
                     || params.chromosome.is_some()
                     || params.start.is_some()
                     || params.end.is_some()
+                    || params.regions.is_some()
                 {
                     return Err(ToolError::InvalidInput {
                         tool: TOOL,
@@ -139,6 +201,30 @@ impl FlyBaseServer {
                     .field("coordinate_system", json!("1-based inclusive"))
                     .field("units", json!(UNITS))
                     .field("maximum_span", json!({"mean":MAX_SPAN,"runs":MAX_RUN_SPAN}))
+                    .field("maximum_regions", json!(MAX_REGIONS))
+                    .finish());
+            }
+            let dataset = params.dataset.unwrap_or_default();
+            let envelope = |report: &str, mode: Mode| {
+                Envelope::new(TOOL, &self.release)
+                    .link("dataset_report", report_link(report))
+                    .field("dataset", json!(dataset))
+                    .field("species", json!("Dmel"))
+                    .field("assembly", json!("Dmel Release 6"))
+                    .field("units", json!(UNITS))
+                    .field("coordinate_system", json!("1-based inclusive"))
+                    .field("mode", json!(mode))
+            };
+            if let Some(windows) = params.regions.as_deref() {
+                let regions = params.ordered_windows(windows)?;
+                let result = source.window_means(dataset, regions).await?;
+                return Ok(envelope(&result.report, Mode::Mean)
+                    .summary(format!(
+                        "RNA-seq signal means across {} supplied windows.",
+                        result.windows.len()
+                    ))
+                    .field("subsets", json!(result.subsets))
+                    .field("regions", json!(result.windows))
                     .finish());
             }
             let (chromosome, start, end) = params.interval()?;
@@ -151,7 +237,6 @@ impl FlyBaseServer {
                         .into(),
                 });
             }
-            let dataset = params.dataset.unwrap_or_default();
             let result = source
                 .signals(
                     dataset,
@@ -161,18 +246,10 @@ impl FlyBaseServer {
                     params.sample.clone(),
                 )
                 .await?;
-            let envelope = Envelope::new(TOOL, &self.release)
-                .link("dataset_report", report_link(&result.report))
-                .field("dataset", json!(dataset))
-                .field("species", json!("Dmel"))
-                .field("assembly", json!("Dmel Release 6"))
-                .field("units", json!(UNITS))
-                .field("coordinate_system", json!("1-based inclusive"))
-                .field("mode", json!(mode))
-                .field(
-                    "region",
-                    json!({"chromosome": chromosome, "start":start, "end":end}),
-                );
+            let envelope = envelope(&result.report, mode).field(
+                "region",
+                json!({"chromosome": chromosome, "start":start, "end":end}),
+            );
             if let Some(sample) = params.sample {
                 let status = if result.runs.is_some() {
                     "indexed"

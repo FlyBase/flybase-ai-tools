@@ -1,5 +1,9 @@
 //! Release-matched regional catalogs used by the public FlyBase CytoSearch.
+mod native_bands;
+
 use anyhow::{Context, ensure};
+pub use native_bands::BandWindow;
+use native_bands::NativeBands;
 use regex::Regex;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -16,7 +20,7 @@ struct Manifest {
     files: HashMap<String, FileEntry>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 struct FileEntry {
     bytes: u64,
     sha256: String,
@@ -24,6 +28,7 @@ struct FileEntry {
 
 pub struct CytoCatalog {
     arms: HashMap<&'static str, String>,
+    native_bands: Option<NativeBands>,
 }
 
 pub struct CytoRow<'a> {
@@ -55,27 +60,20 @@ impl CytoCatalog {
                 .files
                 .get(&name)
                 .context("missing CytoSearch arm")?;
-            ensure!(
-                entry.bytes > 0 && entry.bytes <= remaining,
-                "invalid CytoSearch catalog size for {arm}"
-            );
+            let bytes = read_member(root, &name, entry, remaining)?;
             remaining -= entry.bytes;
-            let file = File::open(root.join(&name)).with_context(|| format!("open {name}"))?;
-            let info = file.metadata()?;
-            ensure!(
-                info.is_file() && info.len() == entry.bytes,
-                "CytoSearch catalog size mismatch for {arm}"
-            );
-            let mut bytes = Vec::new();
-            file.take(entry.bytes + 1).read_to_end(&mut bytes)?;
-            ensure!(
-                bytes.len() as u64 == entry.bytes
-                    && entry.sha256 == format!("{:x}", Sha256::digest(&bytes)),
-                "CytoSearch catalog checksum mismatch for {arm}"
-            );
             arms.insert(arm, String::from_utf8(bytes)?);
         }
-        Ok(Self { arms })
+        let native_bands = NativeBands::load(root, release, &manifest)?;
+        Ok(Self { arms, native_bands })
+    }
+
+    pub fn has_website_bands(&self) -> bool {
+        self.native_bands.is_some()
+    }
+
+    pub fn website_band(&self, name: &str) -> Option<BandWindow> {
+        self.native_bands.as_ref()?.lookup(name)
     }
 
     pub fn supports(&self, arm: &str) -> bool {
@@ -132,6 +130,32 @@ impl CytoCatalog {
     }
 }
 
+fn read_member(
+    root: &Path,
+    name: &str,
+    entry: &FileEntry,
+    maximum: u64,
+) -> anyhow::Result<Vec<u8>> {
+    ensure!(
+        entry.bytes > 0 && entry.bytes <= maximum,
+        "invalid CytoSearch catalog size for {name}"
+    );
+    let file = File::open(root.join(name)).with_context(|| format!("open {name}"))?;
+    let info = file.metadata()?;
+    ensure!(
+        info.is_file() && info.len() == entry.bytes,
+        "CytoSearch catalog size mismatch for {name}"
+    );
+    let mut bytes = Vec::new();
+    file.take(entry.bytes + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 == entry.bytes
+            && entry.sha256 == format!("{:x}", Sha256::digest(&bytes)),
+        "CytoSearch catalog checksum mismatch for {name}"
+    );
+    Ok(bytes)
+}
+
 fn native_bounds(text: &str) -> Option<(i64, i64)> {
     static LOCATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9\-][.0-9,\-]+").unwrap());
     static RANGE: LazyLock<Regex> =
@@ -157,6 +181,7 @@ mod tests {
         );
         let catalog = CytoCatalog {
             arms: HashMap::from([("X", text.into())]),
+            native_bands: None,
         };
         let hits: Vec<_> = catalog
             .scan("X", 20, 35, |s| s.starts_with("cyto"))

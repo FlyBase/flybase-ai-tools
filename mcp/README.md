@@ -160,8 +160,16 @@ them in one response. For example, query `location="91A1"` and
 `mapping_classes=["gene", "insertion", "inversion_breakpoint"]`. Send the same
 selectors and the returned `next_offset` for the next page.
 
-Band queries use the Chado chromosome-band projection to set the window. Rows
-come from the same six arm catalogs used by the native FlyBase website. Their
+Band queries use the Chado chromosome-band projection by default. Add
+`band_source="website"` to use the CytoSearch website's estimated window for a
+polytene band, subdivision, division, or forward range on one arm. The
+response identifies the projection as `band_source`. For example, with
+`location="21A"`, the website window is `2L:7525..22221` in FB2026_03.
+Set `include_partial=false` to keep rows within or containing the window.
+Supply an explicit genomic interval when you already know the desired
+bounds.
+
+Rows come from the six arm catalogs used by the FlyBase website. Their
 cytological labels and location strings preserve the catalog's text. A
 cytology-mapped row's start and end are estimated from its cytology; the
 underlying mapping can be based on microscopy, relative molecular mapping, or
@@ -173,7 +181,10 @@ catalog covers 2L, 2R, 3L, 3R, 4 and X.
 To enable these selectors, mount the matching website release's
 `cytosearch/regions` directory read-only and set `FLYBASE_MCP_CYTO_CATALOG_DIR`.
 It must contain the native `cytosearch-regions.json` manifest and its six TSV
-files. The service checks the release, sizes, and SHA-256 digests at startup.
+files. To enable the website band projection, include `query-gbrowse.json`
+and `genome-cyto-seq.txt` from the same release's website query/gbrowse
+artifact. The service checks the release, sizes, and SHA-256 digests at
+startup.
 
 ### Imaging Methods and ChEBI term reports
 
