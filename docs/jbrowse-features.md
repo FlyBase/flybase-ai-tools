@@ -42,3 +42,22 @@ python3 scripts/build_variant_consequences.py \
   --vcf "$website_release_data/VCF/agr_variants/fly-latest.vcf.gz" \
   --release "$FLYBASE_RELEASE" --output variant-consequences.sqlite
 ```
+
+## Chromatin-state intervals and native track files
+
+On servers with the chromatin data installed, use `chromatin_domains_bg3` or `chromatin_domains_s2` for the published nine-state assignments, or `chromatin_domains_kc` for the five Kc167 color classes. Each returned interval has a `state` string. Kc167 rows also identify the FlyBase domain in `feature_id`. The reported start and end use 1-based inclusive coordinates. The tab-separated source row retains its 0-based start and exclusive end. A gap gives no assignment. These calls return the full overlapping intervals, including portions beyond the requested window. The S2 and BG3 state numbers belong to a different classification than the Kc167 colors. Read the linked dataset report for the state definitions. For example, c7 denotes heterochromatin and c6 denotes Polycomb-mediated repression.
+
+For example, querying S2 at `2L:5162` returns state `7`, and the next base belongs to state `6`. The S2 and BG3 artifact links download the original BED files. Kc167 links to the curated FlyBase dataset that supplies its feature locations and color assignments.
+
+The `native_track_config` link in `list_options` opens the public JBrowse 2 JSON configuration. Find a track in `tracks` by `trackId` or `name`. In a Gff3TabixAdapter, read `adapter.gffGzLocation.uri`. In a VcfTabixAdapter, read `adapter.vcfGzLocation.uri`. Both carry the matching tabix index in `adapter.index.location.uri`. Resolve relative URIs against the configuration URL. Use this route for chromosomes and tracks beyond the MCP's named interval choices. [FlyBase Dmel track configuration](https://flybase.org/jbrowse2/dmel/config.json)
+
+To add the chromatin tracks, place the two FlyBase-associated files `r6_liftedover_DataS5_Chromatin9state.S2.bed.gz` and `r6_liftedover_DataS5_Chromatin9state.BG3.bed.gz` and the Kc167 export in one directory. The following commands export the release's Kc167 assignments and build one index with all six tracks.
+
+```bash
+psql "$CHADO_URL" -v ON_ERROR_STOP=1 -XAt -F $'\t' -f scripts/export_kc_chromatin_states.sql \
+  > "$state_dir/Chromatin_types_NKI.Kc167.tsv"
+python3 scripts/build_jbrowse_features.py --source-root "$website_release_data" \
+  --chromatin-dir "$state_dir" --release "$FLYBASE_RELEASE" --output jbrowse-features.sqlite
+```
+
+Download the nine-state files from the source links on the interval results or directly from FlyBase. [S2 BED](https://s3ftp.flybase.org/flybase/associated_files/r6_liftedover_DataS5_Chromatin9state.S2.bed.gz) · [BG3 BED](https://s3ftp.flybase.org/flybase/associated_files/r6_liftedover_DataS5_Chromatin9state.BG3.bed.gz) · [Kc167 collection](https://flybase.org/reports/FBlc0000187)

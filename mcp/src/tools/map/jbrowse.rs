@@ -44,7 +44,9 @@ pub(super) async fn run(server: &FlyBaseServer, params: MapParams) -> ToolResult
         })?;
     if params.list_options.unwrap_or(false) {
         return Ok(Envelope::new(TOOL, &server.release)
-            .summary("Use one of these track IDs with a Dmel Release 6 region.")
+            .summary("Use one of these track IDs for an interval query. The native track configuration lists other viewer tracks and their data sources.")
+            .link("native_track_config", "https://flybase.org/jbrowse2/dmel/config.json".into())
+            .link("track_guide", "https://wiki.flybase.org/wiki/FlyBase:JBrowse_Tracks".into())
             .field("source", json!("jbrowse"))
             .field("assembly", json!("Dmel Release 6"))
             .field("coordinate_system", json!("1-based inclusive"))
@@ -111,12 +113,23 @@ pub(super) async fn run(server: &FlyBaseServer, params: MapParams) -> ToolResult
         }
     })??;
 
-    Ok(Envelope::new(TOOL, &server.release)
-        .summary(format!(
-            "{} {} record(s) overlapping {}:{}..{}.",
-            page.records.len(), track.id, region.chromosome, region.start, region.end
-        ))
-        .link("artifact", track.url.clone())
+    let mut result = Envelope::new(TOOL, &server.release).summary(format!(
+        "{} {} record(s) overlapping {}:{}..{}.",
+        page.records.len(),
+        track.id,
+        region.chromosome,
+        region.start,
+        region.end
+    ));
+    if track.has_artifact_url() {
+        result = result.link("artifact", track.url.clone());
+    }
+    if let Some(id) = track.state_dataset() {
+        result = result
+            .field("dataset_id", json!(id))
+            .link("dataset_report", crate::output::report_link(id));
+    }
+    Ok(result
         .field("source", json!("jbrowse"))
         .field("track", json!(track))
         .field("assembly", json!("Dmel Release 6"))
@@ -169,6 +182,15 @@ mod tests {
             "insert into tracks values ('repeat_region','Repeat region','gff3','https://flybase-jbrowse.s3.amazonaws.com/gff/repeat_region.gff.gz',?1,500)",
             ["0".repeat(64)],
         ).unwrap();
+        rows.execute(
+            "insert into tracks values ('chromatin_domains_kc','Kc167','chado_tsv','https://flybase.org/reports/FBlc0000187',?1,12)",
+            ["1".repeat(64)],
+        ).unwrap();
+        rows.execute(
+            "insert into records values ('chromatin_domains_kc','2L',11,1,22,null,?1)",
+            ["2L\t10\t22\tBLACK\tFBsf0000577755"],
+        )
+        .unwrap();
         let native = format!(
             "2L\tRepeatMasker\tmatch\t10\t509\t.\t+\t.\tID={}",
             "r".repeat(180_000)
@@ -213,7 +235,32 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-        assert_eq!(catalog["tracks"][0]["id"], "repeat_region");
+        assert_eq!(catalog["tracks"][0]["id"], "chromatin_domains_kc");
+        assert_eq!(catalog["tracks"][1]["id"], "repeat_region");
+        assert_eq!(
+            catalog["links"]["native_track_config"],
+            "https://flybase.org/jbrowse2/dmel/config.json"
+        );
+        for (base, count) in [(10, 0), (11, 1), (22, 1), (23, 0)] {
+            let result = server
+                .map_features(call(json!({
+                    "source":"jbrowse","track":"chromatin_domains_kc",
+                    "region":{"chromosome":"2L","start":base,"end":base}
+                })))
+                .await
+                .unwrap()
+                .structured_content
+                .unwrap();
+            assert_eq!(result["records"].as_array().unwrap().len(), count);
+            if count == 1 {
+                assert_eq!(result["records"][0]["state"], "BLACK");
+                assert_eq!(result["records"][0]["feature_id"], "FBsf0000577755");
+                assert_eq!(
+                    result["links"]["dataset_report"],
+                    "https://flybase.org/reports/FBlc0000187"
+                );
+            }
+        }
         let query = |start, offset| {
             json!({
                 "source":"jbrowse","track":"repeat_region",
