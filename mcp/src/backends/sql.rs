@@ -99,6 +99,9 @@ pub fn get(name: &str) -> &'static str {
         "report/allele/transgenic_product_class" => {
             include_str!("../../sql/queries/report/allele/transgenic_product_class.sql")
         }
+        "report/balancer/secondary_ids" => {
+            include_str!("../../sql/queries/report/balancer/secondary_ids.sql")
+        }
         "report/balancer/components" => {
             include_str!("../../sql/queries/report/balancer/components.sql")
         }
@@ -217,6 +220,9 @@ pub fn get(name: &str) -> &'static str {
         "report/library/props" => include_str!("../../sql/queries/report/library/props.sql"),
         "report/library/references" => {
             include_str!("../../sql/queries/report/library/references.sql")
+        }
+        "report/library/secondary_ids" => {
+            include_str!("../../sql/queries/report/library/secondary_ids.sql")
         }
         "report/library/synonyms" => include_str!("../../sql/queries/report/library/synonyms.sql"),
         "report/polypeptide/domains" => {

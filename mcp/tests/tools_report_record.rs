@@ -247,3 +247,27 @@ async fn composite_segment_preserves_order_and_orientation() {
             .any(|p| p["url"] == "https://flybase.org/api/sequence/id/FBms0000011/compiled")
     );
 }
+
+#[tokio::test]
+async fn secondary_ids_belong_to_the_report_owner() {
+    let c = client().await;
+    for (id, offset, items, next) in [
+        ("FBba0000095", 0, json!(["FBba0000134"]), json!(1)),
+        ("FBba0000095", 1, json!(["FBba0000148"]), json!(null)),
+        ("FBlc0003489", 0, json!(["FBlc0000045"]), json!(null)),
+        ("FBlc0003490", 0, json!(["FBlc0000045"]), json!(null)),
+        ("FBlc0000001", 0, json!([]), json!(null)),
+    ] {
+        let data = call(
+            &c,
+            "get_report",
+            json!({"id":id, "sections":["secondary_ids"],
+            "limit_per_section":1,"offset":offset}),
+        )
+        .await;
+        let section = &data["sections"]["secondary_ids"];
+        assert_eq!(section["items"], items, "{id} at {offset}");
+        assert_eq!(section["next_offset"], next);
+        assert_eq!(section["has_more"], !next.is_null());
+    }
+}
