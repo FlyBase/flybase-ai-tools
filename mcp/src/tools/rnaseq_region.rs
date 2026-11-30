@@ -261,7 +261,10 @@ impl FlyBaseServer {
                     );
                 }
                 let units = params.dataset.map(SignalDataset::units).unwrap_or_else(|| {
-                    if source.native_tracks.is_empty() {
+                    if datasets
+                        .iter()
+                        .all(|dataset| dataset["units"] == SignalDataset::CelnikerWiggle.units())
+                    {
                         SignalDataset::CelnikerWiggle.units()
                     } else {
                         "see units for each dataset"

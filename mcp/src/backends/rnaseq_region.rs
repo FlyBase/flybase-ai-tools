@@ -172,6 +172,10 @@ impl RegionSignals {
                     |row| row.get(0),
                 )?;
                 native_tracks = serde_json::from_str(&text)?;
+                ensure!(
+                    !native_tracks.is_empty(),
+                    "empty native signal track catalog"
+                );
                 let text: String = db.query_row(
                     "SELECT value FROM settings WHERE name = 'reference_lengths'",
                     [],
@@ -706,9 +710,9 @@ mod tests {
             TestDir(std::env::temp_dir().join(format!("flybase-starts-{}", rand::random::<u64>())));
         fs::create_dir(&dir.0).unwrap();
         let path = dir.0.join("linear.cat");
-        let mut cat = String::from("# signal\n0 0\n9 20\n10 0\n500 0\n# offsets\n");
+        let mut cat = String::from("# signal\n5 0\n9 20\n10 0\n499 30\n500 0\n# offsets\n");
         let table = cat.len();
-        cat.push_str("0 9\n");
+        cat.push_str("5 9\n");
         fs::write(&path, &cat).unwrap();
         let mut catalogs = BTreeMap::new();
         for (dataset, sample, strand) in [
@@ -776,6 +780,35 @@ mod tests {
                     start: 1,
                     end: 1,
                     value: 0
+                }]
+            );
+            let windows = [1, 10, 500]
+                .into_iter()
+                .map(|base| SignalWindow {
+                    chromosome: "2L".into(),
+                    start: base,
+                    end: base,
+                })
+                .collect();
+            let averages = source.window_means(dataset, windows).await.unwrap();
+            assert_eq!(
+                averages
+                    .windows
+                    .iter()
+                    .map(|window| window.signals[sample])
+                    .collect::<Vec<_>>(),
+                [0., 20., 30.]
+            );
+            let last = source
+                .signals(dataset, "2L".into(), 500, 500, Some(sample.into()))
+                .await
+                .unwrap();
+            assert_eq!(
+                last.runs.unwrap(),
+                vec![Run {
+                    start: 500,
+                    end: 500,
+                    value: 30
                 }]
             );
             let missing = source

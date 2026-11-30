@@ -69,19 +69,25 @@ def native_tracks(path, release, config):
     if catalog["release"] != release:
         raise ValueError("Native signal track metadata release mismatch")
     result = {}
-    directories = {s["directory"] for s in catalog["sources"].values()}
+    # These tracks already have modENCODE regional queries or categorical interval retrieval.
+    other_sources = {"modencode_30devstages", "modencode_tissues_stranded",
+                     "chromatin_domains_kc", "chromatin_domains_s2", "chromatin_domains_bg3"}
+    other_sources.update(directory for directory, _, _ in DATASETS.values())
     configured = {}
     for selector, section in re.findall(r"^\[tracks\.([^]]+)\][ \t]*\n(.*?)(?=^\[|\Z)", config, re.M | re.S):
         directory = re.search(r"^datadir\s*=\s*/data/TopoView/([^\n]+?)/\s*$", section, re.M)
         if directory:
             configured[selector] = directory.group(1)
-    expected = {selector for selector, directory in configured.items() if directory in directories}
-    if set(catalog["tracks"]) != expected:
+    expected = {selector for selector, directory in configured.items() if directory not in other_sources}
+    if not expected or set(catalog["tracks"]) != expected:
         raise ValueError("Native track catalog and configured selectors differ")
     for selector, track in catalog["tracks"].items():
         source = catalog["sources"][track["source"]]
         names = displayed_samples(config, selector, source["directory"], r"[A-Za-z0-9_.+%@-]{1,128}")
-        if names != list(track["samples"]):
+        samples = track["samples"]
+        if not isinstance(samples, dict) or not all(isinstance(value, str) and value for value in samples.values()):
+            raise ValueError(f"Invalid native sample mapping for {selector}")
+        if names != list(samples):
             raise ValueError(f"Native sample membership or order changed for {selector}")
         result[selector] = {**source, **track, "track": selector}
     return result
