@@ -24,6 +24,8 @@ pub struct ReportParams {
     pub id: String,
     /// Sections to return. Omit for the type's default summary set. Pass list_options=true to see valid names.
     pub sections: Option<Vec<String>>,
+    /// For the bibliography section alone, select an exact publication group from its groups list. Omit for all publications in native report order.
+    pub bibliography_group: Option<String>,
     /// Max items per list section (default 25, max 100).
     pub limit_per_section: Option<u32>,
     /// Rows to skip when requesting one pageable section. Use the returned next_offset to continue.
@@ -36,7 +38,7 @@ pub struct ReportParams {
 impl FlyBaseServer {
     #[tool(
         name = "get_report",
-        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
+        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression summary ribbons and the testis-specificity index. Gene, transcript, polypeptide, balancer and library reports can also provide a grouped release bibliography with publication IDs, titles, short citations and years. Select bibliography and omit bibliography_group to obtain all publications and the available groups, including any representative list. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
     )]
     pub async fn get_report(
         &self,
@@ -67,19 +69,41 @@ impl FlyBaseServer {
             arg: "id",
             message: format!("'{input}' is not a FlyBase ID prefix this server knows"),
         })?;
+        let bibliography = self
+            .bibliography
+            .as_ref()
+            .filter(|_| crate::backends::report_bibliography::supported(&input));
+        let mut optional_sections = rt.optional_sections().to_vec();
+        let mut offset_sections = rt.offset_sections().to_vec();
+        if bibliography.is_some() {
+            optional_sections.push("bibliography");
+            offset_sections.push("bibliography");
+        }
+        if p.bibliography_group.is_some()
+            && !p
+                .sections
+                .as_ref()
+                .is_some_and(|s| s.len() == 1 && s[0] == "bibliography")
+        {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "bibliography_group",
+                message: "request the bibliography section alone when selecting a group".into(),
+            });
+        }
         if p.list_options.unwrap_or(false) {
             return Ok(Envelope::new(T, &self.release)
                 .summary(format!("{} report sections.", rt.name()))
                 .field("type", json!(rt.name()))
                 .field("default_sections", json!(rt.default_sections()))
-                .field("optional_sections", json!(rt.optional_sections()))
-                .field("pageable_sections", json!(rt.offset_sections()))
+                .field("optional_sections", json!(optional_sections))
+                .field("pageable_sections", json!(offset_sections))
                 .finish());
         }
         let valid: Vec<&str> = rt
             .default_sections()
             .iter()
-            .chain(rt.optional_sections())
+            .chain(&optional_sections)
             .copied()
             .collect();
         let wanted: Vec<String> = match &p.sections {
@@ -104,19 +128,19 @@ impl FlyBaseServer {
             }
         }
         let pageable = match wanted.as_slice() {
-            [section] if rt.offset_sections().contains(&section.as_str()) => Some(section.as_str()),
+            [section] if offset_sections.contains(&section.as_str()) => Some(section.as_str()),
             _ => None,
         };
         if p.offset.is_some() && pageable.is_none() {
             return Err(ToolError::InvalidInput {
                 tool: T,
                 arg: "offset",
-                message: if rt.offset_sections().is_empty() {
+                message: if offset_sections.is_empty() {
                     format!("{} reports have no pageable sections", rt.name())
                 } else {
                     format!(
                         "request one of these sections alone when paging: {}",
-                        rt.offset_sections().join(", ")
+                        offset_sections.join(", ")
                     )
                 },
             });
@@ -167,7 +191,18 @@ impl FlyBaseServer {
         let futs = wanted.iter().map(|name| {
             let rt = &rt;
             let ctx = &ctx;
-            async move { (name.clone(), rt.section(ctx, name).await) }
+            let group = p.bibliography_group.as_deref().unwrap_or("all");
+            async move {
+                let result = match (name.as_str(), bibliography) {
+                    ("bibliography", Some(index)) => {
+                        index
+                            .page(ctx.id.clone(), group.to_owned(), ctx.offset, ctx.limit)
+                            .await
+                    }
+                    _ => rt.section(ctx, name).await,
+                };
+                (name.clone(), result)
+            }
         });
         let (results, location) =
             futures::join!(futures::future::join_all(futs), rt.location(&ctx));
@@ -181,7 +216,13 @@ impl FlyBaseServer {
                 Ok(v) => {
                     sections.insert(name, v);
                 }
-                Err(e @ ToolError::NotFound { .. }) => return Err(e),
+                Err(e @ ToolError::NotFound { .. })
+                | Err(
+                    e @ ToolError::InvalidInput {
+                        arg: "bibliography_group",
+                        ..
+                    },
+                ) => return Err(e),
                 Err(e) => {
                     tracing::warn!(tool = T, id = %id, section = %name, error = %e, "section failed");
                     sections.insert(name.clone(), section_error(&e));
@@ -239,7 +280,7 @@ impl FlyBaseServer {
             env = env.field("resolved_from", json!(from));
         }
         env.finish_with_truncation(|body| {
-            shrink_report(body, pageable, rt.offset_sections(), ctx.offset)
+            shrink_report(body, pageable, &offset_sections, ctx.offset)
         })
     }
 }

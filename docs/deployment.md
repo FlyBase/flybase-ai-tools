@@ -26,6 +26,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_PRECOMPUTED_PATH` | `/data/precomputed.sqlite` | Optional. Read-only, release-matched index for Batch Download files. See [Precomputed files](#precomputed-files). |
 | `FLYBASE_MCP_RNASEQ_REGION_DIR` | `/data/rnaseq-region` | Optional directory containing the release's regional RNA-seq index and two signal catalogs. See [Regional RNA-seq data](#regional-rna-seq-data). |
 | `FLYBASE_MCP_BULK_SEQUENCE_PATH` | `/data/bulk-sequence.sqlite` | Optional release index for bulk FASTA requests. See [Bulk FASTA data](#bulk-fasta-data). |
+| `FLYBASE_MCP_REPORT_BIBLIOGRAPHY_PATH` | `/data/report-bibliography.sqlite` | Optional grouped publication lists on gene, transcript, polypeptide, balancer and library reports. See [Report bibliographies](#report-bibliographies). |
 | `FLYBASE_MCP_CURATED_EXPRESSION_PATH` | `/data/curated-expression.sqlite` | Optional release index for the gene report’s `expression` section. See [Curated gene expression](#curated-gene-expression). |
 | `FLYBASE_MCP_QUANTITATIVE_EXPRESSION_PATH` | `/data/quantitative-expression.sqlite` | Optional release index for classic FlyAtlas microarray, Knoblich and the five FlyAtlas2/modENCODE RNA-seq profiles. |
 | `FLYBASE_MCP_EXPRESSION_BARGRAPHS_PATH` | `/data/expression-bargraphs.sqlite` | Optional release projection for the quantitative Fly Cell Atlas and four microRNA profiles. |
@@ -241,6 +242,18 @@ python3 scripts/build_bulk_sequence.py --root "$sequence_data_root" \
 Stage the completed index using the capacity check below. Mount it read-only at
 `FLYBASE_MCP_BULK_SEQUENCE_PATH`. Single-ID and single-region lookups use the
 existing database.
+
+## Report bibliographies
+
+Build the index from the five released report archives for genes (FBgn), transcripts (FBtr), polypeptides (FBpp), balancers (FBba) and libraries (FBlc). Verify the website's report catalog against its trusted release manifest. Create a JSON source manifest with the release name and an `archives` object keyed by each of those five prefixes. Each object has `sha256` from the catalog's `source_sha256` and `reports` from its reconciled record count. Supply the directory containing the five ZIP files and a new output path.
+
+```sh
+python3 scripts/build_report_bibliography.py --directory /release/reports \
+  --source-manifest /release/bibliography-manifest.json --release "$FLYBASE_RELEASE" \
+  --output /release/report-bibliography.sqlite
+```
+
+Mount the completed file read-only at `FLYBASE_MCP_REPORT_BIBLIOGRAPHY_PATH` and restart the MCP service. Call `get_report` with `sections=["bibliography"]` to read all citations in report order. The first page includes each group's exact name, display label and full count. Pass a group name in `bibliography_group` to page that group. `website_initial_group` identifies the tab initially selected by the website. Keep the same ID, section and group when passing `next_offset`.
 
 ## Regional RNA-seq data
 

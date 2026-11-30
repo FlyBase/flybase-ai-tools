@@ -271,3 +271,92 @@ async fn secondary_ids_belong_to_the_report_owner() {
         assert_eq!(section["has_more"], !next.is_null());
     }
 }
+
+#[tokio::test]
+async fn released_bibliography_pages_and_groups_are_owned_by_the_report() {
+    let path = std::env::temp_dir().join(format!(
+        "bibliography-{:032x}.sqlite",
+        rand::random::<u128>()
+    ));
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(r#"
+        CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT);
+        INSERT INTO metadata VALUES('release','FB_TEST'),('schema_version','1'),('complete','true'),
+          ('sources','{"FBba":{},"FBgn":{},"FBlc":{},"FBpp":{},"FBtr":{}}');
+        CREATE TABLE owners(owner TEXT PRIMARY KEY,bundle INTEGER);
+        INSERT INTO owners VALUES('FBlc0000001',1),('FBlc0000002',2);
+        CREATE TABLE bundles(id INTEGER PRIMARY KEY,groups_json TEXT);
+        INSERT INTO bundles VALUES(1,'[{"name":"all","label":"All publications","count":2},{"name":"paper","label":"Research paper","count":2},{"name":"representative","label":"Representative","count":1}]'),
+            (2,'[{"name":"all","label":"All publications","count":0}]');
+        CREATE TABLE citations(id INTEGER PRIMARY KEY,row_json TEXT);
+        CREATE TABLE members(bundle INTEGER,group_name TEXT,ordinal INTEGER,citation INTEGER,PRIMARY KEY(bundle,group_name,ordinal));
+        INSERT INTO members VALUES(1,'all',0,2),(1,'all',1,1),(1,'representative',0,3),(1,'paper',0,2),(1,'paper',1,1);
+    "#).unwrap();
+    for (pk, id, kind) in [
+        (1, "FBrf0000001", "paper"),
+        (2, "FBrf0000002", "paper"),
+        (3, "FBrf0000001", "representative"),
+    ] {
+        let row =
+            json!({"id":id,"type":kind,"title":"Release title","miniref":"A. Author","year":2021});
+        db.execute(
+            "INSERT INTO citations VALUES(?,?)",
+            rusqlite::params![pk, row.to_string()],
+        )
+        .unwrap();
+    }
+    drop(db);
+    let mut cfg = support::test_config();
+    cfg.report_bibliography_path = Some(path.clone());
+    let c = support::server::client_at(&support::server::start(cfg)).await;
+    let args = json!({"id":"FBlc0000001","sections":["bibliography"],"limit_per_section":1});
+    let options = call(
+        &c,
+        "get_report",
+        json!({"id":"FBlc0000001","list_options":true}),
+    )
+    .await;
+    assert!(
+        options["pageable_sections"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("bibliography"))
+    );
+    assert!(
+        !options["default_sections"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("bibliography"))
+    );
+    let section = |data: serde_json::Value| data["sections"]["bibliography"].clone();
+    let first = section(call(&c, "get_report", args.clone()).await);
+    assert_eq!(first["items"][0]["id"], "FBrf0000002");
+    assert_eq!(first["next_offset"], 1);
+    assert_eq!(first["groups"][1]["count"], 2);
+    assert_eq!(first["website_initial_group"], "representative");
+    let mut query = args.clone();
+    query["offset"] = json!(1);
+    let next = section(call(&c, "get_report", query).await);
+    assert_eq!(next["items"][0]["id"], "FBrf0000001");
+    assert_eq!(next["next_offset"], json!(null));
+    let mut query = args.clone();
+    query["bibliography_group"] = json!("representative");
+    let representative = section(call(&c, "get_report", query.clone()).await);
+    assert_eq!(representative["total"], 1);
+    assert_eq!(representative["items"][0]["type"], "representative");
+    query["bibliography_group"] = json!("missing");
+    let invalid = support::server::call_raw(&c, "get_report", query)
+        .await
+        .unwrap();
+    assert_eq!(
+        invalid.structured_content.unwrap()["error"],
+        "invalid_input"
+    );
+    let mut query = args;
+    query["id"] = json!("FBlc0000002");
+    let empty = section(call(&c, "get_report", query).await);
+    assert_eq!(empty["total"], 0);
+    assert_eq!(empty["items"], json!([]));
+    assert_eq!(empty["website_initial_group"], "all");
+    std::fs::remove_file(path).unwrap();
+}

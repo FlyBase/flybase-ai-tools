@@ -150,6 +150,7 @@ pub struct FlyBaseServer {
     pub(crate) precomputed_files: Option<Arc<PrecomputedFiles>>,
     pub(crate) quicksearch_suggestions:
         Option<Arc<crate::backends::quicksearch_suggestions::QuickSearchSuggestions>>,
+    pub(crate) bibliography: Option<crate::backends::report_bibliography::ReportBibliography>,
     pub(crate) expression: crate::report::gene::ExpressionSources,
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
     pub(crate) query_records: Option<Arc<crate::backends::query_records::QueryRecords>>,
@@ -218,6 +219,7 @@ impl FlyBaseServer {
             query_records: None,
             reference_ris: None,
             interaction_network: None,
+            bibliography: None,
             expression: Default::default(),
             release_images: None,
             release_terms: None,
@@ -295,6 +297,11 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .map(|path| RegionSignals::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
+    let bibliography = cfg
+        .report_bibliography_path
+        .as_deref()
+        .map(|p| crate::backends::report_bibliography::ReportBibliography::load(p, &cfg.release))
+        .transpose()?;
     let curated_expression = cfg
         .curated_expression_path
         .as_deref()
@@ -379,6 +386,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
             blast.clone(),
             wiki.clone(),
         );
+        server.bibliography = bibliography.clone();
         server.expression = expression.clone();
         server.bulk_sequence = bulk_sequence.clone();
         server.precomputed_files = precomputed_files.clone();

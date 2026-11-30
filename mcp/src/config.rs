@@ -30,6 +30,8 @@ pub struct Config {
     pub bulk_sequence_path: Option<PathBuf>,
     /// Release-matched curated observations from compiled gene reports.
     pub curated_expression_path: Option<PathBuf>,
+    /// Read-only grouped bibliography index for released FlyBase reports.
+    pub report_bibliography_path: Option<PathBuf>,
     /// Read-only release index used by the website's RNA-seq profile plots.
     pub quantitative_expression_path: Option<PathBuf>,
     /// Read-only release index for expression ribbons and developmental proteome.
@@ -90,6 +92,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             bulk_sequence_path: get("FLYBASE_MCP_BULK_SEQUENCE_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            report_bibliography_path: get("FLYBASE_MCP_REPORT_BIBLIOGRAPHY_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             curated_expression_path: get("FLYBASE_MCP_CURATED_EXPRESSION_PATH")
@@ -181,6 +186,7 @@ impl std::fmt::Debug for Config {
             .field("precomputed_files_path", &self.precomputed_files_path)
             .field("rnaseq_region_dir", &self.rnaseq_region_dir)
             .field("bulk_sequence_path", &self.bulk_sequence_path)
+            .field("report_bibliography_path", &self.report_bibliography_path)
             .field("curated_expression_path", &self.curated_expression_path)
             .field(
                 "quantitative_expression_path",
