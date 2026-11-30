@@ -2094,7 +2094,7 @@ Turn one gene, allele, insertion, stock, cell line, library, strain, or other sy
 
 ## `rnaseq_by_region`
 
-Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index.
+Read modENCODE RNA-seq coverage or RAMPAGE and MachiBase capped 5′-end signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for datasets, units, sample/strand keys and native signal track downloads. Start-site values use the FlyBase signal scale and corrected genomic coordinates. Numeric zero is distinct from a missing sample/chromosome index.
 
 ```json
 {
@@ -2126,6 +2126,16 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
         {
           "const": "treatments_stranded",
           "description": "Strand-specific modENCODE treatments and conditions.",
+          "type": "string"
+        },
+        {
+          "const": "rampage_tss",
+          "description": "Strand-specific developmental RAMPAGE capped transcript 5′ ends.",
+          "type": "string"
+        },
+        {
+          "const": "machibase_tss",
+          "description": "Strand-specific MachiBase CAGE capped transcript 5′ ends.",
           "type": "string"
         }
       ]
@@ -2160,7 +2170,7 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
   "additionalProperties": false,
   "properties": {
     "chromosome": {
-      "description": "Dmel chromosome arm. Supported arms are 2L, 2R, 3L, 3R, X and 4.",
+      "description": "Dmel reference name. modENCODE supports 2L, 2R, 3L, 3R, X and 4. Start-site datasets also accept exact release FASTA names.",
       "type": [
         "string",
         "null"
@@ -2175,7 +2185,7 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
           "type": "null"
         }
       ],
-      "description": "modENCODE dataset. Defaults to developmental stages (celniker_wiggle)."
+      "description": "Regional RNA-seq or capped transcript 5′-end dataset. Defaults to developmental stages (celniker_wiggle)."
     },
     "end": {
       "description": "Last base, inclusive. The maximum span is 100,000 bases for means and 2,048 bases for runs.",
@@ -2187,7 +2197,7 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
     },
     "list_options": {
       "default": false,
-      "description": "List installed datasets and ordered sample keys. Only dataset can accompany this option.",
+      "description": "List installed datasets and native track keys. Select dataset or native_track to narrow the response.",
       "type": "boolean"
     },
     "mode": {
@@ -2200,6 +2210,13 @@ Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive c
         }
       ],
       "description": "Mean across the interval for every sample, or exact inclusive signal runs for one sample."
+    },
+    "native_track": {
+      "description": "Exact native track key from list_options. Use with list_options to get its samples, source and download information.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "regions": {
       "description": "Ordered windows for means. Supply 1–20 windows totaling at most 100,000 bases.\nRepeated and overlapping windows return separate rows. Omit the top-level interval fields.",

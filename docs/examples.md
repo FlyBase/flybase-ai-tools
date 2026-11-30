@@ -697,6 +697,35 @@ and truncate to one decimal place. Developmental and tissue means retain the
 website region mapper’s calculation, including its behavior at sparse catalog
 boundaries. Use `treatments_stranded` for the published treatment samples and their strand keys.
 
+### "Which genomic base carries MachiBase embryo 5′-end signal?"
+
+```json
+{"name":"rnaseq_by_region","arguments":{"dataset":"machibase_tss","mode":"runs","sample":"embryo_plus","chromosome":"2L","start":8894,"end":8895}}
+```
+
+For FB2026_03, the plus-strand signal rises from zero at 8894 to 10 at 8895.
+Use `dataset="rampage_tss"` for the developmental RAMPAGE series and
+`list_options=true` with a dataset to obtain its exact sample keys.
+These two regional datasets report FlyBase's positive linear track units for each
+strand. Values are scaled and can saturate. The genomic positions correct the
+one-base leftward displacement documented in the [FlyBase track guide](https://wiki.flybase.org/wiki/FlyBase:JBrowse_Tracks#Transcription_Start_Sites).
+For the integrated embryonic TSS feature experiment, use the `tss_profile` section of
+`get_report`.
+
+### "Which FlyAtlas2 microRNA measurements cover the digestive system?"
+
+```json
+{"name":"rnaseq_by_region","arguments":{"list_options":true,"native_track":"topoview_flyatlas2_small_digestive_system"}}
+```
+
+The result gives the public compressed WIG archive and maps each sample to its
+exact member filename. FlyAtlas2 total RNA and microRNA use separate sample
+files. Queries with `list_options=true` list all installed native track keys,
+including Lai small RNAs, third-instar Knoblich CNS coverage and the three
+cutoffs for the Oliver aggregate. Each source describes its own units and file
+conventions.
+
+
 ### "Which RNA-seq datasets and samples can I filter on?"
 
 ```json

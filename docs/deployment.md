@@ -226,6 +226,25 @@ SHA-256 values and the index SHA-256 against the generated manifest. Mount the
 three sealed files read-only alongside the original files. A server with just
 the original bundle continues to serve developmental and tissue datasets.
 
+To serve capped transcript 5′-end signals and the native track download catalog,
+build the start-site index with the sample metadata for the same FlyBase release.
+
+```sh
+python3 scripts/build_region_signal_index.py --release FB2026_03 --group start-sites \
+  --topoview "$site/data/TopoView" \
+  --track-config "$site/htdocs/jbrowse/conf/dmel/dmel-rnaseq.conf" \
+  --reference-index "$site/data/jbrowse/data/json/dmel/fasta/dmel-all-chromosome.fa.gz.fai" \
+  --native-catalog mcp/data/regional_signal_tracks.FB2026_03.json \
+  --output "$staging/rnaseq-region-starts.sqlite" > "$staging/region-starts-manifest.json"
+```
+
+Stage `rampage_tss_linear/data.cat` as `rna-rampage_tss.cat` and
+`machibase_tss_cage_linear/data.cat` as `rna-machibase_tss.cat`. Check their
+SHA-256 values and the index digest against the manifest, then mount the three
+files read-only alongside the original region data. For a new release,
+check archive membership, units and track samples before supplying its catalog.
+The builder checks each native selector and sample group against the website configuration.
+
 ## Staging a release file
 
 The sender commands use Bash and GNU coreutils. The receiving host needs Linux,

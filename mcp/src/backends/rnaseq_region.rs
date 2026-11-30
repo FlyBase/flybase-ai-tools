@@ -36,6 +36,10 @@ pub(crate) enum SignalDataset {
     CellLinesStranded,
     /// Strand-specific modENCODE treatments and conditions.
     TreatmentsStranded,
+    /// Strand-specific developmental RAMPAGE capped transcript 5′ ends.
+    RampageTss,
+    /// Strand-specific MachiBase CAGE capped transcript 5′ ends.
+    MachibaseTss,
 }
 
 impl SignalDataset {
@@ -45,6 +49,38 @@ impl SignalDataset {
             Self::TissuesStranded => "tissues_stranded",
             Self::CellLinesStranded => "cell_lines_stranded",
             Self::TreatmentsStranded => "treatments_stranded",
+            Self::RampageTss => "rampage_tss",
+            Self::MachibaseTss => "machibase_tss",
+        }
+    }
+
+    pub fn units(self) -> &'static str {
+        match self {
+            Self::RampageTss => "FlyBase linear RAMPAGE 5′-end signal (integer track units)",
+            Self::MachibaseTss => {
+                "FlyBase linear MachiBase CAGE 5′-end signal (integer track units)"
+            }
+            _ => "modENCODE linear RNA-seq signal (FlyBase mapper integer scale)",
+        }
+    }
+
+    /// The two start-site catalogs encode each peak one base left of its genomic base.
+    fn coordinate_shift(self) -> i64 {
+        i64::from(matches!(self, Self::RampageTss | Self::MachibaseTss))
+    }
+
+    pub fn strand(self, sample: &str) -> &'static str {
+        let (plus, minus) = match self {
+            Self::RampageTss => ("_+", "_-"),
+            Self::MachibaseTss => ("_plus", "_minus"),
+            _ => (".+", ".-"),
+        };
+        if sample.ends_with(plus) {
+            "+"
+        } else if sample.ends_with(minus) {
+            "-"
+        } else {
+            "unstranded"
         }
     }
 }
@@ -103,12 +139,16 @@ pub(crate) struct Run {
 
 pub(crate) struct RegionSignals {
     catalogs: BTreeMap<SignalDataset, Catalog>,
+    pub native_tracks: BTreeMap<String, serde_json::Value>,
+    reference_lengths: BTreeMap<String, i64>,
     workers: Arc<Semaphore>,
 }
 
 impl RegionSignals {
     pub fn load(dir: &Path, release: &str) -> anyhow::Result<Self> {
         let mut catalogs = BTreeMap::new();
+        let mut native_tracks = BTreeMap::new();
+        let mut reference_lengths = BTreeMap::new();
         let mut load_index = |filename: &str, datasets: &[SignalDataset]| -> anyhow::Result<()> {
             let db = super::sealed_sqlite::open(&dir.join(filename))?;
             db.pragma_update(None, "cache_size", -2048)?;
@@ -125,6 +165,24 @@ impl RegionSignals {
                 ensure!(value == expected, "incompatible RNA-seq region {key}");
             }
             db.prepare_cached(SELECT_OFFSET)?;
+            if filename == "rnaseq-region-starts.sqlite" {
+                let text: String = db.query_row(
+                    "SELECT value FROM settings WHERE name = 'native_tracks'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                native_tracks = serde_json::from_str(&text)?;
+                let text: String = db.query_row(
+                    "SELECT value FROM settings WHERE name = 'reference_lengths'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                reference_lengths = serde_json::from_str(&text)?;
+                ensure!(
+                    !reference_lengths.is_empty() && reference_lengths.values().all(|n| *n > 0),
+                    "invalid start-site FASTA reference lengths"
+                );
+            }
             let db = Arc::new(Mutex::new(db));
             for &dataset in datasets {
                 let key = dataset.key();
@@ -194,8 +252,16 @@ impl RegionSignals {
                 ],
             )?;
         }
+        if dir.join("rnaseq-region-starts.sqlite").try_exists()? {
+            load_index(
+                "rnaseq-region-starts.sqlite",
+                &[SignalDataset::RampageTss, SignalDataset::MachibaseTss],
+            )?;
+        }
         Ok(Self {
             catalogs,
+            native_tracks,
+            reference_lengths,
             workers: Arc::new(Semaphore::new(2)),
         })
     }
@@ -204,9 +270,29 @@ impl RegionSignals {
         if let Some(id) = dataset {
             self.catalog(id)?;
         }
-        Ok(self.catalogs.iter().filter(|(id, _)| dataset.is_none_or(|selected| selected == **id))
-            .map(|(id, c)| serde_json::json!({"dataset": id, "subsets": c.settings.subsets,
-                "dataset_report": c.settings.report, "stranded": *id != SignalDataset::CelnikerWiggle})).collect())
+        let mut options = Vec::new();
+        for (id, catalog) in &self.catalogs {
+            if dataset.is_some_and(|selected| selected != *id) {
+                continue;
+            }
+            let mut option = serde_json::json!({
+                "dataset": id, "subsets": catalog.settings.subsets, "dataset_report": catalog.settings.report,
+                "units": id.units(), "stranded": *id != SignalDataset::CelnikerWiggle
+            });
+            if id.coordinate_shift() != 0 {
+                option["reference_index"] = serde_json::json!(
+                    "https://flybase-jbrowse.s3.amazonaws.com/fasta/dmel-all-chromosome.fa.gz.fai"
+                );
+                option["reference_count"] = serde_json::json!(self.reference_lengths.len());
+            }
+            options.push(option);
+        }
+        Ok(options)
+    }
+
+    pub fn references(&self, dataset: SignalDataset) -> ToolResult<Option<&BTreeMap<String, i64>>> {
+        self.catalog(dataset)?;
+        Ok((dataset.coordinate_shift() != 0).then_some(&self.reference_lengths))
     }
 
     fn catalog(&self, dataset: SignalDataset) -> ToolResult<&Catalog> {
@@ -311,6 +397,9 @@ impl RegionSignals {
                 message: "choose an exact sample from list_options for this dataset".into(),
             });
         }
+        let shift = dataset.coordinate_shift();
+        let start = start - shift;
+        let end = end - shift;
         let indices = {
             let db = catalog.db.lock().map_err(backend)?;
             let mut query = db.prepare_cached(SELECT_OFFSET).map_err(backend)?;
@@ -385,6 +474,14 @@ impl RegionSignals {
                 } else {
                     signals.insert(subset.clone(), average);
                 }
+            }
+        }
+        if shift != 0
+            && let Some(items) = &mut runs
+        {
+            for run in items {
+                run.start += shift;
+                run.end += shift;
             }
         }
         Ok(SignalResult {
@@ -600,6 +697,92 @@ mod tests {
     impl Drop for TestDir {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn start_site_runs_and_means_use_genomic_coordinates_on_both_strands() {
+        let dir =
+            TestDir(std::env::temp_dir().join(format!("flybase-starts-{}", rand::random::<u64>())));
+        fs::create_dir(&dir.0).unwrap();
+        let path = dir.0.join("linear.cat");
+        let mut cat = String::from("# signal\n0 0\n9 20\n10 0\n500 0\n# offsets\n");
+        let table = cat.len();
+        cat.push_str("0 9\n");
+        fs::write(&path, &cat).unwrap();
+        let mut catalogs = BTreeMap::new();
+        for (dataset, sample, strand) in [
+            (SignalDataset::RampageTss, "GSM123456_example_+", "+"),
+            (SignalDataset::MachibaseTss, "embryo_minus", "-"),
+        ] {
+            assert_eq!(dataset.strand(sample), strand);
+            let db = Connection::open_in_memory().unwrap();
+            db.execute("CREATE TABLE maps(source TEXT,id TEXT,value TEXT)", [])
+                .unwrap();
+            db.execute(
+                "INSERT INTO maps VALUES (?1,?2,?3)",
+                [
+                    dataset.key(),
+                    &format!("{sample}:2L:offsets"),
+                    &table.to_string(),
+                ],
+            )
+            .unwrap();
+            catalogs.insert(
+                dataset,
+                Catalog {
+                    db: Arc::new(Mutex::new(db)),
+                    settings: Settings {
+                        report: "FBlc0000001".into(),
+                        subsets: vec![sample.into()],
+                        catalog_bytes: Some(cat.len() as u64),
+                    },
+                    size: cat.len() as u64,
+                    path: path.clone(),
+                },
+            );
+        }
+        let source = Arc::new(RegionSignals {
+            catalogs,
+            native_tracks: BTreeMap::new(),
+            reference_lengths: BTreeMap::new(),
+            workers: Arc::new(Semaphore::new(2)),
+        });
+        for (dataset, sample) in [
+            (SignalDataset::RampageTss, "GSM123456_example_+"),
+            (SignalDataset::MachibaseTss, "embryo_minus"),
+        ] {
+            let result = source
+                .signals(dataset, "2L".into(), 9, 11, Some(sample.into()))
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::to_value(result.runs).unwrap(),
+                json!([
+                {"start":9,"end":9,"value":0}, {"start":10,"end":10,"value":20}, {"start":11,"end":11,"value":0}])
+            );
+            let mean = source
+                .signals(dataset, "2L".into(), 10, 11, None)
+                .await
+                .unwrap();
+            assert_eq!(mean.signals[sample], 10.);
+            let first = source
+                .signals(dataset, "2L".into(), 1, 1, Some(sample.into()))
+                .await
+                .unwrap();
+            assert_eq!(
+                first.runs.unwrap(),
+                vec![Run {
+                    start: 1,
+                    end: 1,
+                    value: 0
+                }]
+            );
+            let missing = source
+                .signals(dataset, "X".into(), 1, 1, Some(sample.into()))
+                .await
+                .unwrap();
+            assert!(missing.runs.is_none());
         }
     }
 

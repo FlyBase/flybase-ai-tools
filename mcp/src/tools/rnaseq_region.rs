@@ -10,12 +10,11 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::time::Instant;
+use std::{collections::BTreeMap, time::Instant};
 
 const MAX_SPAN: i64 = 100_000;
 const MAX_RUN_SPAN: i64 = 2_048;
 const MAX_REGIONS: usize = 20;
-const UNITS: &str = "modENCODE linear RNA-seq signal (FlyBase mapper integer scale)";
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -28,7 +27,7 @@ enum Mode {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SignalParams {
-    /// Dmel chromosome arm. Supported arms are 2L, 2R, 3L, 3R, X and 4.
+    /// Dmel reference name. modENCODE supports 2L, 2R, 3L, 3R, X and 4. Start-site datasets also accept exact release FASTA names.
     chromosome: Option<String>,
     /// First base of the region, 1-based and inclusive.
     start: Option<i64>,
@@ -37,19 +36,24 @@ pub(crate) struct SignalParams {
     /// Ordered windows for means. Supply 1–20 windows totaling at most 100,000 bases.
     /// Repeated and overlapping windows return separate rows. Omit the top-level interval fields.
     regions: Option<Vec<SignalWindow>>,
-    /// modENCODE dataset. Defaults to developmental stages (celniker_wiggle).
+    /// Regional RNA-seq or capped transcript 5′-end dataset. Defaults to developmental stages (celniker_wiggle).
     dataset: Option<SignalDataset>,
     /// Mean across the interval for every sample, or exact inclusive signal runs for one sample.
     mode: Option<Mode>,
     /// Exact case-sensitive sample key for runs, including the strand suffix where present.
     sample: Option<String>,
-    /// List installed datasets and ordered sample keys. Only dataset can accompany this option.
+    /// Exact native track key from list_options. Use with list_options to get its samples, source and download information.
+    native_track: Option<String>,
+    /// List installed datasets and native track keys. Select dataset or native_track to narrow the response.
     #[serde(default)]
     list_options: bool,
 }
 
 impl SignalParams {
-    fn interval(&self) -> Result<(String, i64, i64), ToolError> {
+    fn interval(
+        &self,
+        references: Option<&BTreeMap<String, i64>>,
+    ) -> Result<(String, i64, i64), ToolError> {
         let (Some(chromosome), Some(start), Some(end)) = (&self.chromosome, self.start, self.end)
         else {
             return Err(ToolError::InvalidInput {
@@ -63,11 +67,15 @@ impl SignalParams {
         } else {
             MAX_SPAN
         };
-        let region = validate_window(chromosome, start, end, max_span)?;
+        let region = validate_window(chromosome, start, end, max_span, references)?;
         Ok((region.chromosome, region.start, region.end))
     }
 
-    fn ordered_windows(&self, windows: &[SignalWindow]) -> Result<Vec<SignalWindow>, ToolError> {
+    fn ordered_windows(
+        &self,
+        windows: &[SignalWindow],
+        references: Option<&BTreeMap<String, i64>>,
+    ) -> Result<Vec<SignalWindow>, ToolError> {
         if self.chromosome.is_some()
             || self.start.is_some()
             || self.end.is_some()
@@ -95,7 +103,15 @@ impl SignalParams {
         }
         let regions = windows
             .iter()
-            .map(|window| validate_window(&window.chromosome, window.start, window.end, MAX_SPAN))
+            .map(|window| {
+                validate_window(
+                    &window.chromosome,
+                    window.start,
+                    window.end,
+                    MAX_SPAN,
+                    references,
+                )
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let span = regions
             .iter()
@@ -116,22 +132,38 @@ fn validate_window(
     start: i64,
     end: i64,
     max_span: i64,
+    references: Option<&BTreeMap<String, i64>>,
 ) -> Result<SignalWindow, ToolError> {
-    let chromosome = chromosome.trim().to_ascii_uppercase();
-    // Release 6 reference chromosome-arm lengths (dos Santos et al., 2015, Table 2).
-    let length = match chromosome.as_str() {
-        "2L" => 23_513_712,
-        "2R" => 25_286_936,
-        "3L" => 28_110_227,
-        "3R" => 32_079_331,
-        "X" => 23_542_271,
-        "4" => 1_348_131,
-        _ => {
-            return Err(ToolError::InvalidInput {
+    let raw = chromosome.trim();
+    let chromosome = if references.is_some_and(|r| r.contains_key(raw)) {
+        raw.to_string()
+    } else {
+        raw.to_ascii_uppercase()
+    };
+    let length = if let Some(references) = references {
+        *references
+            .get(&chromosome)
+            .ok_or_else(|| ToolError::InvalidInput {
                 tool: TOOL,
                 arg: "chromosome",
-                message: "use a Dmel chromosome arm: 2L, 2R, 3L, 3R, X or 4".into(),
-            });
+                message: "use a Dmel Release 6 FASTA reference name".into(),
+            })?
+    } else {
+        // Release 6 reference chromosome-arm lengths (dos Santos et al., 2015, Table 2).
+        match chromosome.as_str() {
+            "2L" => 23_513_712,
+            "2R" => 25_286_936,
+            "3L" => 28_110_227,
+            "3R" => 32_079_331,
+            "X" => 23_542_271,
+            "4" => 1_348_131,
+            _ => {
+                return Err(ToolError::InvalidInput {
+                    tool: TOOL,
+                    arg: "chromosome",
+                    message: "use a Dmel chromosome arm: 2L, 2R, 3L, 3R, X or 4".into(),
+                });
+            }
         }
     };
     if start < 1 || end < start || end > length {
@@ -160,7 +192,7 @@ fn validate_window(
 impl FlyBaseServer {
     #[tool(
         name = "rnaseq_by_region",
-        description = "Read modENCODE linear RNA-seq signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for installed developmental, tissue, cell-line or treatment datasets and exact sample/strand keys. Numeric zero is distinct from a missing sample/chromosome index."
+        description = "Read modENCODE RNA-seq coverage or RAMPAGE and MachiBase capped 5′-end signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for datasets, units, sample/strand keys and native signal track downloads. Start-site values use the FlyBase signal scale and corrected genomic coordinates. Numeric zero is distinct from a missing sample/chromosome index."
     )]
     pub(crate) async fn rnaseq_by_region(
         &self,
@@ -187,22 +219,73 @@ impl FlyBaseServer {
                     return Err(ToolError::InvalidInput {
                         tool: TOOL,
                         arg: "list_options",
-                        message: "only dataset can be used with list_options=true".into(),
+                        message: "only dataset or native_track can be used with list_options=true"
+                            .into(),
                     });
                 }
+                if let Some(track) = &params.native_track {
+                    if params.dataset.is_some() {
+                        return Err(ToolError::InvalidInput {
+                            tool: TOOL,
+                            arg: "native_track",
+                            message: "select either a dataset or a native track".into(),
+                        });
+                    }
+                    if source.native_tracks.is_empty() {
+                        return Err(ToolError::BackendUnavailable {
+                            tool: TOOL,
+                            message: "native signal track metadata is unavailable for this release"
+                                .into(),
+                        });
+                    }
+                    let details =
+                        source
+                            .native_tracks
+                            .get(track)
+                            .ok_or_else(|| ToolError::InvalidInput {
+                                tool: TOOL,
+                                arg: "native_track",
+                                message: "choose an exact native_track from list_options".into(),
+                            })?;
+                    return Ok(Envelope::new(TOOL, &self.release)
+                        .summary(format!("Samples and sources for {track}."))
+                        .field("native_track", details.clone())
+                        .finish());
+                }
                 let datasets = source.options(params.dataset)?;
-                return Ok(Envelope::new(TOOL, &self.release)
+                let mut envelope = Envelope::new(TOOL, &self.release);
+                if params.dataset.is_none() && !source.native_tracks.is_empty() {
+                    envelope = envelope.field(
+                        "native_tracks",
+                        json!(source.native_tracks.keys().collect::<Vec<_>>()),
+                    );
+                }
+                let units = params.dataset.map(SignalDataset::units).unwrap_or_else(|| {
+                    if source.native_tracks.is_empty() {
+                        SignalDataset::CelnikerWiggle.units()
+                    } else {
+                        "see units for each dataset"
+                    }
+                });
+                return Ok(envelope
                     .summary(format!(
-                        "{} installed modENCODE regional signal dataset(s).",
+                        "{} installed regional signal dataset(s).",
                         datasets.len()
                     ))
                     .field("datasets", json!(datasets))
                     .field("assembly", json!("Dmel Release 6"))
                     .field("coordinate_system", json!("1-based inclusive"))
-                    .field("units", json!(UNITS))
+                    .field("units", json!(units))
                     .field("maximum_span", json!({"mean":MAX_SPAN,"runs":MAX_RUN_SPAN}))
                     .field("maximum_regions", json!(MAX_REGIONS))
                     .finish());
+            }
+            if params.native_track.is_some() {
+                return Err(ToolError::InvalidInput {
+                    tool: TOOL,
+                    arg: "native_track",
+                    message: "use native_track with list_options=true".into(),
+                });
             }
             let dataset = params.dataset.unwrap_or_default();
             let envelope = |report: &str, mode: Mode| {
@@ -211,12 +294,12 @@ impl FlyBaseServer {
                     .field("dataset", json!(dataset))
                     .field("species", json!("Dmel"))
                     .field("assembly", json!("Dmel Release 6"))
-                    .field("units", json!(UNITS))
+                    .field("units", json!(dataset.units()))
                     .field("coordinate_system", json!("1-based inclusive"))
                     .field("mode", json!(mode))
             };
             if let Some(windows) = params.regions.as_deref() {
-                let regions = params.ordered_windows(windows)?;
+                let regions = params.ordered_windows(windows, source.references(dataset)?)?;
                 let result = source.window_means(dataset, regions).await?;
                 return Ok(envelope(&result.report, Mode::Mean)
                     .summary(format!(
@@ -227,7 +310,7 @@ impl FlyBaseServer {
                     .field("regions", json!(result.windows))
                     .finish());
             }
-            let (chromosome, start, end) = params.interval()?;
+            let (chromosome, start, end) = params.interval(source.references(dataset)?)?;
             let mode = params.mode.unwrap_or_default();
             if (mode == Mode::Runs) != params.sample.is_some() {
                 return Err(ToolError::InvalidInput {
@@ -256,13 +339,7 @@ impl FlyBaseServer {
                 } else {
                     "no_catalog_entry"
                 };
-                let strand = if sample.ends_with(".+") {
-                    "+"
-                } else if sample.ends_with(".-") {
-                    "-"
-                } else {
-                    "unstranded"
-                };
+                let strand = dataset.strand(&sample);
                 Ok(envelope
                     .summary(format!(
                         "{sample} signal on Dmel {chromosome}:{start}..{end} ({status})."
@@ -293,19 +370,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn start_site_windows_accept_only_bounded_release_references() {
+        let references = BTreeMap::from([
+            ("Y".to_string(), 20),
+            ("mitochondrion_genome".to_string(), 7),
+        ]);
+        assert_eq!(
+            validate_window("y", 20, 20, 1, Some(&references))
+                .unwrap()
+                .chromosome,
+            "Y"
+        );
+        assert!(validate_window("mitochondrion_genome", 7, 7, 1, Some(&references)).is_ok());
+        assert!(validate_window("mitochondrion_genome", 8, 8, 1, Some(&references)).is_err());
+        assert!(validate_window("unlisted", 1, 1, 1, Some(&references)).is_err());
+        assert!(validate_window("Y", 1, 1, 1, None).is_err());
+    }
+
+    #[test]
     fn validates_r6_signal_intervals() {
         let mut request: SignalParams =
             serde_json::from_value(json!({"chromosome":"2l","start":1,"end":MAX_SPAN})).unwrap();
-        assert_eq!(request.interval().unwrap().0, "2L");
+        assert_eq!(request.interval(None).unwrap().0, "2L");
         request.end = Some(MAX_SPAN + 1);
-        assert_eq!(request.interval().unwrap_err().code(), "limit_exceeded");
+        assert_eq!(request.interval(None).unwrap_err().code(), "limit_exceeded");
         request.end = Some(23_513_713);
-        assert_eq!(request.interval().unwrap_err().code(), "invalid_input");
+        assert_eq!(request.interval(None).unwrap_err().code(), "invalid_input");
         request.end = Some(1);
         request.start = Some(0);
-        assert_eq!(request.interval().unwrap_err().code(), "invalid_input");
+        assert_eq!(request.interval(None).unwrap_err().code(), "invalid_input");
         request.start = Some(2);
-        assert_eq!(request.interval().unwrap_err().code(), "invalid_input");
+        assert_eq!(request.interval(None).unwrap_err().code(), "invalid_input");
         assert!(
             serde_json::from_value::<SignalParams>(json!({
                 "chromosome":"2L", "start":1, "end":1, "unexpected":true
@@ -313,6 +408,6 @@ mod tests {
             .is_err()
         );
         request.chromosome = Some("Y".into());
-        assert_eq!(request.interval().unwrap_err().code(), "invalid_input");
+        assert_eq!(request.interval(None).unwrap_err().code(), "invalid_input");
     }
 }
