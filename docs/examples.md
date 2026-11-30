@@ -11,37 +11,9 @@ Every tool's arguments are listed in [tools.md](tools.md).
 Most tools need a FlyBase ID. When you give a symbol or a name, the assistant usually calls `resolve` first and
 then passes the ID on. Those extra `resolve` steps are left out below.
 
-## Find expression drivers
-
-“Which expression-driver alleles are associated with elav?”
-
-```json
-{"name":"quick_search","arguments":{"mode":"expression_driver","query":"elav"}}
-```
-
-FlyBase FB2026_03 returns 12 allele IDs. To look for a driver with an expression pattern, supply `criteria` instead of a gene query. For example, `{"anatomy":"wing disc","anatomy_qualifier":"dorsal"}` finds 15 alleles. The results can be paged and passed to `batch_download` for their symbols.
-
-## Search expression annotations and phenotypes
-
-“Which genes have curated expression in the mushroom body during the third instar larval stage?”
-
-```json
-{"name":"quick_search","arguments":{"mode":"curated_expression","criteria":{"stage":"third instar larval stage","anatomy":"mushroom body"},"limit":20}}
-```
-
-The FB2026_03 result contains 29 gene IDs. Use the returned `next_offset` for the rest. Pass the IDs to `batch_download` for symbols or other fields. Each form value accepts up to 256 bytes. Use a literal term name or its ontology ID. If a name contains regex punctuation (`.`, `*`, `[`, `^`, `$`, `\`, `{`, `}`), use the ID when available. The form also rejects control characters, percent-encoded ASCII and numeric field prefixes.
-
-“Which D. melanogaster alleles have both a lethal phenotype and an affected fat body?”
-
-```json
-{"name":"quick_search","arguments":{"mode":"phenotype","criteria":{"phenotype_class":"lethal","affected_anatomy":"fat body"},"limit":10}}
-```
-
-This query returns 324 allele IDs in FB2026_03. Each group of refinements narrows the corresponding annotation. A record must satisfy both groups when both are supplied.
-
 ## Identify genes, alleles, and other entities
 
-`resolve`, `search`, `quick_search`, `quick_search_suggestions`, `validate_ids`, `list_species`
+`resolve`, `search`, `validate_ids`, `list_species`
 
 ### "What is the FlyBase ID for wingless?"
 
@@ -76,86 +48,6 @@ and `has_more` set for the next page.
 ```
 
 Returns FBst0005905 as the exact match, followed by prefix matches such as 59050.
-
-### "Run the website's Everything search for insulin-like peptide and show only fruit fly genes."
-
-```json
-{"name":"quick_search","arguments":{"mode":"everything","query":"insulin-like peptide","result_classes":["FBgn"],"species_categories":["dmel"],"limit":5}}
-```
-
-Returns 341 matching genes after both filters, out of 787 records in the original search. The
-`class_counts` reflect the species filter and the `species_counts` reflect the class filter. Use
-`id_symbol_name` to search the website's ID, Symbol, Name fields. Set `record_class` to apply the
-website Data Class selector before counting results. The FBtp selector also includes molecular
-constructs and molecular segments. `result_classes` filters the hit list after the search.
-
-Omit `species_categories` for the website's default groups. Pass an empty list for all species or
-choose named categories such as `dmel`, `hsap`, and `other_dros`. Results are in QuickSearch order.
-Keep the same query and filters and send each `next_offset` as `offset` until it is null. The page
-limit is 100 and the search limit is 50,000 matching records. Narrow the query or set a search-time
-data class if the result exceeds this limit. Pass the returned IDs to `batch_download` for export.
-
-### "Find Nusslein-Volhard's 1980 paper in Nature about segment number and polarity."
-
-```json
-{"name":"quick_search","arguments":{"mode":"references","author":"Nusslein-Volhard","year":"1980","abstract":"segment number and polarity","journal":"Nature","type":"paper"}}
-```
-
-Returns `FBrf0035438`. Use `reference_id` for FBrf IDs, PMID, PMCID or DOI. In references mode,
-`query` searches any report field and `abstract` searches title and abstract. You can combine fields
-and use the website's author Boolean operators and year ranges, bounds or exclusions.
-
-### "Find the FlyBase human disease models matched by retinitis pigmentosa."
-
-```json
-{"name":"quick_search","arguments":{"mode":"disease","query":"retinitis pigmentosa","result_classes":["FBhh"]}}
-```
-
-Returns 12 `FBhh` model records. Without the class filter, the website disease result also includes
-disease ontology terms, genes and alleles, for 372 records total. The search accepts disease names
-or DOIDs and can match associated fly and human gene names, symbols or identifiers. Use a disease
-model or gene ID with `get_disease_models` to read its relationships and evidence.
-
-### "Find the QuickSearch pathway entry for wg."
-
-```json
-{"name":"quick_search","arguments":{"mode":"pathway","query":"wg"}}
-```
-
-Returns `FBgg0000889`. Use `gene_group`, `pathway`, or `complex` to match the corresponding website
-tab. The same term can return different results on these tabs. For example, searching
-`proteasome` with `complex` returns 11 complex records.
-
-### "Find Gene Ontology biological-process terms for Notch signaling."
-
-```json
-{"name":"quick_search","arguments":{"mode":"go","query":"Notch signaling pathway","go_aspect":"biological_process"}}
-```
-
-Returns 16 terms in QuickSearch order, beginning with `GO:0007219`. Use `go_aspect` to choose
-molecular function, biological process, or cellular component. Omitting it searches all GO
-branches. Search using names, synonyms, GO accessions or wildcard text. Open a returned term
-with `get_term` or use `entities_for_term` to list its FlyBase annotations.
-
-### "Which fly genes encode proteins with InterPro domain IPR000539?"
-
-```json
-{"name":"quick_search","arguments":{"mode":"protein_domain","query":"IPR000539"}}
-```
-
-Returns five D. melanogaster genes beginning with `FBgn0001085` and `FBgn0003444`. Protein
-domain search accepts InterPro accessions and signature text as well as UniProt family names.
-
-### "What gene symbols does FlyBase QuickSearch suggest for smo?"
-
-```json
-{"name":"quick_search_suggestions","arguments":{"scope":"gene_symbol","query":"smo"}}
-```
-
-Returns up to 22 suggestions in website order, starting with `smo`, `smog` and `smoq`.
-Choose the scope that matches the search field. The release dictionaries also suggest protein
-domain signatures, GO terms by aspect, reference authors, journals and publication types.
-Send a chosen value to `quick_search` to retrieve matching records.
 
 ### "Are these IDs still current: FBgn0000490, FBgn0004644, FBgn0000001, FBgn9999999?"
 
@@ -916,96 +808,7 @@ page is 15,168 characters, so this call returns the first 2,000 with `text_trunc
 `max_chars` to get up to 20,000. A title outside the main, Help, Category and FlyBase namespaces, such as
 `User:Spammer`, is refused with `invalid_input`.
 
-## Find genes by protein domain
-
-“Which fly genes have the Frizzled/Smoothened seven-transmembrane domain?”
-
-`quick_search({"mode":"protein_domain","query":"IPR000539"})` returns five ordered gene IDs in FB2026_03. Passing those IDs to `batch_download` with `fields=["symbol"]` returns fz, smo, fz2, fz4 and fz3 in the same order.
-
-## Search named record fields
-
-Call `query_records` with `list_options: true` to see field names, operators, and
-species. The tool defaults to `Dmel`. Use `all` for any species.
-
-To find alleles associated with `Adh` while excluding alleles whose mutagen is
-listed as spontaneous, combine two clauses.
-
-```json
-{
-  "name": "query_records",
-  "arguments": {
-    "data_class": "allele",
-    "clauses": [
-      {"field": "associated_gene", "predicate": {"operator": "equals", "value": "Adh"}},
-      {"join": "but_not", "field": "mutagen", "predicate": {"operator": "phrase", "value": "spontaneous"}}
-    ],
-    "limit": 25
-  }
-}
-```
-
-The tool applies joins in order from left to right. A record with no mutagen
-does not match the exclusion predicate. Each page returns `ids` and the exact
-`total`. Pass `next_offset` as `offset` to continue. Pass selected IDs to
-`batch_download` for report fields, or to `get_report` for a single record.
-
-Text comparisons are literal and case-insensitive for ASCII by default. For
-supported text fields, use `case_sensitive: true` inside the predicate.
-`equals` compares the full value of a scalar field or one entry in a field
-that lists synonyms, identifiers or mutagens.
-`prefix` matches the beginning of a symbol. `phrase` uses the website's
-directional ASCII word boundaries, with a word character at both ends of the
-phrase. Dictionary responses include the `predicate_operator` to use with a returned value.
-`contains` matches a literal substring. Gene coordinate comparisons take
-integers, and `between` includes both endpoints.
-
-Use a published dictionary value to search a controlled field. For example,
-`{"data_class":"gene","dictionary":"feature_type"}` lists the website's original
-Sequence Ontology values and occurrence counts. A dictionary with
-`dictionary_is_sampled: true` contains the website's published selection.
-`source_total` reports the count declared by the website dictionary, while
-`total` counts the values available through its published selection.
-
-Use `related_id` on linked-record fields. This matches an ID in that field's
-release links. For example, filter transcripts associated with the gene
-`FBgn0031081` to those longer than 3,200 nucleotides.
-
-```json
-{
-  "name": "query_records",
-  "arguments": {
-    "data_class": "transcript",
-    "clauses": [
-      {"field": "associated_gene", "predicate": {"operator": "related_id", "value": "FBgn0031081"}},
-      {"join": "and", "field": "length", "predicate": {"operator": "greater_than", "value": 3200}}
-    ]
-  }
-}
-```
-
-The supported classes are genes, alleles, insertions, transcripts, polypeptides,
-aberrations, balancers, natural transposons, sequence features, references and stocks. All clauses apply to the same class. Numeric comparisons
-take integer thresholds, including on fields whose release values have
-decimals, such as predicted molecular weight and theoretical pI.
-
-Find aberrations reported to delete or disrupt *Ubx* in complementation tests or duplicate
-*white* according to molecular evidence, with spontaneous aberrations excluded.
-
-```json
-{
-  "name": "query_records",
-  "arguments": {
-    "data_class": "aberration",
-    "clauses": [
-      {"field": "complementation_deleted_disrupted", "predicate": {"operator": "related_id", "value": "FBgn0003944"}},
-      {"join": "or", "field": "molecular_duplicated", "predicate": {"operator": "related_id", "value": "FBgn0003996"}},
-      {"join": "but_not", "field": "mutagen", "predicate": {"operator": "phrase", "value": "spontaneous"}}
-    ]
-  }
-}
-```
-
-### Filter a selected list by class or species
+## Filter a selected list by class or species
 
 `filter_hitlist` applies FlyBase's HitList class and species facets to up to
 5,000 submitted IDs, including repeats. Each ID keeps its first position. Find
@@ -1022,78 +825,7 @@ species. The website's `dmel` facet includes synthetic records and records with
 no assigned organism. `without_organism` counts returned IDs with no organism
 assignment. Pass the returned IDs into a table, conversion, or batch download.
 
-Find the FlyBase reference for a DOI using its complete identifier. PubMed IDs
-and PubMed Central IDs can be searched the same way using `pubmed_id` and `pmcid`.
-
-```json
-{
-  "name": "query_records",
-  "arguments": {
-    "data_class": "reference",
-    "clauses": [
-      {"field": "doi", "predicate": {"operator": "equals", "value": "10.1073/pnas.77.12.7362"}}
-    ]
-  }
-}
-```
-
-References are exempt from membership filtering when the selected website species
-index exists. A filter offered by the website with no corresponding release
-index gives an empty result and reports `species_scope: "no_release_index"`.
-Use `species: "all"` to bypass the filter.
-
-Find the *Drosophila busckii* stock with catalog number `13000-0081.00`. Pass the
-complete number as a string and use `collection` when a number needs a collection
-qualifier.
-
-```json
-{
-  "name": "query_records",
-  "arguments": {
-    "data_class": "stock",
-    "species": "all",
-    "clauses": [
-      {"field": "stock_number", "predicate": {"operator": "equals", "value": "13000-0081.00"}},
-      {"join": "and", "field": "species_abbreviation", "predicate": {"operator": "equals", "value": "Dbus"}}
-    ]
-  }
-}
-```
-
-The website defaults to the Dmel filter. The FB2026_03 website species index
-has no stock members, so a named stock filter such as Dmel or Dbus returns
-zero with `species_scope: "no_class_members"`. Use `all` together with
-`species_abbreviation` or `species` to query a stock's reported organism.
-
-### Refine selected record IDs
-
-Pass up to 10,000 selected FlyBase IDs of one class in `within_ids`. The
-selection limits the entire Boolean expression, including the results of an
-`or` clause. Omit `clauses` to return the selected records with their matching
-count and pages. Duplicate IDs count once, and IDs absent from the release do
-not match. Results are in FlyBase ID order.
-
-Selected-ID searches default to `species: "all"`, as in HitList's QueryBuilder
-handoff. Specify a species to filter the selection. Queries without
-`within_ids` still default to `Dmel`.
-
-```json
-{
-  "name": "query_records",
-  "arguments": {
-    "data_class": "gene",
-    "within_ids": ["FBgn0004647", "FBgn0000055"],
-    "clauses": [
-      {"field": "name", "predicate": {"operator": "phrase", "value": "dehydrogenase"}}
-    ]
-  }
-}
-```
-
-The result is `FBgn0000055` (Adh). Pass the returned IDs to `batch_download`
-to export the matching records.
-
-### Save combined FeatureMapper GFF from selected landmarks
+## Save combined FeatureMapper GFF from selected landmarks
 
 Use `map_features` with `source="feature_mapper"` to export FlyBase's
 FeatureMapper GFF for up to eight selected D. melanogaster landmark IDs.
@@ -1119,7 +851,7 @@ that ID. With `include_overlaps` omitted, features that cross the landmark
 boundaries are included. Find the exact type names with
 `source="feature_mapper", list_options=true`.
 
-### Build a network from selected genes or alleles
+## Build a network from selected genes or alleles
 
 Use `interaction_network` to retrieve the FlyBase Interaction Browser edges
 for selected records. This example combines enhancement and suppression
@@ -1174,12 +906,6 @@ page is 15,168 characters, so this call returns the first 2,000 with `text_trunc
 `max_chars` to get up to 20,000. A title outside the main, Help, Category and FlyBase namespaces, such as
 `User:Spammer`, is refused with `invalid_input`.
 
-## Find genes by protein domain
-
-“Which fly genes have the Frizzled/Smoothened seven-transmembrane domain?”
-
-`quick_search({"mode":"protein_domain","query":"IPR000539"})` returns five ordered gene IDs in FB2026_03. Passing those IDs to `batch_download` with `fields=["symbol"]` returns fz, smo, fz2, fz4 and fz3 in the same order.
-
-### Protein domain annotations
+## Protein domain annotations
 
 Request the `domains` section of `get_report` with a polypeptide ID such as `FBpp0070483`. Each hit includes its amino-acid interval, accessions, InterPro abbreviation (`abbrev`) and domain `classification`. An unavailable label is returned as JSON null. Follow `next_offset` for additional hits in protein-position order.

@@ -690,7 +690,6 @@ dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
  "moka",
- "percent-encoding",
  "rand 0.9.5",
  "regex",
  "reqwest",

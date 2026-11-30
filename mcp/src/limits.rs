@@ -205,9 +205,9 @@ mod tests {
         let limits = Limits::new();
         let mut held = Vec::new();
         for _ in 0..WEBSITE_PERMITS {
-            held.push(limits.website("quick_search").await.unwrap());
+            held.push(limits.website("search_homologs").await.unwrap());
         }
-        assert!(limits.website("quick_search").await.is_err());
+        assert!(limits.website("search_homologs").await.is_err());
         assert!(limits.heavy("batch_download").await.is_ok());
     }
     #[test]

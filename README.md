@@ -7,6 +7,10 @@ Tools for using FlyBase data from AI assistants.
 - `mcp/`: the hosted FlyBase MCP server (Rust). Endpoint: `https://mcp.flybase.org/mcp`.
 - `plugins/flybase/`: the FlyBase plugin for Claude Code, Codex, and Google Antigravity.
 
+The MCP tools `quick_search`, `quick_search_suggestions` and `query_records` have been retired.
+Use `search` for free text, `resolve` for a name or symbol and `validate_ids` for a list of identifiers.
+Use `get_report` for a record and `batch_download` to retrieve fields for multiple records.
+
 ## Install
 
 The server is public at `https://mcp.flybase.org/mcp`. It speaks the Model Context Protocol over Streamable
@@ -165,7 +169,7 @@ Ask in plain language. For example:
 - "BLAST this protein fragment against D. melanogaster polypeptides and tell me what it is."
 
 [docs/examples.md](docs/examples.md) has tested questions for every tool, with the call the assistant makes
-and what comes back. The tools cover identifying symbols and IDs, website searches and field suggestions, HitList conversion and frequency tables, reports, batch downloads, the
+and what comes back. The tools cover identifying symbols and IDs, free-text and vocabulary searches, HitList conversion and frequency tables, reports, batch downloads, the
 genome (sequence, features in a range, cytology, coordinates between releases 5 and 6), controlled vocabularies,
 homepage data (Homologs search, gene groups, disease models, stocks, interactions), gene and regional RNA-seq expression, BLAST, and
 the FlyBase wiki's help pages (what report fields mean, how tools and downloads work).
