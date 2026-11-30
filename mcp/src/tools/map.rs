@@ -156,7 +156,7 @@ pub struct MapParams {
     pub feature_mapper_types: Option<Vec<String>>,
     /// FeatureMapper only. Include features that overlap landmark boundaries (default true).
     pub include_overlaps: Option<bool>,
-    /// Genomic range, 1-based inclusive, max 500 kb. Provide this or `id`.
+    /// Genomic range, 1-based inclusive, max 500 kb. For source=feature_mapper, choose one of the region_chromosomes in list_options and omit strand.
     pub region: Option<Region>,
     /// A located FlyBase feature (FBgn, FBti, FBtr, FBsf, ...) whose span is the range. Provide this or `region`.
     pub id: Option<String>,
@@ -250,7 +250,7 @@ pub async fn overlaps(
 impl FlyBaseServer {
     #[tool(
         name = "map_features",
-        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or categorical chromatin states by interval. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases."
+        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs or one explicit Dmel region to export FlyBase FeatureMapper GFF. To map a strand-aware flank, use the interval returned by get_sequence with kind upstream or downstream and padding. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or categorical chromatin states by interval. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases."
     )]
     pub async fn map_features(
         &self,

@@ -316,6 +316,20 @@ and its 5′ UTR covers X:2796309–2796466. They are both on the minus strand.
 
 The result contains separate padded FASTA records in the submitted order.
 
+### Is this base in an exon or an intron?
+
+The answer can depend on the transcript. At X:19961689, the Nep3-RA
+report places the base in its 5′ UTR, and Nep3-RC places it in an intron.
+
+```json
+{"name":"get_report","arguments":{"id":"FBtr0070000","sections":["location","utrs","introns"]}}
+{"name":"get_report","arguments":{"id":"FBtr0307555","sections":["location","utrs","introns"]}}
+```
+
+FlyBase Decorated FASTA combines the features of overlapping models when
+styling a base. To identify other transcripts covering that position, use
+`map_features` with a single-base region and the relevant transcript types.
+
 ### "Download the Dmel FASTA records for these transcripts."
 
 ```json
@@ -356,6 +370,12 @@ in submission order, including repeats.
 The values `record_absent` and `sequence_unavailable` distinguish an ID absent
 from the release HitList index from a present report with no published sequence.
 Submit up to eight IDs of one class. For large FASTA results, request fewer IDs.
+
+For clone `FBcl0383108`, the published FASTA accession includes `EV594906`.
+The clone report’s `relationships` section identifies this as a 3′ EST
+and lists the associated gene, CG5969. For an insertion (`FBti`), use
+`get_sequence` with the insertion ID to retrieve genomic context. Its
+`get_report` result identifies the associated construct (`FBtp`) when known.
 
 ## The genome: features, cytology, and coordinates
 
@@ -412,6 +432,8 @@ length but is flagged as spanning 1 region of change.
 ```
 
 The June 2014 map places this base at `3RHet:134383` on the opposite strand. Converting it forward returns `3R:1300000`. The FlyBase website back-converter also returns `3RHet:134383`.
+
+A long interval such as R6 `2L:1..23513712` can cross more than 20 map blocks. When a conversion row contains `next_block_offset`, repeat that one coordinate and its release pair with `block_offset` set to the returned value. Append each page’s `blocks` in order. The conversion status and endpoints describe the entire interval on every page.
 
 ## Controlled vocabularies
 
@@ -932,6 +954,18 @@ were absent. `landmark_unmapped` means FeatureMapper had no location for
 that ID. With `include_overlaps` omitted, features that cross the landmark
 boundaries are included. Find the exact type names with
 `source="feature_mapper", list_options=true`.
+
+For features upstream of a landmark, use its strand-aware flank. For example,
+`get_sequence(id="FBgn0003996", kind="upstream", padding=10000)` returns
+`X:2796467..2806466` on the minus strand of *white*. Use the chromosome and
+inclusive endpoints in the FeatureMapper region. The same workflow accepts
+`kind="downstream"`. Set `include_overlaps` to false to select only features
+entirely within the window.
+
+```json
+{"name":"map_features","arguments":{"source":"feature_mapper","region":{"chromosome":"X","start":2796467,"end":2806466},"feature_mapper_types":["Gene"],"include_overlaps":true}}
+```
+
 
 ## Build a network from selected genes or alleles
 

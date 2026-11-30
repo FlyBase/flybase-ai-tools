@@ -388,13 +388,22 @@ Submit a BLAST search of a nucleotide or protein sequence against FlyBase databa
 
 ## `convert_coordinates`
 
-Convert genome coordinates between D. melanogaster releases 5 and 6 using the published June 2014 map in both directions. The FlyBase website converter uses the same map for these release pairs. Each input gets a status: mapped (both ends convert to one scaffold; a range that spans regions of change is still mapped, but its length can change, so compare from_length with to_length and check regions_spanned), partial (an end falls in a region of change, the two ends land on different scaffolds or strands, or the blocks between them are not in order in the target; the mapped blocks are listed), unmapped, or invalid. For release 6 to release 5, set from_release=6 and to_release=5. Use list_options=true to see supported pairs.
+Convert genome coordinates between D. melanogaster releases 5 and 6 using the published June 2014 map in both directions. The FlyBase website converter uses the same map for these release pairs. Each input gets a status: mapped (both ends convert to one scaffold; a range that spans regions of change is still mapped, but its length can change, so compare from_length with to_length and check regions_spanned), partial (an end falls in a region of change, the two ends land on different scaffolds or strands, or the blocks between them are not in order in the target; the mapped blocks are listed), unmapped, or invalid. For a range with next_block_offset, resubmit that coordinate alone with block_offset to read its next blocks. For release 6 to release 5, set from_release=6 and to_release=5. Use list_options=true to see supported pairs.
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "block_offset": {
+      "description": "Zero-based block offset for one coordinate. Repeat the same input and release pair using its next_block_offset to read more mapped blocks.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "coordinates": {
       "description": "Up to 500 positions or ranges: \"2L:21485500..21485700\", \"X:330\", \"chr3R:3,020,320\", \"2R:1-10000\".",
       "items": {
@@ -1733,7 +1742,7 @@ List organisms in FlyBase with their abbreviations (Dmel, Dsim, ...) and the Mul
 
 ## `map_features`
 
-List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs to export combined FlyBase FeatureMapper GFF for D. melanogaster landmarks. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or categorical chromatin states by interval. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases.
+List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs or one explicit Dmel region to export FlyBase FeatureMapper GFF. To map a strand-aware flank, use the interval returned by get_sequence with kind upstream or downstream and padding. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or categorical chromatin states by interval. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases.
 
 ```json
 {
@@ -1903,7 +1912,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
           "type": "null"
         }
       ],
-      "description": "Genomic range, 1-based inclusive, max 500 kb. Provide this or `id`."
+      "description": "Genomic range, 1-based inclusive, max 500 kb. For source=feature_mapper, choose one of the region_chromosomes in list_options and omit strand."
     },
     "source": {
       "anyOf": [
