@@ -29,12 +29,7 @@ pub(crate) fn client(tool: &'static str) -> ToolResult<&'static Client> {
         .map_err(|_| unavailable(tool, "could not initialize FlyBase website client"))
 }
 
-/// Only these three operations have a private website service contract.
-pub(crate) enum SearchEndpoint {
-    Homologs,
-    CuratedExpression,
-    ExpressionDrivers,
-}
+pub(crate) const HOMOLOGS_URL: &str = "https://flybase.org/cgi-bin/orthosearch.pl";
 
 static SEARCH_SOCKET: LazyLock<Result<Option<Client>, ()>> = LazyLock::new(|| {
     std::env::var_os("FLYBASE_WEBSITE_SEARCH_SOCKET")
@@ -59,48 +54,20 @@ fn socket_client(path: &Path) -> Result<Client, ()> {
     Err(())
 }
 
-impl SearchEndpoint {
-    pub(crate) fn url(&self) -> &'static str {
-        match self {
-            Self::Homologs => "https://flybase.org/cgi-bin/orthosearch.pl",
-            Self::CuratedExpression => "https://flybase.org/cgi-bin/exprsearch.pl",
-            Self::ExpressionDrivers => "https://flybase.org/api/v1.0.7/expression/tools",
-        }
+pub(crate) fn homolog_request(tool: &'static str) -> ToolResult<reqwest::RequestBuilder> {
+    let socket = SEARCH_SOCKET
+        .as_ref()
+        .map_err(|_| unavailable(tool, "FlyBase website search socket configuration invalid"))?;
+    match socket {
+        Some(local) => Ok(local_homolog_request(local)),
+        None => Ok(client(tool)?.post(HOMOLOGS_URL)),
     }
+}
 
-    pub(crate) fn request(
-        &self,
-        tool: &'static str,
-        query: Option<&str>,
-    ) -> ToolResult<reqwest::RequestBuilder> {
-        let socket = SEARCH_SOCKET.as_ref().map_err(|_| {
-            unavailable(tool, "FlyBase website search socket configuration invalid")
-        })?;
-        match socket {
-            Some(local) => Ok(self.build_request(local, query, true)),
-            None => Ok(self.build_request(client(tool)?, query, false)),
-        }
-    }
-
-    fn build_request(
-        &self,
-        client: &Client,
-        query: Option<&str>,
-        local: bool,
-    ) -> reqwest::RequestBuilder {
-        let mut url = url::Url::parse(self.url()).expect("fixed FlyBase search URL");
-        if local {
-            // HTTP travels only inside the Unix socket. Keep the canonical Host for the handler.
-            url.set_scheme("http").expect("fixed HTTP URL");
-        }
-        match self {
-            Self::ExpressionDrivers => {
-                url.set_query(query);
-                client.get(url)
-            }
-            Self::Homologs | Self::CuratedExpression => client.post(url),
-        }
-    }
+fn local_homolog_request(client: &Client) -> reqwest::RequestBuilder {
+    let mut url = url::Url::parse(HOMOLOGS_URL).expect("fixed FlyBase homolog URL");
+    url.set_scheme("http").expect("fixed HTTP URL");
+    client.post(url)
 }
 
 pub(crate) fn check_content_type(
@@ -207,14 +174,10 @@ mod service_tests {
             String::from_utf8(request).unwrap()
         });
         let local = socket_client(&path).unwrap();
-        let response = SearchEndpoint::ExpressionDrivers
-            .build_request(&local, Some("gene=A%2BB"), true)
-            .send()
-            .await
-            .unwrap();
+        let response = local_homolog_request(&local).send().await.unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::FOUND);
         let received = service.await.unwrap();
-        assert!(received.starts_with("GET /api/v1.0.7/expression/tools?gene=A%2BB HTTP/1.1\r\n"));
+        assert!(received.starts_with("POST /cgi-bin/orthosearch.pl HTTP/1.1\r\n"));
         assert!(
             received
                 .to_ascii_lowercase()
@@ -222,21 +185,6 @@ mod service_tests {
         );
         assert!(socket_client(Path::new("relative.sock")).is_err());
         std::fs::remove_dir_all(directory).unwrap();
-        assert!(
-            SearchEndpoint::Homologs
-                .build_request(&local, None, true)
-                .send()
-                .await
-                .is_err()
-        );
-        let request = SearchEndpoint::CuratedExpression
-            .build_request(client("test").unwrap(), None, false)
-            .build()
-            .unwrap();
-        assert_eq!(request.method(), reqwest::Method::POST);
-        assert_eq!(
-            request.url().as_str(),
-            "https://flybase.org/cgi-bin/exprsearch.pl"
-        );
+        assert!(local_homolog_request(&local).send().await.is_err());
     }
 }

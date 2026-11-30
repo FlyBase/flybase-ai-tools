@@ -10,8 +10,6 @@ pub(crate) mod expression_widgets;
 pub(crate) mod interaction_network;
 pub(crate) mod precomputed_files;
 pub(crate) mod quantitative_expression;
-pub(crate) mod query_records;
-pub(crate) mod quicksearch_suggestions;
 pub mod record_xrefs;
 pub(crate) mod reference_ris;
 pub mod release_images;

@@ -18,8 +18,6 @@ All variables are required unless marked optional.
 | `FLYBASE_RELEASE` | `FB2026_03` | Reported in every result and in `/health`. Chado has no release marker, so set it per load. |
 | `FLYBASE_MCP_RELEASE_TERMS_PATH` | `/data/release-terms.json` | Optional. Read-only FBbi and ChEBI term projection matching `FLYBASE_RELEASE`. See [Imaging Methods and ChEBI term reports](../mcp/README.md#imaging-methods-and-chebi-term-reports) for export and installation. |
 | `FLYBASE_MCP_RELEASE_IMAGES_PATH` | `/data/release-images.json` | Optional. Read-only FBim report projection matching `FLYBASE_RELEASE`. See [Image reports](../mcp/README.md#image-reports) for export and installation. |
-| `FLYBASE_MCP_QUERY_RECORDS_PATH` | `/data/query-records.sqlite` | Optional read-only QueryBuilder release catalog for named record fields. See [Named record searches](#named-record-searches). |
-| `FLYBASE_MCP_QUICKSEARCH_SUGGESTIONS_PATH` | `/data/quicksearch-suggestions.sqlite` | Optional. Read-only QuickSearch suggestion dictionaries matching `FLYBASE_RELEASE`. See [QuickSearch suggestions](#quicksearch-suggestions). |
 | `FLYBASE_MCP_RECORD_XREFS_DIR` | `/data/record-cross-references` | Optional. Read-only FlyBase website catalogs and report membership for `batch_download` record cross-references. See [Record cross-reference catalogs](#record-cross-reference-catalogs). |
 | `FLYBASE_MCP_REFERENCE_RIS_PATH` | `/data/reference-ris.sqlite` | Optional. Release-matched citations for `export_reference_citations`. See [Citation Manager RIS](#citation-manager-ris). |
 | `FLYBASE_MCP_INTERACTION_NETWORK_PATH` | `/data/interaction-network.sqlite` | Optional. Release-matched Interaction Browser edges for `interaction_network`. See [Interaction Browser networks](#interaction-browser-networks). |
@@ -34,7 +32,7 @@ All variables are required unless marked optional.
 | `CHADO_POOL_SIZE` | `32` | Optional, default 32. Keep it below the role's connection limit. |
 | `BLAST_BASE_URL` | `http://blast-jobs:8800` | Optional. Base URL of the private BLAST job API (see `docs/handoff-private-side.md` for the contract, and `docs/blast-jobs.md` for the service in this repository that implements it). The private BLAST client requires `http://`. An `https://` value is rejected at startup (logged, BLAST tools then answer as unconfigured). Unset: BLAST tools answer `backend_unavailable` and `/health` reports `blast: unconfigured`. |
 | `BLAST_SERVICE_TOKEN` | `<secret>` | Optional. Bearer token the BLAST API expects. A URL without a token is allowed and logged at warn. Never logged or returned. |
-| `FLYBASE_WEBSITE_SEARCH_SOCKET` | `/run/flybase-website/search.sock` | Optional absolute path to a protected, same-host Unix socket for homologs, curated expression and expression-driver searches. Mount its directory read-only only into the authorized workload. The receiver must restrict access and implement these three existing website operations. A failed socket request returns a backend error. Omit the variable for public HTTPS. Restart the service after changing the path. |
+| `FLYBASE_WEBSITE_SEARCH_SOCKET` | `/run/flybase-website/search.sock` | Optional absolute path to a protected, same-host Unix socket for homolog searches. Mount its directory read-only only into the authorized workload. The receiver must restrict access and support the homolog search operation. A failed socket request returns a backend error. Omit the variable for public HTTPS. Restart the service after changing the path. |
 | `WIKI_BASE_URL` | `http://<wiki-private-ip>/` | Optional. Root of the FlyBase wiki's MediaWiki install on a private path; requests go to `<base>api.php` (GET only). Must be `http://`; an `https://` value is rejected at startup (logged, wiki tools then answer as unconfigured). Unset or empty: `search_wiki` and `get_wiki_page` answer `backend_unavailable` and `/health` reports `wiki: unconfigured`. Public links in results always point at `https://wiki.flybase.org/wiki/`. Wiki results are held in the response cache for up to 6 h, so a wiki edit can take that long to show up. |
 | `WIKI_HOST_HEADER` | `wiki.flybase.org` | Optional, default `wiki.flybase.org`. Sent as `Host` on every wiki request so the origin answers as the public site. |
 | `FLYBASE_MCP_RESPONSE_CACHE_MB` | `256` | Optional. Response cache bound in MiB; 0 disables it. |
@@ -42,36 +40,6 @@ All variables are required unless marked optional.
 
 `migrate` loads the same configuration as `serve`, so the bind, public URL, and release variables must be
 set for it too. Secrets come from the environment at deploy time and never belong in the repository.
-
-## Named record searches
-
-Build the `query_records` catalog from the release's compressed FlyMart MySQL dump and
-the website QueryBuilder artifacts for that same release. The UI bundle supplies
-`query-ui.json`, `fields.json`, and the requested field dictionaries. The native
-QueryBuilder field manifest supplies the storage columns and source field types.
-Use the release's website species filter, including `species-filters.json` and
-`species-filters.sqlite`, to reproduce the website’s membership by species.
-Use the FlyMart and species-filter SQLite digests recorded independently when preparing the release.
-
-```sh
-python3 scripts/build_query_records.py \
-  --release FB2026_03 \
-  --flymart-dump /path/to/FB2026_03.sql.gz \
-  --flymart-sha256 "$FLYMART_SHA256" \
-  --query-ui /path/to/query-ui \
-  --query-fields /path/to/query-runtime/fields \
-  --query-species /path/to/query-runtime/species \
-  --query-species-sha256 "$QUERY_SPECIES_SHA256" \
-  --output /path/to/query-records.sqlite
-```
-
-The builder validates the source checksums, release identifiers, species filter
-membership and dictionary checksums. It prints a receipt with the row counts and the SQLite SHA-256. Stage the
-catalog by content hash with the deployment and mount it read-only. Set
-`FLYBASE_MCP_QUERY_RECORDS_PATH` to the mounted file. The server checks the release
-and catalog schema before use. Deploy a schema 4 catalog with a server that
-supports reference and stock searches. With the path unset, `query_records` reports
-`backend_unavailable`.
 
 ## Record cross-reference catalogs
 
@@ -152,21 +120,6 @@ symbol, synonym, and external identifier lookup.
 
 An unset index path leaves the precomputed mode unavailable and its options
 list empty. An incompatible or unreadable configured index fails startup.
-
-## QuickSearch suggestions
-
-Project the release-matched website dictionaries with
-[`build_quicksearch_suggestions.py`](../scripts/build_quicksearch_suggestions.py).
-Supply the sealed full-release `dictionaries.sqlite` source, `--release` and `--output`.
-The builder copies nine field dictionaries and their lookup offsets to a separate file.
-It checks the release and completeness metadata and caps the projection at 192 MiB.
-The `--stdout-gzip` option streams a compressed SQLite file for transfer.
-
-Mount the projection read-only at `FLYBASE_MCP_QUICKSEARCH_SUGGESTIONS_PATH`.
-The MCP verifies its release, required dictionaries and index counts at startup.
-Build and mount a new projection alongside each FlyBase data release.
-An unset path leaves `quick_search_suggestions` unavailable. An incompatible
-configured projection fails startup.
 
 ## Gene expression profiles, ribbons and proteome
 

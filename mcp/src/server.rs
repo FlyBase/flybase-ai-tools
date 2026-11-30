@@ -36,8 +36,7 @@ fn prometheus() -> Option<metrics_exporter_prometheus::PrometheusHandle> {
     .clone()
 }
 
-pub const INSTRUCTIONS: &str = "FlyBase MCP server. Start with `resolve` to turn a gene, allele, or other symbol into a FlyBase ID (FBgn..., FBal...); use `validate_ids` for a batch of exact IDs or symbols and `search` for free text. Use `quick_search` for website text and reference searches, class and species facets, diseases, groups, pathways, complexes, GO terms by aspect, or Dmel genes by protein domain or family. For a list of record IDs, `convert_records` returns related IDs and `record_frequencies` counts field values or returns the members of a category. \
-Use `query_records` for named record fields and Boolean combinations. \
+pub const INSTRUCTIONS: &str = "FlyBase MCP server. Start with `resolve` to turn a gene, allele, or other symbol into a FlyBase ID (FBgn..., FBal...); use `validate_ids` for a batch of exact IDs or symbols and `search` for free text. For a list of record IDs, `convert_records` returns related IDs and `record_frequencies` counts field values or returns the members of a category. \
 Use `get_report` with an ID and request only the sections you need; `list_options=true` lists them. `batch_download` returns a table for many IDs. \
 Genome: `get_sequence` (FASTA), `map_features` (what lies in a range), `cytosearch` (cytological bands), `convert_coordinates` (positions between Dmel releases 5 and 6). \
 Vocabularies: `search_vocabulary`, `get_term`, `entities_for_term` with term IDs such as GO:0007219, FBbt:00004729, DOID:162. \
@@ -148,11 +147,8 @@ pub struct FlyBaseServer {
     pub wiki: Option<Arc<Wiki>>,
     pub(crate) bulk_sequence: Option<Arc<crate::backends::bulk_sequence::BulkSequence>>,
     pub(crate) precomputed_files: Option<Arc<PrecomputedFiles>>,
-    pub(crate) quicksearch_suggestions:
-        Option<Arc<crate::backends::quicksearch_suggestions::QuickSearchSuggestions>>,
     pub(crate) expression: crate::report::gene::ExpressionSources,
     pub(crate) record_xrefs: Option<Arc<RecordXrefs>>,
-    pub(crate) query_records: Option<Arc<crate::backends::query_records::QueryRecords>>,
     pub(crate) reference_ris: Option<Arc<ReferenceRis>>,
     pub(crate) interaction_network: Option<Arc<InteractionIndex>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
@@ -166,9 +162,6 @@ impl FlyBaseServer {
         Self::tool_router_species()
             + Self::tool_router_resolve()
             + Self::tool_router_search()
-            + Self::tool_router_quick_search()
-            + Self::tool_router_query_records()
-            + Self::tool_router_quicksearch_suggestions()
             + Self::tool_router_sequence()
             + Self::tool_router_report()
             + Self::tool_router_vocabulary()
@@ -213,9 +206,7 @@ impl FlyBaseServer {
             wiki,
             bulk_sequence: None,
             precomputed_files: None,
-            quicksearch_suggestions: None,
             record_xrefs: None,
-            query_records: None,
             reference_ris: None,
             interaction_network: None,
             expression: Default::default(),
@@ -236,17 +227,6 @@ impl ServerHandler for FlyBaseServer {
 }
 
 pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
-    let quicksearch_suggestions = cfg
-        .quicksearch_suggestions_path
-        .as_deref()
-        .map(|path| {
-            crate::backends::quicksearch_suggestions::QuickSearchSuggestions::load(
-                path,
-                &cfg.release,
-            )
-        })
-        .transpose()?
-        .map(Arc::new);
     let release_terms = cfg
         .release_terms_path
         .as_deref()
@@ -257,12 +237,6 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         .release_images_path
         .as_deref()
         .map(|path| ReleaseImages::load(path, &cfg.release))
-        .transpose()?
-        .map(Arc::new);
-    let query_records = cfg
-        .query_records_path
-        .as_deref()
-        .map(|path| crate::backends::query_records::QueryRecords::load(path, &cfg.release))
         .transpose()?
         .map(Arc::new);
     let record_xrefs = cfg
@@ -382,9 +356,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.expression = expression.clone();
         server.bulk_sequence = bulk_sequence.clone();
         server.precomputed_files = precomputed_files.clone();
-        server.quicksearch_suggestions = quicksearch_suggestions.clone();
         server.record_xrefs = record_xrefs.clone();
-        server.query_records = query_records.clone();
         server.reference_ris = reference_ris.clone();
         server.interaction_network = interaction_network.clone();
         server.release_images = release_images.clone();
