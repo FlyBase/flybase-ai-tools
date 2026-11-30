@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 pub struct ReportParams {
     /// A FlyBase ID of a supported report type (see the tool description). Secondary and obsolete IDs are resolved first.
     pub id: String,
-    /// Sections to return. Omit for the type's default summary set. Pass list_options=true to see valid names.
+    /// Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. Omit for the type's default summary set. Pass list_options=true to see valid names.
     pub sections: Option<Vec<String>>,
     /// Max items per list section (default 25, max 100).
     pub limit_per_section: Option<u32>,

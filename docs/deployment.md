@@ -431,3 +431,19 @@ The public picker catalog is in `mcp/data/website_batch_fields.tsv`. When changi
 ### HitList website selectors
 
 During a data-release update, compare `mcp/data/hitlist_conversions.tsv` and `mcp/data/hitlist_frequency_fields.tsv` with the website menus. Update the selector release in `mcp/src/tools/hitlist.rs` after checking the deployed forms and category members. Options expose `website_selector_release`. Stock conversion and frequency queries require the configured release to match those website menus and each returned page. Other conversions use the configured release-specific cross-reference catalogs.
+
+### Gene representative publications
+
+Build the optional gene representative-publications index from the matching
+release's report archive with
+`python3 scripts/build_representative_publications.py FBgn.zip FB2026_03 SHA256 papers.json`,
+using the archive digest verified for that release. Mount the resulting file
+read-only and set `FLYBASE_MCP_REPRESENTATIVE_PUBLICATIONS_PATH` to its container path.
+
+### Binned RNA-seq similarity
+
+For binned modENCODE similarity, supply a JSON manifest with `release` and a
+`sha256` object keyed by the four release-relative `indices/arrays/expr_gensearch_*2.cat`
+paths (stages, tissues, treatments, cells).
+Run `python3 scripts/build_expression_bins.py RELEASE_ROOT MANIFEST RELEASE bins.json`
+and configure the read-only projection via `FLYBASE_MCP_EXPRESSION_BINS_PATH`.

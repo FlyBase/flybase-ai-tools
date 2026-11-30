@@ -142,9 +142,19 @@ async fn require_dmel(chado: &Chado, tool: &'static str, species: Option<&str>) 
     Ok(())
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SimilarityMethod {
+    #[default]
+    LogRpkm,
+    ExpressionBins,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimilarGenesParams {
+    /// log_rpkm (default) uses log2(RPKM + 1). expression_bins uses the FlyBase website's published levels 1–8 across all samples of a modENCODE series.
+    pub method: Option<SimilarityMethod>,
     /// A gene ID (FBgn...). Required unless list_options is true.
     pub id: Option<String>,
     /// Dataset name from list_options (FlyAtlas2, modENCODE_development, modENCODE_tissues, modENCODE_treatments, modENCODE_cell_lines). Required unless list_options is true.
@@ -152,7 +162,7 @@ pub struct SimilarGenesParams {
     /// Genes to return (default 25, max 100).
     pub limit: Option<u32>,
     /// Drop genes whose Pearson correlation is below this (for example 0.9).
-    pub min_correlation: Option<f32>,
+    pub min_correlation: Option<f64>,
     /// If true, return only the datasets with their sample names.
     pub list_options: Option<bool>,
 }
@@ -315,7 +325,7 @@ impl FlyBaseServer {
 
     #[tool(
         name = "rnaseq_similar_genes",
-        description = "Rank D. melanogaster genes by Pearson correlation of log2(RPKM + 1) expression profiles with a query gene's profile across one dataset (FlyAtlas2 tissues or a modENCODE series). genes_compared counts the genes with a varying profile, which can be below the dataset's gene_count. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples."
+        description = "Rank D. melanogaster genes by Pearson correlation across a full dataset. Default log_rpkm uses log2(RPKM + 1) and excludes constant profiles. Choose expression_bins for the modENCODE website similarity ranking on published levels 1–8, where constant profiles score zero. Both methods exclude the seed, return r on [-1,1], and break equal scores by gene ID. The website displays 100 times r and considers the seed. Use when you want co-expressed genes; use rnaseq_profile_search for threshold conditions on named samples."
     )]
     pub async fn rnaseq_similar_genes(
         &self,
@@ -348,7 +358,24 @@ impl FlyBaseServer {
                 .summary(format!("{} RNA-seq datasets.", all.len()))
                 .field(
                     "datasets",
-                    json!(all.iter().map(dataset_json).collect::<Vec<_>>()),
+                    json!(
+                        all.iter()
+                            .map(|ds| {
+                                let mut entry = dataset_json(ds);
+                                entry["methods"] = json!(["log_rpkm"]);
+                                if let Some(bins) = self
+                                    .expression_bins
+                                    .as_ref()
+                                    .and_then(|b| b.dataset(&ds.dataset))
+                                {
+                                    entry["methods"] = json!(["log_rpkm", "expression_bins"]);
+                                    entry["expression_bin_samples"] = json!(bins.samples);
+                                    entry["expression_bin_gene_count"] = json!(bins.count());
+                                }
+                                entry
+                            })
+                            .collect::<Vec<_>>()
+                    ),
                 )
                 .finish());
         }
@@ -375,57 +402,97 @@ impl FlyBaseServer {
                 message: "must be between -1 and 1".into(),
             });
         }
-        let n_samples = ds.samples.len();
-        // The loader borrows this call's one connection; later calls never run it.
-        let loader_conn = &conn;
-        let matrix = self
-            .caches
-            .matrix
-            .get_or_load(&ds.dataset, || async move {
-                let rows = Chado::query_on(loader_conn, T, "rnaseq/matrix", &[&dataset]).await?;
-                let rows: Vec<MatrixRow> = rows
-                    .iter()
-                    .map(|r| MatrixRow {
-                        gene_id: r.get("gene_id"),
-                        vector: r.get("vector"),
-                    })
-                    .collect();
-                Ok(Matrix::from_rows(&dataset, n_samples, rows))
-            })
-            .await?;
-        let Some(qi) = matrix.index_of(&id) else {
-            let probe =
-                Chado::query_on(&conn, T, "rnaseq/gene_vector", &[&matrix.dataset, &id]).await?;
-            return Err(match probe.first() {
-                Some(_) => ToolError::InvalidInput {
+        let method = p.method.unwrap_or_default();
+        let (scored, n_samples, genes_compared) = if method == SimilarityMethod::ExpressionBins {
+            if ds.dataset == "FlyAtlas2" {
+                return Err(ToolError::InvalidInput {
                     tool: T,
-                    arg: "id",
-                    message: format!(
-                        "{id} shows no variation across the {} samples of {} (every value is equal), so it cannot be correlated",
-                        n_samples, matrix.dataset
-                    ),
-                },
-                None => ToolError::NotFound {
+                    arg: "dataset",
+                    message: "expression_bins supports the four modENCODE series".into(),
+                });
+            }
+            let bins =
+                self.expression_bins
+                    .as_ref()
+                    .ok_or_else(|| ToolError::BackendUnavailable {
+                        tool: T,
+                        message: format!(
+                            "release expression bins unavailable for {}",
+                            self.release
+                        ),
+                    })?;
+            let data = bins
+                .dataset(&dataset)
+                .ok_or_else(|| ToolError::InvalidInput {
                     tool: T,
-                    message: format!(
-                        "{id} has no complete expression profile in {}; check the ID with resolve",
-                        matrix.dataset
-                    ),
-                },
+                    arg: "dataset",
+                    message: format!("expression_bins is unavailable for {dataset}"),
+                })?;
+            let scores = data
+                .rank(&id, min_r, limit)
+                .ok_or_else(|| ToolError::NotFound {
+                    tool: T,
+                    message: format!("{id} has no binned profile in {dataset}"),
+                })?;
+            (scores, data.samples.len(), data.count() - 1)
+        } else {
+            let n_samples = ds.samples.len();
+            // The loader borrows this call's one connection; later calls never run it.
+            let loader_conn = &conn;
+            let matrix_dataset = dataset.clone();
+            let matrix = self
+                .caches
+                .matrix
+                .get_or_load(&ds.dataset, || async move {
+                    let rows = Chado::query_on(loader_conn, T, "rnaseq/matrix", &[&matrix_dataset])
+                        .await?;
+                    let rows: Vec<MatrixRow> = rows
+                        .iter()
+                        .map(|r| MatrixRow {
+                            gene_id: r.get("gene_id"),
+                            vector: r.get("vector"),
+                        })
+                        .collect();
+                    Ok(Matrix::from_rows(&matrix_dataset, n_samples, rows))
+                })
+                .await?;
+            let Some(qi) = matrix.index_of(&id) else {
+                let probe =
+                    Chado::query_on(&conn, T, "rnaseq/gene_vector", &[&matrix.dataset, &id])
+                        .await?;
+                return Err(match probe.first() {
+                    Some(_) => ToolError::InvalidInput {
+                        tool: T,
+                        arg: "id",
+                        message: format!(
+                            "{id} shows no variation across the {} samples of {} (every value is equal), so it cannot be correlated",
+                            n_samples, matrix.dataset
+                        ),
+                    },
+                    None => ToolError::NotFound {
+                        tool: T,
+                        message: format!(
+                            "{id} has no complete expression profile in {}; check the ID with resolve",
+                            matrix.dataset
+                        ),
+                    },
+                });
+            };
+            let mut scored = matrix.correlate(qi);
+            scored.retain(|(j, r)| *j != qi && *r >= min_r as f32);
+            scored.sort_by(|a, b| {
+                b.1.partial_cmp(&a.1)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| matrix.genes[a.0].cmp(&matrix.genes[b.0]))
             });
+            scored.truncate(limit);
+            let scores = scored
+                .into_iter()
+                .map(|(j, r)| (matrix.genes[j].clone(), f64::from(r)))
+                .collect();
+            (scores, n_samples, matrix.genes.len() - 1)
         };
-        let mut scored = matrix.correlate(qi);
-        scored.retain(|(j, r)| *j != qi && *r >= min_r);
-        scored.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| matrix.genes[a.0].cmp(&matrix.genes[b.0]))
-        });
-        scored.truncate(limit);
-        let mut ids: Vec<String> = scored
-            .iter()
-            .map(|(j, _)| matrix.genes[*j].clone())
-            .collect();
+        let mut ids: Vec<String> = scored.iter().map(|(gene, _)| gene.clone()).collect();
         ids.push(id.clone());
         let sym_rows = Chado::query_on(&conn, T, "rnaseq/symbols", &[&ids]).await?;
         let symbols: std::collections::HashMap<String, Option<String>> = sym_rows
@@ -434,9 +501,8 @@ impl FlyBaseServer {
             .collect();
         let similar: Vec<Value> = scored
             .iter()
-            .map(|(j, r)| {
-                let g = &matrix.genes[*j];
-                json!({"id": g, "symbol": symbols.get(g).cloned().flatten(), "correlation": (f64::from(*r) * 10_000.0).round() / 10_000.0, "link": report_link(g)})
+            .map(|(g, r)| {
+                json!({"id": g, "symbol": symbols.get(g).cloned().flatten(), "correlation": (*r * 10_000.0).round() / 10_000.0, "link": report_link(g)})
             })
             .collect();
         let query_symbol = symbols.get(&id).cloned().flatten();
@@ -446,19 +512,19 @@ impl FlyBaseServer {
                 similar.len(),
                 query_symbol.as_deref().unwrap_or("?"),
                 n_samples,
-                matrix.dataset,
+                dataset,
                 top["id"].as_str().unwrap_or(""),
                 top["symbol"].as_str().unwrap_or(""),
                 top["correlation"]
             ),
             None => format!(
                 "No gene correlates with {id} at or above {min_r} in {}.",
-                matrix.dataset
+                dataset
             ),
         };
         Ok(Envelope::new(T, &self.release)
             .summary(summary)
-            .field("query", json!({"id": id, "symbol": query_symbol, "dataset": matrix.dataset, "n_samples": n_samples, "genes_compared": matrix.genes.len() - 1}))
+            .field("query", json!({"id": id, "symbol": query_symbol, "dataset": dataset, "n_samples": n_samples, "genes_compared": genes_compared, "method": method, "seed_included": false}))
             .field("similar", json!(similar))
             .link("report", report_link(&id))
             .link("dataset_report", report_link(&ds.project_id))

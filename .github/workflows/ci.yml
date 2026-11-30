@@ -30,6 +30,8 @@ jobs:
       - run: python3 -B ../scripts/test_stage_release_file.py
       - run: python3 -B ../scripts/test_build_bulk_sequence.py
       - run: python3 -B ../scripts/test_build_reference_ris.py
+      - run: python3 -B ../scripts/test_build_representative_publications.py
+      - run: python3 -B ../scripts/test_build_expression_bins.py
       - run: python3 -B ../scripts/test_build_interaction_network.py
       - name: Test the curated expression index builder
         run: |

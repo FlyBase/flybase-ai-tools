@@ -38,6 +38,8 @@ use tokio_postgres::{Row, types::ToSql};
 /// connection. Release term and image sections read directly from in-memory catalogs.
 pub struct SectionCtx {
     pub source: SectionSource,
+    pub(crate) representative_publications:
+        Option<Arc<crate::backends::representative_publications::RepresentativePublications>>,
     pub(crate) expression: crate::report::gene::ExpressionSources,
     pub tool: &'static str,
     pub id: String,
@@ -101,6 +103,7 @@ impl crate::server::FlyBaseServer {
         };
         Ok(SectionCtx {
             source,
+            representative_publications: self.representative_publications.clone(),
             expression: self.expression.clone(),
             tool,
             id,
