@@ -64,10 +64,16 @@ impl ReportType for Polypeptide {
                     .query("report/polypeptide/domains", &[id, &ctx.fetch, &ctx.offset])
                     .await?;
                 offset_page(
-                    rows_to_json(
-                        &r,
-                        |r| json!({"name": r.get::<_, Option<String>>("name"), "start": r.get::<_, Option<i32>>("fmin").map(|x| x + 1), "end": r.get::<_, Option<i32>>("fmax"), "accessions": r.get::<_, Option<String>>("accessions")}),
-                    ),
+                    rows_to_json(&r, |r| {
+                        json!({
+                            "name": r.get::<_, Option<String>>("name"),
+                            "start": r.get::<_, Option<i32>>("fmin").map(|x| x + 1),
+                            "end": r.get::<_, Option<i32>>("fmax"),
+                            "accessions": r.get::<_, Option<String>>("accessions"),
+                            "abbrev": r.get::<_, Option<String>>("abbrev"),
+                            "classification": r.get::<_, Option<String>>("classification"),
+                        })
+                    }),
                     ctx.limit,
                     ctx.offset,
                 )

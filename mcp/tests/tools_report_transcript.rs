@@ -89,6 +89,8 @@ async fn polypeptide_default_sections() {
     assert_eq!(d["items"].as_array().unwrap().len(), 5);
     assert_eq!(d["has_more"], true);
     assert_eq!(d["items"][0]["name"], "EGF-like domain");
+    assert_eq!(d["items"][0]["abbrev"], "EGF");
+    assert_eq!(d["items"][0]["classification"], "Domain");
     assert!(d["items"][0]["start"].as_u64().unwrap() >= 1);
     if support::full_db() {
         assert_eq!(d["items"][0]["start"], 61); // FB2026_02

@@ -1179,3 +1179,7 @@ page is 15,168 characters, so this call returns the first 2,000 with `text_trunc
 “Which fly genes have the Frizzled/Smoothened seven-transmembrane domain?”
 
 `quick_search({"mode":"protein_domain","query":"IPR000539"})` returns five ordered gene IDs in FB2026_03. Passing those IDs to `batch_download` with `fields=["symbol"]` returns fz, smo, fz2, fz4 and fz3 in the same order.
+
+### Protein domain annotations
+
+Request the `domains` section of `get_report` with a polypeptide ID such as `FBpp0070483`. Each hit includes its amino-acid interval, accessions, InterPro abbreviation (`abbrev`) and domain `classification`. An unavailable label is returned as JSON null. Follow `next_offset` for additional hits in protein-position order.

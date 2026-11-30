@@ -103,6 +103,12 @@ cp_ "select * from synonym where synonym_id in (select synonym_id from feature_s
 cp_ "select * from featureprop where $(in_ feature_id "$FIDS")" featureprop
 cp_ "select pp.* from featureprop_pub pp join featureprop fp using(featureprop_id) where $(in_ fp.feature_id "$FIDS")" featureprop_pub
 cp_ "select * from feature_dbxref where $(in_ feature_id "$FIDS")" feature_dbxref
+# Keep display properties of xrefs on the fixture's protein-domain hits.
+cp_ "select prop.* from dbxrefprop prop join cvterm t on t.cvterm_id = prop.type_id
+     where t.name in ('domain classification','domain name abbreviation')
+       and exists (select 1 from feature_dbxref fd join feature f on f.feature_id = fd.feature_id
+         join cvterm dt on dt.cvterm_id = f.type_id and dt.name = 'polypeptide_domain'
+         where fd.dbxref_id = prop.dbxref_id and fd.is_current and $(in_ fd.feature_id "$FIDS"))" dbxrefprop
 cp_ "select * from feature_cvterm where $(in_ feature_id "$FIDS")" feature_cvterm
 cp_ "select * from feature_cvtermprop where feature_cvterm_id in (select feature_cvterm_id from feature_cvterm where $(in_ feature_id "$FIDS"))" feature_cvtermprop
 cp_ "select * from feature_pub where $(in_ feature_id "$FIDS")" feature_pub
