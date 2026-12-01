@@ -349,7 +349,7 @@ impl ReportType for Gene {
                         &[id, &ctx.fetch, &ctx.offset],
                     )
                     .await?;
-                offset_page(
+                let mut page = offset_page(
                     rows_to_json(&rows, |row| {
                         let domain = row
                             .get::<_, Option<i32>>("domain_id")
@@ -358,7 +358,13 @@ impl ReportType for Gene {
                     }),
                     ctx.limit,
                     ctx.offset,
-                )
+                );
+                page["record_scope"] = json!({
+                    "transcript_is_obsolete": false,
+                    "protein_is_obsolete": false,
+                    "domain_null_means": "The current protein has no recorded domain hit. An empty domain or missing protein length gives no evidence that the record is obsolete."
+                });
+                page
             }
             "transcripts" => {
                 let r = ctx

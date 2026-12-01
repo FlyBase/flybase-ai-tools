@@ -57,7 +57,7 @@ impl Ortholog {
 impl FlyBaseServer {
     #[tool(
         name = "get_orthologs",
-        description = "Orthologs of a fly gene in human, mouse, rat, zebrafish, frog, worm, mosquito, yeast, and other Drosophila species, with DIOPT scores, best-match flags, and supporting algorithms; or the fly orthologs of a human gene (symbol or HGNC ID) with OMIM phenotypes. Use for cross-species questions; use get_report for the fly gene itself."
+        description = "Orthologs of a fly gene in human, mouse, rat, zebrafish, frog, worm, mosquito, yeast, and other Drosophila species, with DIOPT scores, best-match flags, and supporting algorithms; or the fly orthologs of a human gene (symbol or HGNC ID) with OMIM phenotypes. Scores count supporting algorithms. For a fraction, read score and max_score together from the matching search_homologs row for the same species pair and query direction, when available. OrthoDB links between Drosophila species have no DIOPT score."
     )]
     pub async fn get_orthologs(
         &self,
@@ -243,6 +243,7 @@ impl FlyBaseServer {
             .link("report", report_link(query["id"].as_str().unwrap_or("")))
             .field("query", query)
             .field("orthologs", json!(orthologs))
+            .field("score_basis", json!("score counts supporting DIOPT algorithms. The methods list names supporters. For a fraction, read score and max_score together from the matching search_homologs row for the same species pair and query direction, when available. A null score means no score is reported."))
             .field("count", json!(count))
             .field("capped", json!(capped))
             .field("diopt_file_loaded", json!(file_loaded))

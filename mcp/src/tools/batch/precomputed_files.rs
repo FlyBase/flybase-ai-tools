@@ -45,7 +45,17 @@ impl FlyBaseServer {
             })
             .collect();
         Envelope::new(TOOL, &self.release)
-            .summary("Filter precomputed FlyBase release files by IDs. Select files by key.")
+            .summary("Filter precomputed FlyBase release files by IDs. Select files by key. For complete Dmel genome FASTA and GFF files, follow the separate genome archive.")
+            .link("dmel_genome_archive", "https://s3ftp.flybase.org/genomes/dmel/".into())
+            .field("genome_archive_layout", json!({
+                "species": "Dmel",
+                "directory": "dmel_<annotation>_<FlyBase release>/",
+                "gff": "gff/dmel-all-<annotation>.gff.gz",
+                "intron_fasta": "fasta/dmel-all-intron-<annotation>.fasta.gz",
+                "checksums": ["gff/md5sum.txt", "fasta/md5sum.txt"],
+                "examples": ["dmel_r6.10_FB2016_02/", "dmel_r6.69_FB2026_03/"],
+                "selection": "Use the directory listed for the requested release. Its annotation version includes the r prefix. Individual FASTA headers can retain an older annotation version. Choose other sequence types from its fasta/ directory."
+            }))
             .link("batch_download", "https://flybase.org/batchdownload".into())
             .field("mode", json!(Mode::PrecomputedFiles))
             .field("available", json!(self.precomputed_files.is_some()))

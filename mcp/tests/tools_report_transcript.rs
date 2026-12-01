@@ -213,6 +213,15 @@ async fn all_cad_rb_products_are_reported_even_without_domain_annotations() {
         }),
     )
     .await;
+    let scope = &result["sections"]["protein_domains"]["record_scope"];
+    assert_eq!(scope["protein_is_obsolete"], false);
+    assert_eq!(scope["transcript_is_obsolete"], false);
+    assert!(
+        scope["domain_null_means"]
+            .as_str()
+            .unwrap()
+            .contains("current protein")
+    );
     let rb: Vec<_> = result["sections"]["protein_domains"]["items"]
         .as_array()
         .unwrap()

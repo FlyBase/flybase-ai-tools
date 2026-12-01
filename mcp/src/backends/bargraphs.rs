@@ -56,6 +56,13 @@ impl Bargraphs {
             ensure!(exists, "empty expression study {section}");
             info["dataset"] = json!(dataset);
             info["value_type"] = json!(unit);
+            if section == "flycellatlas" {
+                info["measurement_scope"] = json!(
+                    "The high-level cell-type summary reports mean expression and percent expressing, derived from finer clusters. In the detailed cluster file, mean expression is across cells where the gene was detected and spread is the fraction detected among all cells in that cluster. The high-level file does not specify the cluster weights. For numbers of assayed and expressing cells, consult the primary atlas."
+                );
+                info["download_guide"] =
+                    json!("https://wiki.flybase.org/wiki/FlyBase:Downloads_Overview");
+            }
             studies.insert(section, info);
         }
         Ok(Self {
@@ -165,6 +172,16 @@ mod tests {
             .page("FBgn0000001".into(), "flycellatlas", 1, 0)
             .await
             .unwrap();
+        assert!(
+            first["measurement_scope"]
+                .as_str()
+                .unwrap()
+                .contains("cells where the gene was detected")
+        );
+        assert_eq!(
+            first["download_guide"],
+            "https://wiki.flybase.org/wiki/FlyBase:Downloads_Overview"
+        );
         assert_eq!(first["items"][0]["value"], 0);
         assert_eq!(first["next_offset"], 1);
         let last = plots
@@ -177,6 +194,8 @@ mod tests {
             .page("FBgn0000002".into(), "mirna_lai_cell_lines", 1, 0)
             .await
             .unwrap();
+        assert!(empty.get("measurement_scope").is_none());
+        assert!(empty.get("download_guide").is_none());
         assert_eq!(empty["items"], json!([]));
         assert_eq!(empty["value_type"], "RPMM");
         assert_eq!(

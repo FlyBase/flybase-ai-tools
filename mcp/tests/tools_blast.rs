@@ -95,12 +95,21 @@ async fn submit_status_results_round_trip() {
         st["links"]["result_page"],
         "https://flybase.org/blast/results/job-0001"
     );
-    let r = call(
+    let response = call_raw(
         &c,
         "blast_results",
         json!({"job_id": "job-0001", "job_token": token, "max_hits": 1, "max_hsps_per_hit": 1}),
     )
-    .await;
+    .await
+    .unwrap();
+    assert!(
+        !response.content[0]
+            .as_text()
+            .unwrap()
+            .text
+            .contains("No raw result download links")
+    );
+    let r = response.structured_content.unwrap();
     assert_eq!(r["total_hits"], 2);
     assert_eq!(r["results_truncated"], false, "no truncation header");
     let hits = r["hits"].as_array().unwrap();
@@ -351,7 +360,15 @@ async fn non_flybase_links_are_dropped() {
     assert!(st["result_url"].is_null(), "{st}");
     assert!(st["downloads"].is_null(), "{st}");
     assert!(st["links"].get("result_page").is_none(), "{st}");
-    let r = call(&c, "blast_results", args).await;
+    let response = call_raw(&c, "blast_results", args).await.unwrap();
+    assert!(
+        response.content[0]
+            .as_text()
+            .unwrap()
+            .text
+            .contains("No raw result download links")
+    );
+    let r = response.structured_content.unwrap();
     assert_eq!(r["total_hits"], 2);
     assert!(r["downloads"].is_null(), "{r}");
     assert!(r["links"].get("result_page").is_none(), "{r}");
