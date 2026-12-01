@@ -39,6 +39,32 @@ async fn gene_default_sections() {
 }
 
 #[tokio::test]
+async fn full_gene_go_preserves_negation_and_source() {
+    let c = client().await;
+    let report = call(
+        &c,
+        "get_report",
+        json!({"id": "FBgn0004647", "sections": ["go_full", "go_summary"], "limit_per_section": 100}),
+    )
+    .await;
+    let full = report["sections"]["go_full"]["biological_process"]
+        .as_array()
+        .unwrap();
+    assert!(full.iter().any(|row| row["term_id"] == "GO:0007615"
+        && row["negated"] == true
+        && row["qualifier"] == "NOT|involved_in"
+        && row["reference_id"] == "FBrf0179219"));
+    assert!(full.iter().any(|row| row["term_id"] == "GO:0007219"
+        && row["negated"] == false
+        && row["qualifier"] == "involved_in"));
+    let summary = report["sections"]["go_summary"]["biological_process"]
+        .as_array()
+        .unwrap();
+    assert!(summary.iter().any(|row| row["term_id"] == "GO:0007219"));
+    assert!(summary.iter().all(|row| row["term_id"] != "GO:0007615"));
+}
+
+#[tokio::test]
 async fn gene_snapshot_for_white() {
     let c = client().await;
     let s = call(

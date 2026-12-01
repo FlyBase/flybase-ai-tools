@@ -226,7 +226,8 @@ impl ReportType for Gene {
                 })
             }
             "go_summary" | "go_full" => {
-                let r = ctx.query("report/gene/go", &[id]).await?;
+                let full = name == "go_full";
+                let r = ctx.query("report/gene/go", &[id, &full]).await?;
                 let mut by_aspect: Map<String, Value> = Map::new();
                 for aspect in [
                     "biological_process",
@@ -237,13 +238,25 @@ impl ReportType for Gene {
                 }
                 for row in &r {
                     let aspect: String = row.get("aspect");
-                    let entry = json!({
+                    let qualifier: Option<String> = row.get("qualifier");
+                    let mut entry = json!({
                         "term_id": format!("GO:{}", row.get::<_, String>("accession")),
                         "term": row.get::<_, String>("term"),
                         "evidence": row.get::<_, Option<String>>("evidence"),
-                        "qualifier": row.get::<_, Option<String>>("qualifier"),
+                        "qualifier": qualifier,
                         "is_experimental": row.get::<_, bool>("is_experimental"),
                     });
+                    if full {
+                        let negated: bool = row.get("is_not");
+                        entry["negated"] = json!(negated);
+                        entry["reference_id"] = json!(row.get::<_, String>("reference_id"));
+                        if negated {
+                            entry["qualifier"] = json!(match qualifier {
+                                Some(relation) => format!("NOT|{relation}"),
+                                None => "NOT".to_owned(),
+                            });
+                        }
+                    }
                     if let Some(Value::Array(a)) = by_aspect.get_mut(&aspect) {
                         a.push(entry);
                     }
