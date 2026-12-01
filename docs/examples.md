@@ -1109,6 +1109,9 @@ Use `get_report` on FBco0000005 with `sections=["components","references"]` for 
 
 For band 21A, use `cytosearch` with `mapping_source="both"` and `band_source="website"`. In FB2026_03, page through the features and use `convert_records` on each supported feature individually (FBab, FBal, FBba, FBco, FBgn or FBti) with `target_class="FBst"` to preserve ownership. Each stock’s `get_report` identity gives its provider and stock number.
 
+For a wide interval, keep the same window and follow the catalog's `next_offset` until it is null, including past 10,000 rows. For example, `cytosearch(location="2R:17256340..19329550", mapping_source="both", mapping_classes=["translocation_or_transposition_breakpoint"])` includes the legacy mapping for `FBab0007188` in FB2026_03. Its source endpoints are reversed. Keep the default `include_partial=true` to retain mappings whose stored endpoints cannot classify their overlap. Splitting this interval into smaller searches can omit the record entirely. For stock-filtered results in the browser, use [FlyBase CytoSearch](https://flybase.org/cytosearch). If the feature ID is already known, use `convert_records(ids=["FBab0007188"], target_class="FBst")`. The standard database overlap search retains its 2 Mb limit and uses different mapping sources.
+
+
 
 ### Which expression tools match both a developmental stage and an anatomical term?
 

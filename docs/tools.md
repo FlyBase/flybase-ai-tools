@@ -519,7 +519,7 @@ Convert a selected list of FlyBase records of one class into related records of 
 
 ## `cytosearch`
 
-Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to estimated genomic windows. The standard result uses Chado sequence coordinates for features and estimated spans from cytological breakpoint bands for aberrations. Standard insertion sites are points (start = end). D. melanogaster only. Windows over 2 Mb are refused, so a division that spans more (such as 20) must be searched by subdivision or band. Use mapping_source=cytology, sequence, or both to return release CytoSearch mapping rows with optional mapping_classes. Cytology-mapped rows have estimated genomic intervals and include available mapping evidence, while sequence-mapped rows use release catalog coordinates. In mapping mode with a band input, band_source=website uses the released website band window instead of the default Chado estimate. Page mapping rows with next_offset. Use map_features for other sequence features.
+Find genes, insertions, other features, and aberrations in a cytological location: a band (91A1), subdivision (91A), division (91), band range (91A1-91B2), or genomic range (3R:18268611..18297020). Bands resolve to estimated genomic windows. The standard result uses Chado sequence coordinates for features and estimated spans from cytological breakpoint bands for aberrations. Standard insertion sites are points (start = end). D. melanogaster only. Standard overlap searches are limited to 2 Mb and offset + limit <= 10,000. Catalog mapping searches cover a full single-arm range on X, 2L, 2R, 3L, 3R or 4, including pages beyond 10,000 rows. Keep the full query window when legacy mappings with reversed endpoints matter. Use mapping_source=cytology, sequence, or both to return release CytoSearch mapping rows with optional mapping_classes. Cytology-mapped rows have estimated genomic intervals and include available mapping evidence, while sequence-mapped rows use release catalog coordinates. In mapping mode with a band input, band_source=website uses the released website band window instead of the default Chado estimate. Page mapping rows with next_offset. Use map_features for other sequence features.
 
 ```json
 {
@@ -609,7 +609,7 @@ Find genes, insertions, other features, and aberrations in a cytological locatio
       ]
     },
     "include_partial": {
-      "description": "Keep partly overlapping rows (default true). In mapping mode, false retains within and contains. In the standard search, a filtered page may be short; follow has_more.",
+      "description": "Keep partly overlapping rows (default true). Keep true to include legacy mappings with reversed endpoints. In mapping mode, false retains within and contains. In the standard search, a filtered page may be short; follow has_more.",
       "type": [
         "boolean",
         "null"
@@ -650,7 +650,7 @@ Find genes, insertions, other features, and aberrations in a cytological locatio
       "description": "Omit for the existing overlap search. Set cytology, sequence, or both to select mapping provenance from the release CytoSearch catalog."
     },
     "offset": {
-      "description": "Features, aberrations, or mapping rows to skip.",
+      "description": "Features, aberrations, or mapping rows to skip. Follow next_offset for catalog mappings, including beyond 10,000 rows.",
       "format": "uint32",
       "minimum": 0,
       "type": [

@@ -270,3 +270,80 @@ async fn native_feature_mapper_lists_coordinate_arms_and_rejects_conflicting_inp
         assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
     }
 }
+
+#[tokio::test]
+async fn whole_arm_catalog_pages_preserve_reversed_rows_and_standard_limits() {
+    use sha2::{Digest, Sha256};
+    use std::fs;
+
+    let mut cfg = support::test_config();
+    let dir = std::env::temp_dir().join(format!("cyto-{:032x}", rand::random::<u128>()));
+    fs::create_dir(&dir).unwrap();
+    let mut arm = "gene\tGene\t1A\t1..10\tFBgn0000001\n".repeat(10_000);
+    arm.push_str("cytobreakpoint_ttp\tT(2;3)C287\t\t19329545..17256343\tFBab0007188\n");
+    let mut files = serde_json::Map::new();
+    for name in ["2L", "2R", "3L", "3R", "4", "X"] {
+        let contents = if name == "2R" {
+            arm.as_str()
+        } else {
+            "gene\tGene\t1A\t1..10\tFBgn0000001\n"
+        };
+        let file = format!("{name}.tsv");
+        fs::write(dir.join(&file), contents).unwrap();
+        files.insert(file,json!({"bytes":contents.len(),"sha256":format!("{:x}",Sha256::digest(contents.as_bytes()))}));
+    }
+    fs::write(dir.join("cytosearch-regions.json"),json!({"schema":1,"release":cfg.release,"scope":"complete-six-chromosome-catalogs","files":files}).to_string()).unwrap();
+    cfg.cyto_catalog_dir = Some(dir.clone());
+    let c = support::server::client_at(&support::server::start(cfg)).await;
+    fs::remove_dir_all(dir).unwrap();
+    let region = "2R:1..25286936";
+    let before = call(
+        &c,
+        "cytosearch",
+        json!({"location":region,"mapping_source":"both","offset":9999,"limit":1}),
+    )
+    .await;
+    assert_eq!(before["next_offset"], 10000);
+    let last = call(
+        &c,
+        "cytosearch",
+        json!({"location":region,"mapping_source":"both","offset":10000,"limit":1}),
+    )
+    .await;
+    assert_eq!(last["rows"][0]["id"], "FBab0007188");
+    assert_eq!(last["rows"][0]["native_location"], "19329545..17256343");
+    assert!(last["rows"][0]["start"].is_null() && last["rows"][0]["end"].is_null());
+    assert!(last["next_offset"].is_null());
+    let y = call_raw(&c, "cytosearch", json!({"location":"Y:1..2000001"}))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(y["error"], "limit_exceeded");
+    assert!(
+        !y["message"]
+            .as_str()
+            .unwrap()
+            .contains("mapping_source=both")
+    );
+    for (args, code) in [
+        (json!({"location":region}), "limit_exceeded"),
+        (
+            json!({"location":"2R:1..50","offset":10000,"limit":1}),
+            "invalid_input",
+        ),
+    ] {
+        let r = call_raw(&c, "cytosearch", args)
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(r["error"], code);
+        if code == "limit_exceeded" {
+            let message = r["message"].as_str().unwrap();
+            assert!(
+                message.contains("mapping_source=both") && message.contains("reversed endpoints")
+            );
+        }
+    }
+}
