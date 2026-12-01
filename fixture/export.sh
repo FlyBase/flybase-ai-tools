@@ -74,12 +74,14 @@ FIDS=$(q "with seed as (select feature_id, uniquename from feature where uniquen
    join feature f on f.uniquename = member.id
    where g.interaction_group_id in $FBIG_GROUPS and not g.is_obsolete),
  domains as (select fl.feature_id from featureloc fl where fl.srcfeature_id in (select feature_id from seed where uniquename like 'FBpp%')),
+ project_members as (select feature_id from library_feature where library_id =
+   (select library_id from library where uniquename = 'FBlc0000309')),
  clones as (select lf.feature_id from library_feature lf where lf.library_id = (select library_id from library where uniquename = 'FBlc0000001') order by lf.library_feature_id limit 5000),
  bands as (select feature_id from feature where type_id = (select cvterm_id from cvterm where name = 'chromosome_band' and cv_id = $SO)
    and organism_id = (select organism_id from organism where abbreviation = 'Dmel'))
  select string_agg(feature_id::text, ',') from (select feature_id from hop1 union select feature_id from tx_children union select feature_id from bands
    union select feature_id from partners union select feature_id from interaction_report_features
-   union select feature_id from domains union select feature_id from clones) x")
+   union select feature_id from domains union select feature_id from clones union select feature_id from project_members) x")
 echo "feature ids: $(echo "$FIDS" | tr ',' '\n' | wc -l), $((SECONDS - t0))s"
 
 # Feature rows, excluding golden paths (their residues are 20+ Mb each; a selected copy follows).
@@ -148,6 +150,13 @@ for t in feature_grpmember grp_relationship grp_pub grp_cvterm \
   cp_ "select * from $t" "$t"
 done
 cp_ "select * from library_feature where library_id = (select library_id from library where uniquename = 'FBlc0000001') order by library_feature_id limit 5000" library_feature
+# Direct membership controls for a construct and two aberrations. Keep both ends
+# of the edges in the release fixture and include their curated roles below.
+MEMBER_FEATURES="(select feature_id from feature where uniquename in ('FBab0046162','FBab0003169','FBtp0165699'))"
+MEMBERSHIP_EDGES="(feature_id in $MEMBER_FEATURES or library_id = (select library_id from library where uniquename='FBlc0000309'))"
+cp_ "select * from library_feature where $MEMBERSHIP_EDGES" zz_library_feature_controls
+cp_ "select * from library_strain where library_id in (select library_id from library where uniquename='FBlc0000309')" library_strain
+cp_ "select * from cell_line_library where library_id in (select library_id from library where uniquename='FBlc0000116')" cell_line_library
 # Include historical FlyBase IDs belonging to the exported libraries.
 cp_ "select l.* from library_dbxref l join dbxref x using (dbxref_id) join db using (db_id)
      where not l.is_current and lower(db.name) = 'flybase'" library_dbxref
@@ -161,7 +170,7 @@ cp_ "select * from library_feature where library_id in $RNA_LIBS and $(in_ featu
 # The id array makes this an index probe on library_featureprop (library_feature_id); a join on the feature-id filter
 # is misestimated and seq-scans the whole table (85 s on public chado).
 cp_ "select p.* from library_featureprop p where p.library_feature_id = any(array(
-       select library_feature_id from library_feature where library_id in $RNA_LIBS and $(in_ feature_id "$FIDS")))" library_featureprop
+       select library_feature_id from library_feature where (library_id in $RNA_LIBS and $(in_ feature_id "$FIDS")) or $MEMBERSHIP_EDGES))" library_featureprop
 # Copy evidence for the exact relationships exported above. Recomputing the two-ended
 # relationship set for each evidence table can exceed the public server's query timeout.
 for table in feature_relationship_pub feature_relationshipprop; do

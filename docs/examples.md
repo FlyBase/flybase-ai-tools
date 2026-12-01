@@ -1122,3 +1122,28 @@ For a wide interval, keep the same window and follow the catalog's `next_offset`
 The larval-stage and adult-mushroom-body terms match 33 associated alleles in FB2026_03. Both terms must occur in one indexed expression pattern, which includes the ancestors of its annotated terms. The anatomical match includes the anatomical context recorded in the “of” field. For subcellular locations the FB2026_03 index contains 20 FBbt terms. Set `result_type="observations"` to inspect the original insertion or construct, the expression ID, the source annotation and its publications. You can narrow those rows to a returned allele with `allele_id`.
 
 For curated split-system combinations, set `result_type="split_system_combinations"`. Each row distinguishes all component alleles from the components that matched. A publication supporting expression of one component supports that component’s observation. Consult the combination report for publications on the combined genotype.
+
+### Follow a breakpoint or dataset association
+
+For `FBab0046162`, request `get_report` with `sections: ["named_breakpoints"]`.
+Each item is one named chromosome breakpoint on that aberration. Its locations
+stay together, including alternate Chado location groups. A breakpoint with
+no sequence mapping has an empty locations list. `start` and `end` use FlyBase
+display coordinates. `fmin` and `fmax` preserve the underlying Chado bounds.
+
+On aberrations and constructs, request `sections: ["associated_datasets"]` for
+the directly linked dataset IDs, names, roles and total. For example,
+`FBtp0165699` belongs to the reagent collection `FBlc0003844`.
+An `experimental_design` association identifies a different use of a feature.
+
+To find the gene associated with dataset `FBlc0000309`, call:
+
+```json
+{"name":"get_report","arguments":{"id":"FBlc0000309","sections":["features"],"library_feature_class":"FBgn"}}
+```
+
+The class filter applies before counting and paging. The gene is `FBgn0001325`
+(Kr). For strains or cell lines associated with the same dataset, request the
+`strains` or `cell_lines` section. These sections follow direct links on the
+selected dataset. Use `relationships` to find related studies. Page each section
+separately using its returned `next_offset`.

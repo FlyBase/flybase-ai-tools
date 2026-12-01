@@ -22,12 +22,14 @@ use serde_json::{Map, Value, json};
 pub struct ReportParams {
     /// A FlyBase ID of a supported report type (see the tool description). Secondary and obsolete IDs are resolved first.
     pub id: String,
-    /// Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library relationships and deposited_files give related records and directly attached files. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.
+    /// Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library features, strains and cell_lines list directly associated records. Library relationships and deposited_files give related studies and directly attached files. Aberration named_breakpoints group Chado locations by breakpoint. On aberrations and constructs, associated_datasets gives each directly linked library and its roles. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.
     pub sections: Option<Vec<String>>,
     /// Max items per list section (default 25, max 100).
     pub limit_per_section: Option<u32>,
     /// Rows to skip when requesting one pageable section. Use the returned next_offset to continue.
     pub offset: Option<u32>,
+    /// For a library (FBlc) features section, restrict members by their four-character FlyBase ID prefix, such as FBgn or FBsf. Applies before counting and paging.
+    pub library_feature_class: Option<String>,
     /// If true, list the default, optional and pageable sections for this ID's type.
     pub list_options: Option<bool>,
 }
@@ -103,6 +105,18 @@ impl FlyBaseServer {
                 });
             }
         }
+        if let Some(class) = &p.library_feature_class
+            && (rt.name() != "library"
+                || !wanted.iter().any(|s| s == "features")
+                || !matches!(class.as_bytes(), [b'F', b'B', b'a'..=b'z', b'a'..=b'z']))
+        {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "library_feature_class",
+                message: "request library features with a FlyBase ID prefix such as FBgn or FBsf"
+                    .into(),
+            });
+        }
         let pageable = match wanted.as_slice() {
             [section] if rt.offset_sections().contains(&section.as_str()) => Some(section.as_str()),
             _ => None,
@@ -159,9 +173,10 @@ impl FlyBaseServer {
             )
         };
         let limit = clamp_limit(p.limit_per_section);
-        let ctx = self
+        let mut ctx = self
             .report_context(T, id.clone(), limit, i64::from(p.offset.unwrap_or(0)))
             .await?;
+        ctx.library_feature_class = p.library_feature_class;
         let resolved_from = resolved_from.or_else(|| (id != ctx.id).then_some(id));
         let id = &ctx.id;
         let futs = wanted.iter().map(|name| {

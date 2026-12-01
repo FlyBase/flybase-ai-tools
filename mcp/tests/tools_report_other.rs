@@ -16,10 +16,13 @@ async fn report_options_advertise_only_sections_that_can_resume() {
         (
             "FBlc0000903",
             vec![
+                "cell_lines",
                 "deposited_files",
+                "features",
                 "references",
                 "relationships",
                 "secondary_ids",
+                "strains",
             ],
         ),
         ("FBim0000001", vec!["annotations", "references", "regions"]),

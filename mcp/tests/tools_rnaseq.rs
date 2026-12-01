@@ -136,11 +136,23 @@ async fn page_past_the_end_keeps_the_total() {
         {"dataset": "FlyAtlas2", "sample": "Adult_Male_Testis", "operator": "gte", "value": 500},
         {"dataset": "FlyAtlas2", "sample": "Adult_Female_Ovary", "operator": "lte", "value": 1}
     ]);
-    let (offset, total) = if support::full_db() {
-        (194, 194)
+    let total = if support::full_db() {
+        194
     } else {
-        (5, 2)
+        // The fixture gains matching genes as report coverage grows.
+        let first = call(
+            &c,
+            "rnaseq_profile_search",
+            json!({"conditions": conds, "limit": 100}),
+        )
+        .await;
+        assert_eq!(first["has_more"], false);
+        let matched = first["genes"].as_array().unwrap().len();
+        assert!(matched >= 2);
+        assert_eq!(first["total"], matched);
+        matched
     };
+    let offset = total + 1;
     let r = call_raw(
         &c,
         "rnaseq_profile_search",

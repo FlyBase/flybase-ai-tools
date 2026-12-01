@@ -86,6 +86,7 @@ impl FlyBaseServer {
             });
         }
         let ctx = SectionCtx {
+            library_feature_class: None,
             variant_consequences: None,
             release_terms: None,
             representative_publications: None,
