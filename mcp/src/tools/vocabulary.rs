@@ -1,3 +1,6 @@
+mod annotations;
+mod go_evidence;
+
 use crate::backends::{cache::ResponseCache, release_terms::ReleaseTerms};
 use crate::{
     error::{ToolError, ToolResult},
@@ -11,6 +14,7 @@ use crate::{
     server::FlyBaseServer,
     tools::{resolve::like_escape, search::MAX_OFFSET},
 };
+use annotations::AnnotationView;
 use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
 };
@@ -120,8 +124,23 @@ pub struct SearchVocabularyParams {
 pub struct GetTermParams {
     /// A vocabulary term ID: GO:0007219, FBbt:00004729, FBcv:0000013, FBdv:00005289, FBsv:0000002, DOID:1289, SO:0000704, FBbi:00000009, CHEBI:50906.
     pub term_id: String,
-    /// Children to skip (the children list is paged 100 at a time); offset + 100 may not exceed 10,000.
+    /// Rows to skip. In a term report this pages children 100 at a time and offset + 100 may not exceed 10,000.
+    /// In an annotation_view follow the returned next_offset.
     pub offset: Option<u32>,
+    /// Optional exact-term data: direct_fields, statements, records, or go_evidence. Omit for the term report.
+    annotation_view: Option<AnnotationView>,
+    /// Exact annotation_key from direct_fields or statements. Required in the records view.
+    annotation_key: Option<String>,
+    /// FlyBase class code from a group's record_counts (such as FBgn, FBal, FBig or FBst). Required in the records view.
+    record_class: Option<String>,
+    /// Page size for annotation_view (default 25, max 100).
+    limit: Option<u32>,
+    /// Optional exact FBgn primary ID for the go_evidence view.
+    gene_id: Option<String>,
+    /// Optional exact Chado GO qualifier such as involved_in or enables for the go_evidence view.
+    go_qualifier: Option<String>,
+    /// Optional NOT filter for go_evidence. Omit to return both positive and negated annotations.
+    negated: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -327,7 +346,7 @@ impl FlyBaseServer {
 
     #[tool(
         name = "get_term",
-        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replacements and separate terms to consider, with a link to the release source. Use search_vocabulary to find term IDs by name or synonym. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles."
+        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replacements and separate terms to consider. The external_references section contains released OBO cross-references, definition and synonym citations, and separate links to term viewers such as QuickGO and the Alliance. Use annotation_view=direct_fields for named exact-term field counts or annotation_view=statements for exact-term groups, including compound or qualified heads. Use annotation_view=records with a returned annotation_key and record_class to list the linked FlyBase reports, including stocks and interaction groups. Use annotation_view=go_evidence for per-annotation GO publications and evidence, with optional gene_id, go_qualifier or negated filters. Follow next_offset to continue. Use search_vocabulary to find term IDs. Use entities_for_term for descendant membership."
     )]
     pub async fn get_term(
         &self,
@@ -340,8 +359,8 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
-                    let _permit = self.limits.light(T).await?;
-                    self.get_term_impl(p).await
+                    let permit = self.limits.light(T).await?;
+                    self.get_term_impl(p, permit).await
                 })
                 .await
         }
@@ -350,7 +369,11 @@ impl FlyBaseServer {
     }
 
     /// Chado-backed sections share one connection and a single fetch of the term row.
-    async fn get_term_impl(&self, p: GetTermParams) -> ToolResult<CallToolResult> {
+    async fn get_term_impl(
+        &self,
+        p: GetTermParams,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> ToolResult<CallToolResult> {
         const T: &str = "get_term";
         let input = p.term_id.trim();
         let history = self
@@ -370,14 +393,6 @@ impl FlyBaseServer {
                     "'{input}' is not a vocabulary term ID such as GO:0007219 or FBbt:00004729"
                 ),
             })?;
-        let offset = i64::from(p.offset.unwrap_or(0));
-        if offset + 100 > MAX_OFFSET {
-            return Err(ToolError::InvalidInput {
-                tool: T,
-                arg: "offset",
-                message: format!("offset + 100 may not exceed {MAX_OFFSET}"),
-            });
-        }
         let lookup_id = match history
             .map(|history| history.alternates(&id))
             .unwrap_or_default()
@@ -395,6 +410,44 @@ impl FlyBaseServer {
                 });
             }
         };
+        if !matches!(p.annotation_view, Some(AnnotationView::GoEvidence))
+            && (p.gene_id.is_some() || p.go_qualifier.is_some() || p.negated.is_some())
+        {
+            return Err(annotations::invalid(
+                "annotation_view",
+                "gene_id, go_qualifier and negated apply to the go_evidence view",
+            ));
+        }
+        if let Some(view) = p.annotation_view {
+            let term = lookup_id.clone();
+            let resolved_from = (id != term).then_some(id);
+            if matches!(view, AnnotationView::GoEvidence) {
+                if p.annotation_key.is_some() || p.record_class.is_some() {
+                    return Err(annotations::invalid(
+                        "annotation_view",
+                        "annotation_key and record_class apply to the records view",
+                    ));
+                }
+                let _permit = permit;
+                return go_evidence::view(self, p, term, resolved_from).await;
+            }
+            return annotations::view(self, p, term, resolved_from, view, permit).await;
+        }
+        let _permit = permit;
+        if p.annotation_key.is_some() || p.record_class.is_some() || p.limit.is_some() {
+            return Err(annotations::invalid(
+                "annotation_view",
+                "annotation_key, record_class and limit require an annotation_view",
+            ));
+        }
+        let offset = i64::from(p.offset.unwrap_or(0));
+        if offset + 100 > MAX_OFFSET {
+            return Err(ToolError::InvalidInput {
+                tool: T,
+                arg: "offset",
+                message: format!("offset + 100 may not exceed {MAX_OFFSET}"),
+            });
+        }
         let ctx = self
             .report_context(T, lookup_id.clone(), 100, offset)
             .await?;
@@ -425,13 +478,18 @@ impl FlyBaseServer {
                 }
             }
         }
-        if let Some((history, file)) = history.and_then(|history| history.get(&ctx.id)) {
+        if let Some((history_index, (history, file))) =
+            history.and_then(|index| index.get(&ctx.id).map(|term| (index, term)))
+        {
             let source_url = format!(
                 "https://s3ftp.flybase.org/releases/{}/precomputed_files/ontologies/{file}",
                 self.release,
             );
             let mut metadata =
                 serde_json::to_value(history).expect("serializable ontology history");
+            if let Some(references) = history_index.external_references(&ctx.id, &source_url) {
+                sections.insert("external_references".into(), references);
+            }
             metadata["source_url"] = json!(source_url);
             sections.insert("ontology_history".into(), metadata);
         }

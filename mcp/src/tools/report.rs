@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 pub struct ReportParams {
     /// A FlyBase ID of a supported report type (see the tool description). Secondary and obsolete IDs are resolved first.
     pub id: String,
-    /// Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library features, strains and cell_lines list directly associated records. Library relationships and deposited_files give related studies and directly attached files. Aberration named_breakpoints group Chado locations by breakpoint. On aberrations and constructs, associated_datasets gives each directly linked library and its roles. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.
+    /// Reference graphical_abstract returns image links from the release. Reference community_curation reads live public Fast-Track Your Paper picker status. Sections to return. Disease summaries on gene reports use disease_ribbon_all, disease_ribbon_infection, disease_ribbon_anatomical_entity, disease_ribbon_proliferation and disease_ribbon_other for native bin assignments, distinct term counts and descendant terms. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library features, strains and cell_lines list directly associated records. Library relationships and deposited_files give related studies and directly attached files. Aberration named_breakpoints group Chado locations by breakpoint. On aberrations and constructs, associated_datasets gives each directly linked library and its roles. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.
     pub sections: Option<Vec<String>>,
     /// Max items per list section (default 25, max 100).
     pub limit_per_section: Option<u32>,
@@ -38,7 +38,7 @@ pub struct ReportParams {
 impl FlyBaseServer {
     #[tool(
         name = "get_report",
-        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Aberrations provide cited genes_affected relationships including explicit negative findings, and a separate genes_inferred_by_location section. Construct expression_images list linked Virtual Fly Brain images. Gene genetic_toolkit lists ranked alleles by category. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
+        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Aberrations provide cited genes_affected relationships including explicit negative findings, and a separate genes_inferred_by_location section. Construct expression_images list linked Virtual Fly Brain images. Gene genetic_toolkit lists ranked alleles by category. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression and disease summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
     )]
     pub async fn get_report(
         &self,
@@ -47,13 +47,17 @@ impl FlyBaseServer {
         const T: &str = "get_report";
         let started = std::time::Instant::now();
         let res = async {
+            if !p.list_options.unwrap_or(false)
+                && p.sections
+                    .as_ref()
+                    .is_some_and(|s| s.iter().any(|v| v == "community_curation"))
+            {
+                return self.report_impl(p).await;
+            }
             let key = ResponseCache::key(T, &p);
             self.caches
                 .response
-                .get_or_else(key, async {
-                    let _permit = self.limits.light(T).await?;
-                    self.report_impl(p).await
-                })
+                .get_or_else(key, async { self.report_impl(p).await })
                 .await
         }
         .await;
@@ -135,6 +139,7 @@ impl FlyBaseServer {
                 },
             });
         }
+        let database_permit = self.limits.light(T).await?;
         let (id, resolved_from) = if rt.resolves_feature_id() {
             // resolve_ids checks out and returns its own connection before ours is taken.
             let st = resolve_ids(&self.chado, T, std::slice::from_ref(&input))
@@ -178,14 +183,33 @@ impl FlyBaseServer {
             .await?;
         ctx.library_feature_class = p.library_feature_class;
         let resolved_from = resolved_from.or_else(|| (id != ctx.id).then_some(id));
-        let id = &ctx.id;
-        let futs = wanted.iter().map(|name| {
-            let rt = &rt;
-            let ctx = &ctx;
-            async move { (name.clone(), rt.section(ctx, name).await) }
-        });
-        let (results, location) =
+        let id = ctx.id.clone();
+        let live_status =
+            rt.name() == "reference" && wanted.iter().any(|s| s == "community_curation");
+        let futs = wanted
+            .iter()
+            .filter(|s| !(live_status && s.as_str() == "community_curation"))
+            .map(|name| {
+                let rt = &rt;
+                let ctx = &ctx;
+                async move { (name.clone(), rt.section(ctx, name).await) }
+            });
+        let (mut results, location) =
             futures::join!(futures::future::join_all(futs), rt.location(&ctx));
+        let section_offset = ctx.offset;
+        drop(ctx);
+        drop(database_permit);
+        if live_status {
+            results.push((
+                "community_curation".into(),
+                async {
+                    let _permit = self.limits.website(T).await?;
+                    crate::report::reference::community::status(&id).await
+                }
+                .await,
+            ));
+        }
+        let id = &id;
         // A section that fails with anything but NotFound becomes an error object so the rest of the report survives
         // (a timed-out optional section must not hide the identity). NotFound means the entity is missing from its
         // table, which is a whole-report answer.
@@ -254,7 +278,7 @@ impl FlyBaseServer {
             env = env.field("resolved_from", json!(from));
         }
         env.finish_with_truncation(|body| {
-            shrink_report(body, pageable, rt.offset_sections(), ctx.offset)
+            shrink_report(body, pageable, rt.offset_sections(), section_offset)
         })
     }
 }

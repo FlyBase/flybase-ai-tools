@@ -46,6 +46,7 @@ pub fn get(name: &str) -> &'static str {
             include_str!("../../sql/queries/interactions/genetic_gene.sql")
         }
         "interactions/physical" => include_str!("../../sql/queries/interactions/physical.sql"),
+        "map/synteny_blocks" => include_str!("../../sql/queries/map/synteny_blocks.sql"),
         "map/golden_path" => include_str!("../../sql/queries/map/golden_path.sql"),
         "map/overlaps" => include_str!("../../sql/queries/map/overlaps.sql"),
         "orthologs/by_gene" => include_str!("../../sql/queries/orthologs/by_gene.sql"),
@@ -265,6 +266,9 @@ pub fn get(name: &str) -> &'static str {
         "report/polypeptide/transcript" => {
             include_str!("../../sql/queries/report/polypeptide/transcript.sql")
         }
+        "report/reference/graphical_abstract" => {
+            include_str!("../../sql/queries/report/reference/graphical_abstract.sql")
+        }
         "report/reference/abstract" => {
             include_str!("../../sql/queries/report/reference/abstract.sql")
         }
@@ -348,6 +352,7 @@ pub fn get(name: &str) -> &'static str {
         "term/disease_models" => include_str!("../../sql/queries/term/disease_models.sql"),
         "term/gene_groups" => include_str!("../../sql/queries/term/gene_groups.sql"),
         "term/genes" => include_str!("../../sql/queries/term/genes.sql"),
+        "term/go_evidence" => include_str!("../../sql/queries/term/go_evidence.sql"),
         "validate/external" => include_str!("../../sql/queries/validate/external.sql"),
         "validate/pubmed" => include_str!("../../sql/queries/validate/pubmed.sql"),
         "validate/symbols" => include_str!("../../sql/queries/validate/symbols.sql"),

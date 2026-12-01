@@ -1,5 +1,6 @@
 mod citations;
 mod filter;
+mod reference_query;
 mod table;
 mod website;
 

@@ -124,6 +124,7 @@ def insert_statements(db, file, symbols):
             id_, kind, raw = line.split("\t", 2)
             if not CORPUS_ID.fullmatch(id_) or kind not in (*TRIM, "ppi"):
                 raise ValueError(f"Malformed interaction statement at row {count}")
+            terms = Counter(TERM.findall(raw))
             prefix = "FBgn" if kind == "ppi" else "FBal"
             payload = TRIM[kind].sub("", raw) if kind in TRIM else raw
             for part in SPLIT.split(payload):
@@ -145,15 +146,16 @@ def insert_statements(db, file, symbols):
                             "INSERT OR IGNORE INTO neighbors VALUES (?,?,?)",
                             (id_, kind, neighbor),
                         )
+                        db.executemany(
+                            "INSERT OR IGNORE INTO qualified_neighbors VALUES (?,?,?,?)",
+                            ((id_, kind, label, neighbor) for label in terms),
+                        )
             db.executemany(
                 """
                 INSERT INTO features VALUES (?,?,?,?)
                 ON CONFLICT(id,kind,label) DO UPDATE SET count=count+excluded.count
             """,
-                (
-                    (id_, kind, label, n)
-                    for label, n in Counter(TERM.findall(raw)).items()
-                ),
+                ((id_, kind, label, n) for label, n in terms.items()),
             )
     return count
 
@@ -197,6 +199,8 @@ def build(args):
                 CREATE TABLE associations(id TEXT, target TEXT, PRIMARY KEY(id,target)) WITHOUT ROWID;
                 CREATE TABLE neighbors(id TEXT, kind TEXT, neighbor TEXT,
                     PRIMARY KEY(id,kind,neighbor)) WITHOUT ROWID;
+                CREATE TABLE qualified_neighbors(id TEXT, kind TEXT, label TEXT, neighbor TEXT,
+                    PRIMARY KEY(id,kind,label,neighbor)) WITHOUT ROWID;
                 CREATE TABLE features(id TEXT, kind TEXT, label TEXT, count INTEGER NOT NULL,
                     PRIMARY KEY(id,kind,label)) WITHOUT ROWID;
                 CREATE TABLE allowed(pair TEXT PRIMARY KEY) WITHOUT ROWID;
@@ -227,7 +231,7 @@ def build(args):
                 )
             counts = {
                 table: db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-                for table in ("associations", "neighbors", "features", "allowed")
+                for table in ("associations", "neighbors", "qualified_neighbors", "features", "allowed")
             }
             for table, count in counts.items():
                 if count == 0:
@@ -237,7 +241,7 @@ def build(args):
             db.executemany(
                 "INSERT INTO metadata VALUES (?,?)",
                 {
-                    "schema": "1",
+                    "schema": "2",
                     "scope": "full-release",
                     "complete": "true",
                     "release": args.release,

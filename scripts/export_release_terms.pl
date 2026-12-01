@@ -26,6 +26,35 @@ my %files = (
     SO => 'so-simple.obo.gz', MI => 'psi-mi.obo.gz',
     FBbi => 'image.obo.gz', CHEBI => 'slice.chebi.obo.gz',
 );
+sub obo_unescape {
+    my ($text) = @_;
+    $text =~ s/\\(.)/$1 eq 'n' ? "\n" : $1 eq 't' ? "\t" : $1 eq 'W' ? " " : $1/ge;
+    return $text;
+}
+
+sub obo_reference {
+    my ($text, $id) = @_;
+    $text =~ /\A((?:[^\s\\]|\\.)+)(?:\s+(.*))?\z/
+        or die "Invalid OBO reference on $id\n";
+    my ($identifier, $annotation) = ($1, $2);
+    return {
+        id => obo_unescape($identifier),
+        defined($annotation) ? (annotation => $annotation) : (),
+    };
+}
+
+sub obo_reference_list {
+    my ($text, $id) = @_;
+    return [] if $text eq '';
+    my @refs;
+    # A comma separates references only outside a quoted description or escape.
+    while ($text =~ /\G\s*((?:[^,"\\]|\\.|"(?:[^"\\]|\\.)*")+?)[ \t]*(?:,|\z)/gc) {
+        push @refs, obo_reference($1, $id);
+    }
+    die "Invalid OBO reference list on $id\n" unless (pos($text) // 0) == length($text);
+    return \@refs;
+}
+
 my (%obo, %history, %history_counts);
 for my $prefix (sort keys %files) {
     my $path = "$downloads/$release/ontologies/$files{$prefix}";
@@ -52,6 +81,24 @@ for my $prefix (sort keys %files) {
                 if $tag eq 'alt_id' && exists $obo{$id} && $value =~ /\A$prefix:[0-9]+\z/;
         } elsif (defined($id) && $line =~ /^is_obsolete: true\s*$/) {
             $entry->{is_obsolete} = JSON::PP::true;
+        } elsif (defined($id) && $line =~ /^xref: (\S.*?)\s*$/) {
+            my $value = $1;
+            push @{ $entry->{references}{xrefs} }, obo_reference(decode('UTF-8', $value, FB_CROAK), $id);
+        } elsif (defined($id) && $line =~ /^(def|synonym): /) {
+            my $tag = $1;
+            my $value = decode('UTF-8', $line, FB_CROAK);
+            $value =~ /\A$tag: "((?:[^"\\]|\\.)*)"(?:\s+[^\[\s]+)*\s+\[((?:[^"\\\]]|\\.|"(?:[^"\\]|\\.)*")*)\]/
+                or die "Invalid OBO $tag citations on $id\n";
+            my ($label, $references) = ($1, $2);
+            next unless length($references);
+            my $parsed = obo_reference_list($references, $id);
+            if ($tag eq 'def') {
+                push @{ $entry->{references}{definition_references} }, @$parsed;
+            } else {
+                push @{ $entry->{references}{synonym_references} }, {
+                    synonym => obo_unescape($label), references => $parsed,
+                };
+            }
         }
     }
     die "$path: $GunzipError\n" unless $stream->eof && $stream->close;
@@ -102,7 +149,7 @@ while (my ($id, $raw) = each %definitions) {
         if ($tag =~ /\A(def|synonym): "((?:[^"\\]|\\.)*)"(?: (EXACT|BROAD|NARROW|RELATED)\b)?(?:\s|\z)/) {
             my ($kind, $text, $scope) = ($1, $2, $3);
             # Decode OBO escapes in quoted text after identifying the closing quote.
-            $text =~ s/\\(.)/$1 eq 'n' ? "\n" : $1 eq 't' ? "\t" : $1 eq 'W' ? " " : $1/ge;
+            $text = obo_unescape($text);
             if ($kind eq 'def') {
                 $term->{definition} = $text;
             } else {
@@ -187,7 +234,10 @@ print JSON::PP->new->utf8->canonical->encode({
     term_counts => \%term_counts,
     alias_count => scalar keys %aliases,
     edge_count => $edge_count,
-    ontology_history => { sources => \%files, term_counts => \%history_counts, terms => \%history },
+    ontology_history => {
+        sources => \%files, term_counts => \%history_counts, terms => \%history,
+        external_references => JSON::PP::true,
+    },
     chemical_roles => { edge_count => $role_count, by_chemical => \%chemical_roles },
     terms => \%terms,
     aliases => \%aliases,

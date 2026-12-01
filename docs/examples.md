@@ -41,6 +41,26 @@ several of its synonyms match.
 Returns reference hits with titles and citations, starting with FBrf0244472 (Zhao et al., 2020, Biol. Open),
 and `has_more` set for the next page.
 
+### "List every FlyBase publication whose title or short citation contains Drosophila melanogaster."
+
+```json
+{"name": "search", "arguments": {"query": "Drosophila melanogaster", "data_class": "reference", "format": "ids", "limit": 5000}}
+```
+
+The compact pages contain only FBrf IDs, ordered by the stored publication year descending with
+missing years last, then by ID. Pass `next_cursor` as `cursor` with the same query and filters until
+it is null. The cursor is valid for the release in the response. Use citation export or a batch
+of reference records to retrieve metadata for the IDs you need.
+
+### "Which publications in FlyBase have graphical abstracts?"
+
+```json
+{"name": "search", "arguments": {"query": "", "data_class": "reference", "has_graphical_abstract": true, "format": "ids"}}
+```
+
+The result covers the release's graphical-abstract catalog. Supply text to narrow the list by
+literal title or short-citation text.
+
 ### "Which stock is Bloomington 5905?"
 
 ```json
@@ -467,7 +487,28 @@ Returns DOID:14330 (Parkinson's disease), then narrower diseases such as Kufor-R
 ```
 
 Returns Notch signaling pathway with its definition, parents, 7 child terms (for example GO:0045747, positive
-regulation), and annotation counts: 27 genes and 4 gene groups.
+regulation), and annotation counts: 27 genes and 4 gene groups. The release-backed
+`external_references` section lists the Reactome cross-reference and the OBO definition
+citations, plus QuickGO and AmiGO term viewers.
+
+### "What evidence supports a negated MAPK cascade annotation?"
+
+```json
+{"name": "get_term", "arguments": {"term_id": "GO:0000165", "annotation_view": "go_evidence", "gene_id": "FBgn0265998", "go_qualifier": "involved_in", "negated": true}}
+```
+
+Returns the negated annotation of Doa, its genetic interaction evidence, and
+its FlyBase publication FBrf0130184.
+
+### "Which FlyBase interaction groups use the two-hybrid method?"
+
+```json
+{"name": "get_term", "arguments": {"term_id": "MI:0018", "annotation_view": "statements"}}
+{"name": "get_term", "arguments": {"term_id": "MI:0018", "annotation_view": "records", "annotation_key": "MI:0018", "record_class": "FBig", "limit": 5}}
+```
+
+The first call finds the exact two-hybrid annotation group and its record counts. The
+second follows the group key and class code to page through interaction group reports.
 
 ### "What does the stock vocabulary term living stock mean?"
 
@@ -476,8 +517,9 @@ regulation), and annotation counts: 27 genes and 4 gene groups.
 ```
 
 Returns the living stock definition, its parent term (stock state), and the number of matching stocks in Chado.
-Use `search_vocabulary` with `vocabularies: ["stock"]` to find stock terms by name. Follow the FlyBase report link
-to browse matching stocks.
+Use `search_vocabulary` with `vocabularies: ["stock"]` to find stock terms by name.
+Call `get_term` with `annotation_view: "direct_fields"` to find the published stock-state group.
+Use the returned key and `record_class: "FBst"` in the `records` view to page its stock IDs.
 
 ### "Which genes are annotated to Notch signaling?"
 
@@ -611,6 +653,19 @@ allele-level annotations, 4 disease variant alleles, and 1 FlyBase human disease
 
 Returns 3 associations, including encephalopathy due to defective mitochondrial and peroxisomal fission 1
 (DOID:0070347), and the disease model report FBhh0000619.
+
+### "How are l(2)efl disease terms grouped in the FlyBase gene report?"
+
+```json
+{"name": "get_report", "arguments": {"id": "FBgn0011296", "sections": ["disease_ribbon_all"], "limit_per_section": 100}}
+```
+
+The ribbon returns categories in report order, including zero-count categories.
+Each count is the number of distinct Disease Ontology terms assigned to that
+category. For example, dilated cardiomyopathy 1II appears under both
+cardiovascular system and thoracic. Use the individual ribbon sections for
+infection, anatomical entity, proliferation or other disease categories. Use
+`get_disease_models` to read underlying allele annotations and references.
 
 ### "I want a GAL4 driver for wingless. What can I order?"
 
@@ -961,6 +1016,21 @@ species. The website's `dmel` facet includes synthetic records and records with
 no assigned organism. `without_organism` counts returned IDs with no organism
 assignment. Pass the returned IDs into a table, conversion, or batch download.
 
+## Search text in a selected bibliography
+
+```json
+{"name": "filter_hitlist", "arguments": {"ids": ["FBrf0042038", "FBrf0000001", "FBrf0264159"], "reference_query": "Notch"}}
+```
+
+This returns `FBrf0042038` and `FBrf0264159` in the order you supplied them. The
+FlyBase reference index searches bibliography text across the selected IDs. It can
+match indexed abstract and author text as well as titles. Provide up to 5,000 exact
+FBrf IDs and a query of 1–256 characters. Each ID is considered once. The result
+includes `total` distinct submitted IDs and `matched` IDs. An empty result means
+there were no matches in the submitted selection. If the index is unavailable or
+its release cannot be verified, the tool returns an error. Use the returned IDs
+with `export_reference_citations` to save the matching citations.
+
 ## Save combined FeatureMapper GFF from selected landmarks
 
 Use `map_features` with `source="feature_mapper"` to export FlyBase's
@@ -1013,13 +1083,22 @@ Edges with effect `enh` or `sup` point from the modifying record to the
 record affected. An edge with `ppi` is undirected. The `nodes` list gives
 network roles for the endpoints on each page. To read the complete graph,
 pass `next_offset` as `offset` and the first page's `release` as
-`expected_release`, keeping the selection, mode and depth the same.
+`expected_release`, keeping the selection, mode, depth and feature the same.
 Multiple selected IDs use depth zero. For a single ID, omit `depth` to use
 FlyBase's automatic setting. Explicit `depth: 1` and `depth: 2` both scan
 additional neighbors, as in the website. Use `depth: 0` to skip that scan.
-The `features` counts come from phenotype terms
-in that record's initial interaction statements. Use `get_interactions` for
-the observations and publications that underlie individual records.
+The `features` counts come from phenotype terms in a single record's initial
+interaction statements. For example, after reading features for Notch in
+combined mode, copy the exact `wing` label into `feature`.
+
+```json
+{"name": "interaction_network", "arguments": {"ids": ["FBgn0004647"], "mode": "enhancement_suppression", "depth": 2, "feature": "wing"}}
+```
+
+Both scans follow statements carrying the selected term. Selecting `wing` uses
+the exact source label. Related labels such as `wing disc` are separate
+selections. The `features` map still reports the original seed counts. Use
+`get_interactions` for observations and publications.
 
 ## Wiki
 
@@ -1147,3 +1226,13 @@ The class filter applies before counting and paging. The gene is `FBgn0001325`
 `strains` or `cell_lines` section. These sections follow direct links on the
 selected dataset. Use `relationships` to find related studies. Page each section
 separately using its returned `next_offset`.
+
+### Which publication has a graphical abstract, and can I select it in Fast-Track Your Paper?
+
+For a known publication, request `get_report(id="FBrf0209657", sections=["graphical_abstract"])`.
+The release supplies the image URL for this paper. A publication without a recorded graphical abstract returns an empty asset list.
+Use `community_curation` on the same report for a live read from the public Fast-Track Your Paper picker. Inspect the curation status, existing-submission flag and publication type separately. A paper's pickability describes this step of the form. Continue in the linked application to submit information.
+
+### Where does the same syntenic block lie in two genomes?
+
+Use `map_features(source="synteny", id="syntenic_block:1015")` for the Dmel X and Dpse XL_group1a intervals. Set `species="Dpse"` to query in the other direction, or pass a source interval such as `region={"chromosome":"XL_group1a","start":921513,"end":921513}` with that species. Both endpoints are inclusive. Without a block or interval, follow `next_offset` to enumerate blocks mapped to current landmarks on both genomes. A null relative orientation means the release lacks the strand information needed to infer it. These intervals describe conserved blocks and cannot map individual bases through an alignment.

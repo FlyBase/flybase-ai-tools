@@ -95,7 +95,9 @@ cp_ "select * from feature where type_id = $GP
        or (uniquename = '3_groupMISC' and organism_id = (select organism_id from organism where abbreviation = 'Dpse')))
      union all
      select feature_id, dbxref_id, organism_id, name, uniquename, null, seqlen, md5checksum, type_id, is_analysis, timeaccessioned, timelastmodified, is_obsolete
-     from feature where type_id = $GP and uniquename in ('2R', '3L', '4', 'Y') and organism_id = (select organism_id from organism where abbreviation = 'Dmel')" zz_feature_golden_path
+     from feature where type_id = $GP
+       and ((uniquename in ('2R', '3L', '4', 'Y') and organism_id = (select organism_id from organism where abbreviation = 'Dmel'))
+         or (uniquename in ('XL_group1a', 'Unknown_group_529') and organism_id = (select organism_id from organism where abbreviation = 'Dpse')))" zz_feature_golden_path
 cp_ "select * from featureloc where $(in_ feature_id "$FIDS")" featureloc
 cp_ "select * from feature_relationship where $(in_ subject_id "$FIDS") and $(in_ object_id "$FIDS")" feature_relationship
 cp_ "select * from feature_synonym where $(in_ feature_id "$FIDS")" feature_synonym
@@ -116,6 +118,7 @@ cp_ "select prop.* from dbxrefprop prop join cvterm t on t.cvterm_id = prop.type
          and fd.is_current and $(in_ fd.feature_id "$FIDS")))" dbxrefprop
 cp_ "select * from feature_cvterm where $(in_ feature_id "$FIDS")" feature_cvterm
 cp_ "select * from feature_cvtermprop where feature_cvterm_id in (select feature_cvterm_id from feature_cvterm where $(in_ feature_id "$FIDS"))" feature_cvtermprop
+cp_ "select * from feature_cvterm_dbxref where feature_cvterm_id in (select feature_cvterm_id from feature_cvterm where $(in_ feature_id "$FIDS"))" feature_cvterm_dbxref
 cp_ "select * from feature_pub where $(in_ feature_id "$FIDS")" feature_pub
 cp_ "select * from feature_genotype where $(in_ feature_id "$FIDS")" feature_genotype
 cp_ "select * from phenstatement where genotype_id in (select genotype_id from feature_genotype where $(in_ feature_id "$FIDS"))" phenstatement

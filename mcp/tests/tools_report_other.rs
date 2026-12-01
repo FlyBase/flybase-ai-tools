@@ -31,6 +31,11 @@ async fn report_options_advertise_only_sections_that_can_resume() {
             vec![
                 "alleles",
                 "developmental_proteome",
+                "disease_ribbon_all",
+                "disease_ribbon_anatomical_entity",
+                "disease_ribbon_infection",
+                "disease_ribbon_other",
+                "disease_ribbon_proliferation",
                 "expression",
                 "expression_ribbon_anatomy",
                 "expression_ribbon_flycellatlas",
@@ -280,4 +285,24 @@ async fn embryonic_tss_profile_preserves_base_order_and_rounding() {
     assert_eq!(empty["positions"], 270);
     assert_eq!(empty["items"], json!([]));
     assert!(empty["next_offset"].is_null());
+}
+
+#[tokio::test]
+async fn graphical_abstracts_are_linked_only_to_their_curated_publications() {
+    let c = client().await;
+    for (id, assets) in [
+        (
+            "FBrf0209657",
+            json!([{"url":"https://flybase.org/images/graphical_abstracts/Curr_Biol/j.cub.2009.11.062_fx1.jpg"}]),
+        ),
+        ("FBrf0227604", json!([])),
+    ] {
+        let report = call(
+            &c,
+            "get_report",
+            json!({"id":id,"sections":["graphical_abstract"]}),
+        )
+        .await;
+        assert_eq!(report["sections"]["graphical_abstract"]["assets"], assets);
+    }
 }

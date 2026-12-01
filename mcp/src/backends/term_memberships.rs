@@ -1,4 +1,6 @@
 //! Published positive term-to-record memberships and the release's full child graph.
+mod annotations;
+
 use crate::error::{ToolError, ToolResult};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
@@ -8,7 +10,10 @@ const TOOL: &str = "entities_for_term";
 const PAGE: &str = include_str!("../../sql/sqlite/term_memberships.sql");
 const TERM_EXISTS: &str = "select exists(select 1 from terms where id=?1)";
 
-pub(crate) struct TermMemberships(Mutex<Connection>);
+pub(crate) struct TermMemberships {
+    db: Mutex<Connection>,
+    annotations: bool,
+}
 
 pub(crate) struct Member {
     pub id: String,
@@ -30,17 +35,24 @@ impl TermMemberships {
                 r.get::<_, String>(0)
             })
         };
-        ensure!(
-            metadata("schema")? == "term_memberships_v1",
-            "wrong term membership schema"
-        );
+        let annotations = match metadata("schema")?.as_str() {
+            "term_memberships_v1" => false,
+            "term_memberships_v2" => true,
+            _ => anyhow::bail!("wrong term membership schema"),
+        };
+        if annotations {
+            annotations::check_schema(&db)?;
+        }
         ensure!(
             metadata("release")? == release,
             "term membership release mismatch"
         );
         db.prepare(TERM_EXISTS)?;
         db.prepare(PAGE)?;
-        Ok(Self(Mutex::new(db)))
+        Ok(Self {
+            db: Mutex::new(db),
+            annotations,
+        })
     }
 
     pub(crate) fn page(
@@ -51,7 +63,7 @@ impl TermMemberships {
         limit: i64,
         offset: i64,
     ) -> ToolResult<MembershipPage> {
-        let db = self.0.lock().map_err(backend)?;
+        let db = self.db.lock().map_err(backend)?;
         let mut exists = db.prepare_cached(TERM_EXISTS).map_err(backend)?;
         for term in roots {
             if !exists
@@ -127,7 +139,10 @@ mod tests {
                                         ('GO:2','FBim','FBim0000001');",
         )
         .unwrap();
-        let backend = TermMemberships(Mutex::new(db));
+        let backend = TermMemberships {
+            db: Mutex::new(db),
+            annotations: false,
+        };
         let one = vec!["GO:1".into()];
         let roots = vec!["GO:1".into(), "GO:2".into()];
         let first = backend.page(&roots, true, "FBgn", 1, 0).unwrap();
@@ -160,7 +175,10 @@ mod tests {
              insert into children select 'GO:0', 'GO:'||x from n;",
         )
         .unwrap();
-        let backend = TermMemberships(Mutex::new(db));
+        let backend = TermMemberships {
+            db: Mutex::new(db),
+            annotations: false,
+        };
         assert!(matches!(
             backend.page(&["GO:0".into()], true, "FBgn", 1, 200000),
             Err(ToolError::LimitExceeded { .. })

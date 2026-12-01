@@ -28,7 +28,11 @@ pub struct InteractionNetworkParams {
     /// Multiple selected records use depth 0.
     #[schemars(range(max = 2))]
     pub depth: Option<u8>,
-    /// Zero-based edge offset from next_offset. Resend the same selection, mode, depth and expected_release.
+    /// Exact phenotype feature label from the features map of an unfiltered single-record network.
+    /// Expands through statements with that feature at every depth. Omit for an unrestricted network.
+    #[schemars(length(min = 1, max = 512))]
+    pub feature: Option<String>,
+    /// Zero-based edge offset from next_offset. Resend the same selection, mode, depth, feature and expected_release.
     pub offset: Option<usize>,
     /// The release returned with the first page. Required for a positive offset.
     pub expected_release: Option<String>,
@@ -88,6 +92,7 @@ fn page(
     graph: Graph,
     ids: Vec<String>,
     mode: NetworkMode,
+    feature: Option<String>,
     offset: usize,
     limit: usize,
 ) -> ToolResult<CallToolResult> {
@@ -118,6 +123,11 @@ fn page(
         .collect();
     let next = offset + edges.len();
     let has_more = next < total;
+    let envelope = if let Some(feature) = feature {
+        envelope.field("feature", json!(feature))
+    } else {
+        envelope
+    };
     envelope
         .summary(format!(
             "{total} FlyBase interaction edges across {} network nodes.",
@@ -153,7 +163,7 @@ fn page(
 impl FlyBaseServer {
     #[tool(
         name = "interaction_network",
-        description = "Build a FlyBase Interaction Browser network from selected genes or alleles. Use list_options=true for eligible classes and modes. Physical protein-protein networks use genes. Enhancement, suppression, and combined genetic networks use either genes or alleles. Use exact IDs of one class. Omit depth for the website's automatic depth. Multiple selected records use depth zero. Each edge has from, to, and effect (ppi, enh, or sup). Protein edges are undirected. Genetic edges point from the enhancer or suppressor to the affected record. The response includes a full edge count, effective depth, and query or neighbor roles for nodes on the returned edge page. For a single record, features gives phenotype term counts in the initial interaction statements. Follow next_offset for more edges and pass the first page release as expected_release. For supporting observations and references, use get_interactions."
+        description = "Build a FlyBase Interaction Browser network from selected genes or alleles. Use list_options=true for eligible classes, modes and phenotype feature filter availability. Physical protein-protein networks use genes. Enhancement, suppression, and combined genetic networks use either genes or alleles. Use exact IDs of one class. Omit depth for the website's automatic depth. Multiple selected records use depth zero. Each edge has from, to, and effect (ppi, enh, or sup). Protein edges are undirected. Genetic edges point from the enhancer or suppressor to the affected record. The response includes a full edge count, effective depth, and query or neighbor roles for nodes on the returned edge page. For a single record, features gives unfiltered phenotype term counts in the initial interaction statements. To restrict graph expansion, copy one exact label from features to feature. Both the initial and additional neighbor scans use statements annotated with that label. Follow next_offset for more edges and pass the first page release as expected_release. For supporting observations and references, use get_interactions."
     )]
     pub async fn interaction_network(
         &self,
@@ -166,6 +176,7 @@ impl FlyBaseServer {
                 if p.ids.is_some()
                     || p.mode.is_some()
                     || p.depth.is_some()
+                    || p.feature.is_some()
                     || p.offset.is_some()
                     || p.expected_release.is_some()
                     || p.limit.is_some()
@@ -190,6 +201,14 @@ impl FlyBaseServer {
                     .summary("Available FlyBase interaction network modes.")
                     .field("options", json!(options))
                     .field("available", json!(self.interaction_network.is_some()))
+                    .field(
+                        "feature_filter_available",
+                        json!(
+                            self.interaction_network
+                                .as_ref()
+                                .is_some_and(|index| index.feature_filter_available)
+                        ),
+                    )
                     .finish());
             }
             let mode = p
@@ -200,6 +219,17 @@ impl FlyBaseServer {
                 return Err(invalid("depth", "use a depth from 0 to 2"));
             }
             let depth = p.depth;
+            let feature = p.feature;
+            if feature.as_ref().is_some_and(|label| {
+                label.trim().is_empty()
+                    || label.chars().count() > 512
+                    || label.chars().any(char::is_control)
+            }) {
+                return Err(invalid(
+                    "feature",
+                    "copy a phenotype feature label of up to 512 characters from the features map",
+                ));
+            }
             let offset = p.offset.unwrap_or(0);
             match p.expected_release.as_deref() {
                 Some(release) if release != self.release => {
@@ -227,8 +257,8 @@ impl FlyBaseServer {
             let permit = self.limits.interaction_network(TOOL).await?;
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                let graph = index.graph(&ids, mode, depth)?;
-                page(envelope, graph, ids, mode, offset, limit)
+                let graph = index.graph(&ids, mode, depth, feature.as_deref())?;
+                page(envelope, graph, ids, mode, feature, offset, limit)
             })
             .await
             .map_err(|e| {
@@ -299,6 +329,7 @@ mod tests {
             graph,
             ids,
             NetworkMode::Physical,
+            None,
             0,
             MAX_PAGE,
         )

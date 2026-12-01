@@ -192,8 +192,8 @@ startup.
 the matching FlyBase release projection. Reports include definitions, synonyms, and direct parents and
 children. ChEBI alternate IDs from the release resolve to their canonical IDs. Use
 `search_vocabulary` to search names and synonyms across the configured vocabularies, or select
-`vocabularies=["fbbi"]` for imaging methods or `["chebi"]` for the release slice of ChEBI. Stock vocabulary reports give stock counts and link
-to the FlyBase stock lists. For the other Chado vocabularies, `entities_for_term` lists annotated entities.
+`vocabularies=["fbbi"]` for imaging methods or `["chebi"]` for the release slice of ChEBI. Stock vocabulary reports give Chado stock counts. The optional published annotation
+index also lists stock report IDs. Use `entities_for_term` for descendant membership.
 
 Export the projection from a completed FlyBase website release tree. The exporter reads the
 site's GOBO indexes and release ontology downloads using Perl's `DB_File` and
@@ -217,7 +217,28 @@ source link, `alternate_ids`, `is_obsolete`, `replaced_by`, and `consider`.
 The two guidance lists preserve different source tags. An exact primary
 stanza takes precedence, including an obsolete primary ID also listed as an
 alternate by a current term. A uniquely owned alternate ID resolves to its
-primary ID. ChEBI coverage follows the FlyBase role slice.
+primary ID. ChEBI coverage follows the FlyBase role slice. Regenerate the projection
+to populate `sections.external_references` with OBO cross-references, definition and
+synonym citations, and term viewers. The section links to the release OBO. Citations
+carry their original identifier and include a URL where FlyBase has a supported link.
+Viewer links are based on the FlyBase term report.
+
+### Exact term annotations
+
+Set `annotation_view=direct_fields` to get named fields and counts of distinct
+records from the published catalog. Set `annotation_view=statements` to see exact-term
+and qualified statement groups. Compound headings preserve the original order of
+terms and qualifiers. A bare term heading is the catalog's positive membership
+group. Each result contains counts by FlyBase record class. Use the returned
+`annotation_key` and one of its `record_counts` class codes in
+`annotation_view=records` to page through the matching report IDs. Follow
+`next_offset` for all three views. Each view covers the requested term itself.
+The catalog records statement-to-report associations. Follow report links for individual
+phenotype, interaction, or disease evidence and publication details. Use
+`annotation_view=go_evidence` for exact GO annotation rows from Chado, including their
+publication, curation properties, cross-references and NOT polarity. Filter by
+`gene_id`, `go_qualifier`, or `negated` before paging. Each row has the evidence for
+that annotation.
 
 ### Image reports
 
