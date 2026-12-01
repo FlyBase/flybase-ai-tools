@@ -274,3 +274,45 @@ async fn doi_lookup_preserves_punctuation_and_historical_records() {
         .unwrap();
     assert_eq!(r.structured_content.unwrap()["error"], "not_found");
 }
+
+#[tokio::test]
+async fn vfb_expression_images_return_shared_constructs_and_honor_filters() {
+    let c = client().await;
+    let page = call(
+        &c,
+        "resolve",
+        json!({"query":"VFB_00069345","species":"ssss","data_class":"construct"}),
+    )
+    .await;
+    assert_eq!(page["total_matches"], 2);
+    assert_eq!(page["ambiguous"], true);
+    let hits = page["matches"].as_array().unwrap();
+    assert_eq!(hits[0]["id"], "FBtp0093500");
+    assert_eq!(hits[1]["id"], "FBtp0099536");
+    assert!(
+        hits.iter()
+            .all(|r| r["match_kind"] == "vfb_expression_image")
+    );
+    let limited = call(&c, "resolve", json!({"query":"VFB_00069345","limit":1})).await;
+    assert_eq!(limited["total_matches"], 2);
+    assert_eq!(limited["matches"].as_array().unwrap().len(), 1);
+    let unique = call(&c, "resolve", json!({"query":"VFB_00030088"})).await;
+    assert_eq!(
+        unique["links"]["report"],
+        "https://flybase.org/reports/FBtp0099993"
+    );
+    for (args, expected) in [
+        (json!({"query":"VFB_00000000"}), "not_found"),
+        (
+            json!({"query":"VFB_00069345","species":"Hsap"}),
+            "not_found",
+        ),
+        (
+            json!({"query":"VFB_00069345","data_class":"gene"}),
+            "invalid_input",
+        ),
+    ] {
+        let error = call_raw(&c, "resolve", args).await.unwrap();
+        assert_eq!(error.structured_content.unwrap()["error"], expected);
+    }
+}

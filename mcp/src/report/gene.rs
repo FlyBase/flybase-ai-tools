@@ -31,6 +31,7 @@ pub const DEFAULT: &[&str] = &[
     "stock_count",
 ];
 pub const OPTIONAL: &[&str] = &[
+    "genetic_toolkit",
     "variant_consequences",
     "protein_domains",
     "alleles",
@@ -74,6 +75,7 @@ impl ReportType for Gene {
     fn offset_sections(&self) -> &'static [&'static str] {
         &[
             "variant_consequences",
+            "genetic_toolkit",
             "protein_domains",
             "references",
             "representative_publications",
@@ -285,6 +287,30 @@ impl ReportType for Gene {
                     ctx.limit,
                     ctx.offset,
                 )
+            }
+            "genetic_toolkit" => {
+                let rows = ctx
+                    .query(
+                        "report/gene/genetic_toolkit",
+                        &[id, &ctx.fetch, &ctx.offset],
+                    )
+                    .await?;
+                let items = rows.iter().filter_map(|row| {
+                    let allele_id = row.get::<_, Option<String>>("fbal_id")?;
+                    Some(json!({
+                        "category": row.get::<_, String>("name"),
+                        "allele_id": allele_id,
+                        "symbol": row.get::<_, Option<String>>("symbol").map(|s| strip_markup(&s)),
+                        "papers": row.get::<_, Option<i64>>("paper_count"),
+                        "stocks": row.get::<_, Option<i64>>("stocks_count"),
+                        "publications": row.get::<_, Option<i64>>("pub_count"),
+                        "usage_rank": row.get::<_, i64>("usage_rank"),
+                    }))
+                }).collect();
+                let mut page = offset_page(items, ctx.limit, ctx.offset);
+                // The query always returns the seven categories, including for empty pages.
+                page["categories"] = rows[0].get("categories");
+                page
             }
             "protein_domains" => {
                 let rows = ctx

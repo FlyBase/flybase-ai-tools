@@ -54,7 +54,7 @@ cross join lateral (
 ) constructs
 cross join lateral (
   select coalesce(array_agg(distinct f.uniquename order by f.uniquename)
-           filter (where t.name = 'has_reg_region' and left(f.uniquename, 4) in ('FBgn', 'FBto')), '{}') as regulatory_region_ids,
+           filter (where t.name = 'has_reg_region' and left(f.uniquename, 4) in ('FBgn', 'FBto', 'FBsf')), '{}') as regulatory_region_ids,
          coalesce(array_agg(distinct f.uniquename order by f.uniquename)
            filter (where t.name = 'encodes_tool' and f.uniquename like 'FBto%'), '{}') as encoded_tool_ids,
          coalesce(array_agg(distinct f.uniquename order by f.uniquename)

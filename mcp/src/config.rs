@@ -38,6 +38,8 @@ pub struct Config {
     pub variant_consequences_path: Option<PathBuf>,
     /// Release-pinned JBrowse interval tracks.
     pub jbrowse_features_path: Option<PathBuf>,
+    /// Release-matched expression tool patterns, owners and cited observations.
+    pub expression_tools_path: Option<PathBuf>,
     /// Release-matched curated observations from compiled gene reports.
     pub curated_expression_path: Option<PathBuf>,
     /// Read-only release index used by the website's RNA-seq profile plots.
@@ -115,6 +117,9 @@ impl Config {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             jbrowse_features_path: get("FLYBASE_MCP_JBROWSE_FEATURES_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            expression_tools_path: get("FLYBASE_MCP_EXPRESSION_TOOLS_PATH")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
             curated_expression_path: get("FLYBASE_MCP_CURATED_EXPRESSION_PATH")
@@ -214,6 +219,7 @@ impl std::fmt::Debug for Config {
             .field("bulk_sequence_path", &self.bulk_sequence_path)
             .field("variant_consequences_path", &self.variant_consequences_path)
             .field("jbrowse_features_path", &self.jbrowse_features_path)
+            .field("expression_tools_path", &self.expression_tools_path)
             .field("curated_expression_path", &self.curated_expression_path)
             .field(
                 "quantitative_expression_path",

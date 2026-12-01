@@ -35,6 +35,7 @@ async fn report_options_advertise_only_sections_that_can_resume() {
                 "flyatlas2",
                 "flyatlas_classic",
                 "flycellatlas",
+                "genetic_toolkit",
                 "knoblich_neural_cells",
                 "mirna_flyatlas2",
                 "mirna_lai_cell_lines",

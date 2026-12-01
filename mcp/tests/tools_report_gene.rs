@@ -527,3 +527,45 @@ async fn representative_publications_report_preserves_zero_and_ranks() {
     .await;
     assert_eq!(missing["section_errors"], json!([section]));
 }
+
+#[tokio::test]
+async fn genetic_toolkit_keeps_overlapping_categories_and_stockless_ties() {
+    let client = client().await;
+    let args = |offset, limit| {
+        json!({
+            "id":"FBgn0004647", "sections":["genetic_toolkit"], "offset":offset, "limit_per_section":limit
+        })
+    };
+    let result = call(&client, "get_report", args(0, 100)).await;
+    let page = &result["sections"]["genetic_toolkit"];
+    let categories = page["categories"].as_array().unwrap();
+    let counts: Vec<_> = categories
+        .iter()
+        .map(|c| c["members"].as_u64().unwrap())
+        .collect();
+    assert_eq!(counts, [29, 9, 7, 27, 2, 1, 7]);
+    assert_eq!(categories[2]["top_ranked"], 2);
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 82);
+    let winners: Vec<_> = items
+        .iter()
+        .filter(|v| v["category"] == categories[2]["category"] && v["usage_rank"] == 1)
+        .collect();
+    assert_eq!(winners.len(), 2);
+    assert_eq!(winners[0]["allele_id"], "FBal0355290");
+    assert_eq!(winners[1]["allele_id"], "FBal0358358");
+    assert!(
+        winners
+            .iter()
+            .all(|v| v["papers"] == 3 && v["stocks"] == 0 && v["publications"] == 3)
+    );
+    let boundary = call(&client, "get_report", args(37, 2)).await;
+    let small = &boundary["sections"]["genetic_toolkit"];
+    assert_eq!(small["items"], json!(items[37..39]));
+    assert_eq!(small["next_offset"], 39);
+    let tail = call(&client, "get_report", args(82, 1)).await;
+    let empty = &tail["sections"]["genetic_toolkit"];
+    assert_eq!(empty["items"], json!([]));
+    assert!(empty["next_offset"].is_null());
+    assert_eq!(empty["categories"], page["categories"]);
+}

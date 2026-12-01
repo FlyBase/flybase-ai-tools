@@ -9,6 +9,7 @@ pub(crate) mod curated_expression;
 pub mod cyto_catalog;
 pub mod diopt;
 pub(crate) mod expression_bins;
+pub mod expression_tools;
 pub(crate) mod expression_widgets;
 pub(crate) mod interaction_network;
 pub(crate) mod jbrowse_features;
