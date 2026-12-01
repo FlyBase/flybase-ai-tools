@@ -28,12 +28,13 @@ async fn lists_tools_and_calls_list_species() {
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
     names.sort_unstable();
-    assert_eq!(names.len(), 34, "tool count: {names:?}");
+    assert_eq!(names.len(), 35, "tool count: {names:?}");
     for t in [
         "resolve",
         "search",
         "validate_ids",
         "get_report",
+        "find_expression_tools",
         "batch_download",
         "list_species",
         "search_homologs",

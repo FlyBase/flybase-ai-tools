@@ -41,7 +41,7 @@ Use `get_report` with an ID and request only the sections you need; `list_option
 Genome: `get_sequence` (FASTA), `map_features` (what lies in a range), `cytosearch` (cytological bands), `convert_coordinates` (positions between Dmel releases 5 and 6). \
 Vocabularies: `search_vocabulary`, `get_term`, `entities_for_term` with term IDs such as GO:0007219, FBbt:00004729, DOID:162. \
 Homepage data: `get_orthologs`, `search_homologs`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`, `get_interactions`. \
-Expression: the gene report’s `expression` section returns curated observations and their publications. Gene report options also include FlyAtlas2 and modENCODE RNA-seq profiles, developmental proteome, expression ribbons and testis specificity. `rnaseq_by_region` returns RNA-seq signal for a Dmel interval. Use `rnaseq_profile_search` for RPKM conditions and `rnaseq_similar_genes` for co-expression. Both gene-expression tools accept `list_options=true` to show datasets and samples. \
+Expression: use `find_expression_tools` for same-pattern expression criteria and cited observations. The gene report’s `expression` section returns curated observations and their publications. Gene report options also include FlyAtlas2 and modENCODE RNA-seq profiles, developmental proteome, expression ribbons and testis specificity. `rnaseq_by_region` returns RNA-seq signal for a Dmel interval. Use `rnaseq_profile_search` for RPKM conditions and `rnaseq_similar_genes` for co-expression. Both gene-expression tools accept `list_options=true` to show datasets and samples. \
 BLAST: `blast_submit` returns a job_id and job_token; poll `blast_status`, then `blast_results`. \
 Documentation: `search_wiki` finds FlyBase wiki help pages (what report fields mean, how tools and downloads work); `get_wiki_page` reads one. \
 IDs in results link to https://flybase.org/reports/<id>; cite them. Species are FlyBase abbreviations such as Dmel; call `list_species` for the list. Paged results carry `has_more`; pass `offset` to continue. When a tool has a `list_options` argument, call it with list_options=true before guessing names.";
@@ -157,6 +157,7 @@ pub struct FlyBaseServer {
     pub(crate) interaction_network: Option<Arc<InteractionIndex>>,
     pub(crate) representative_publications:
         Option<Arc<crate::backends::representative_publications::RepresentativePublications>>,
+    pub(crate) expression_tools: Option<Arc<crate::backends::expression_tools::ExpressionTools>>,
     pub(crate) expression_bins: Option<Arc<crate::backends::expression_bins::ExpressionBins>>,
     pub(crate) term_memberships: Option<Arc<crate::backends::term_memberships::TermMemberships>>,
     pub(crate) release_images: Option<Arc<ReleaseImages>>,
@@ -184,6 +185,7 @@ impl FlyBaseServer {
             + Self::tool_router_map()
             + Self::tool_router_cyto()
             + Self::tool_router_entities()
+            + Self::tool_router_expression_tools()
             + Self::tool_router_interactions()
             + Self::tool_router_interaction_network()
             + Self::tool_router_orthologs()
@@ -224,6 +226,7 @@ impl FlyBaseServer {
             expression: Default::default(),
             representative_publications: None,
             expression_bins: None,
+            expression_tools: None,
             term_memberships: None,
             release_images: None,
             release_terms: None,
@@ -265,6 +268,12 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
                 &cfg.release,
             )
         })
+        .transpose()?
+        .map(Arc::new);
+    let expression_tools = cfg
+        .expression_tools_path
+        .as_deref()
+        .map(|p| crate::backends::expression_tools::ExpressionTools::load(p, &cfg.release))
         .transpose()?
         .map(Arc::new);
     let expression_bins = cfg
@@ -429,6 +438,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.reference_ris = reference_ris.clone();
         server.interaction_network = interaction_network.clone();
         server.representative_publications = representative_publications.clone();
+        server.expression_tools = expression_tools.clone();
         server.expression_bins = expression_bins.clone();
         server.term_memberships = term_memberships.clone();
         server.release_images = release_images.clone();

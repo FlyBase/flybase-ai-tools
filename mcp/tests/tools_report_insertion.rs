@@ -124,3 +124,26 @@ async fn unknown_prefix_is_invalid_input() {
         .unwrap();
     assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
 }
+
+#[tokio::test]
+async fn expression_images_page_provider_ids_and_exclude_physical_maps() {
+    let client = client().await;
+    let images = |id, offset| json!({"id":id,"sections":["expression_images"],"limit_per_section":1,"offset":offset});
+    let page = call(&client, "get_report", images("FBtp0099993", 0)).await;
+    let first = &page["sections"]["expression_images"];
+    assert_eq!(first["items"][0]["provider_id"], "VFB_00030088");
+    assert_eq!(
+        first["items"][0]["report_url"],
+        "https://www.virtualflybrain.org/reports/VFB_00030088"
+    );
+    assert_eq!(first["next_offset"], 1);
+    let page = call(&client, "get_report", images("FBtp0099993", 1)).await;
+    let second = &page["sections"]["expression_images"];
+    assert_eq!(second["items"][0]["provider_id"], "VFB_00064975");
+    assert!(second["next_offset"].is_null());
+    let map_only = call(&client, "get_report", images("FBtp0000078", 0)).await;
+    assert_eq!(
+        map_only["sections"]["expression_images"]["items"],
+        json!([])
+    );
+}

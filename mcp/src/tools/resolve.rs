@@ -65,7 +65,7 @@ impl DataClass {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResolveParams {
-    /// An exact publication DOI (bare, doi: prefix, or doi.org URL), symbol (N, w[1118]), full name (Notch), synonym, or any FlyBase ID (FBgn0004647, including obsolete or secondary IDs).
+    /// A Virtual Fly Brain expression image ID (VFB_00030088), exact publication DOI (bare, doi: prefix, or doi.org URL), symbol (N, w[1118]), full name (Notch), synonym, or any FlyBase ID (FBgn0004647, including obsolete or secondary IDs).
     pub query: String,
     /// FlyBase species abbreviation such as Dmel or Hsap. Default: any species.
     pub species: Option<String>,
@@ -285,7 +285,7 @@ pub async fn resolve_ids(
 impl FlyBaseServer {
     #[tool(
         name = "resolve",
-        description = "Turn one gene, allele, insertion, stock, cell line, library, strain, or other symbol, name, synonym, stock number, or ID into current FlyBase IDs. An exact publication DOI returns matching reference IDs and distinguishes current and obsolete records. Handles obsolete and secondary IDs (secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh). Use this first whenever you have a name and need an ID for another tool. For a batch of exact IDs use validate_ids; for free-text discovery use search."
+        description = "Turn one gene, allele, insertion, stock, cell line, library, strain, or other symbol, name, synonym, stock number, or ID into current FlyBase IDs. An exact Virtual Fly Brain image ID returns every matching recombinant construct, subject to the result limit. An exact publication DOI returns matching reference IDs and distinguishes current and obsolete records. Handles obsolete and secondary IDs (secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh). Use this first whenever you have a name and need an ID for another tool. For a batch of exact IDs use validate_ids; for free-text discovery use search."
     )]
     pub async fn resolve(
         &self,
@@ -335,6 +335,54 @@ impl FlyBaseServer {
             Some(s) => Some(normalize_species(&self.chado, T, s).await?),
             None => None,
         };
+        if let Some(suffix) = q.strip_prefix("VFB_")
+            && suffix.len() == 8
+            && suffix
+                .bytes()
+                .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
+        {
+            if p.data_class
+                .is_some_and(|class| class != DataClass::Construct)
+            {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "data_class",
+                    message: "Virtual Fly Brain expression images link to recombinant constructs"
+                        .into(),
+                });
+            }
+            let rows = self
+                .chado
+                .query(T, "resolve/vfb_image", &[&q, &species])
+                .await?;
+            if rows.is_empty() {
+                return Err(ToolError::NotFound {
+                    tool: T,
+                    message: format!(
+                        "no current FlyBase construct matches image '{q}' with the supplied filters"
+                    ),
+                });
+            }
+            let matches: Vec<_> = rows.iter().take(clamp_limit(p.limit) as usize).map(|r| {
+                let id: &str = r.get("id");
+                json!({"id":id, "data_class":"construct", "matched":q, "match_kind":"vfb_expression_image",
+                    "status":"current", "species":r.get::<_, &str>("species"),
+                    "symbol":r.get::<_, Option<&str>>("symbol").map(crate::report::strip_markup),
+                    "report_url":report_link(id)})
+            }).collect();
+            let mut env = Envelope::new(T, &self.release)
+                .summary(format!(
+                    "Virtual Fly Brain expression image {q} is linked to {} construct(s).",
+                    rows.len()
+                ))
+                .field("total_matches", json!(rows.len()))
+                .field("ambiguous", json!(rows.len() > 1))
+                .field("matches", json!(matches));
+            if rows.len() == 1 {
+                env = env.link("report", report_link(rows[0].get("id")));
+            }
+            return Ok(env.finish());
+        }
         let limit = clamp_limit(p.limit) as usize;
         let mut matches = Vec::new();
         if looks_like_fb_id(q) {

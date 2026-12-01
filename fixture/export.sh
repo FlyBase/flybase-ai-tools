@@ -103,12 +103,15 @@ cp_ "select * from synonym where synonym_id in (select synonym_id from feature_s
 cp_ "select * from featureprop where $(in_ feature_id "$FIDS")" featureprop
 cp_ "select pp.* from featureprop_pub pp join featureprop fp using(featureprop_id) where $(in_ fp.feature_id "$FIDS")" featureprop_pub
 cp_ "select * from feature_dbxref where $(in_ feature_id "$FIDS")" feature_dbxref
-# Keep display properties of xrefs on the fixture's protein-domain hits.
+# Keep display properties of protein-domain hits and expression image linkouts.
 cp_ "select prop.* from dbxrefprop prop join cvterm t on t.cvterm_id = prop.type_id
-     where t.name in ('domain classification','domain name abbreviation')
+     where (t.name in ('domain classification','domain name abbreviation')
        and exists (select 1 from feature_dbxref fd join feature f on f.feature_id = fd.feature_id
          join cvterm dt on dt.cvterm_id = f.type_id and dt.name = 'polypeptide_domain'
-         where fd.dbxref_id = prop.dbxref_id and fd.is_current and $(in_ fd.feature_id "$FIDS"))" dbxrefprop
+         where fd.dbxref_id = prop.dbxref_id and fd.is_current and $(in_ fd.feature_id "$FIDS")))
+       or (t.name = 'linkout' and exists (select 1 from feature_dbxref fd join dbxref x using (dbxref_id)
+         join db on db.db_id=x.db_id and db.name='VFB' where fd.dbxref_id=prop.dbxref_id
+         and fd.is_current and $(in_ fd.feature_id "$FIDS")))" dbxrefprop
 cp_ "select * from feature_cvterm where $(in_ feature_id "$FIDS")" feature_cvterm
 cp_ "select * from feature_cvtermprop where feature_cvterm_id in (select feature_cvterm_id from feature_cvterm where $(in_ feature_id "$FIDS"))" feature_cvtermprop
 cp_ "select * from feature_pub where $(in_ feature_id "$FIDS")" feature_pub
@@ -125,6 +128,16 @@ for t in dataclass.genev2 dataclass.allelev2 dataclass.diseasev2 dataclass_relat
          gene.allele gene.allele_stock gene.allele_class gene.allele_mutagen gene.allele_transgenic_product_class gene.insertion gene.construct; do
   cp_ "select * from $t" "${t//./__}"
 done
+
+# Tool annotations on the Notch gene report can belong to an allele or its construct.
+TOOL_ALLELES="(select a.id from gene.allele a join feature f on f.feature_id=a.gene_id
+  where f.uniquename='FBgn0004647' and not a.gene_is_regulatory_region and a.is_alleleof)"
+TOOL_CONSTRUCTS="(select c.id from gene.construct c where c.allele_id in $TOOL_ALLELES
+  union select c.id from gene.construct c join gene.insertion i on i.id=c.insertion_id
+  where i.allele_id in $TOOL_ALLELES)"
+TOOLS="select t.* from gene.tool t where t.allele_id in $TOOL_ALLELES or t.construct_id in $TOOL_CONSTRUCTS"
+cp_ "$TOOLS" gene__tool
+cp_ "select u.* from gene.tool_use u join ($TOOLS) t on t.id=u.tool_id" gene__tool_use
 
 # Plan 2 tables: whole copies for the small ones; the relationship and interaction side tables need both ends
 # (or the interaction) inside the feature-id set, like feature_relationship above.

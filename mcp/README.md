@@ -237,3 +237,18 @@ python3 scripts/export_release_images.py /path/to/flybase-server FB2026_03 > rel
 After the exporter succeeds, mount the file read-only and point `FLYBASE_MCP_RELEASE_IMAGES_PATH`
 at it. The server requires the projection to match `FLYBASE_RELEASE` and returns
 `backend_unavailable` for image reports when the path is unset. Regenerate the file for each release.
+
+### Expression tools
+
+`find_expression_tools` reads the release expression-pattern index, the FlyMart expression table, the general relationship catalog and the split-system combinations file. It returns associated alleles, observations with their original owner and citations, or curated combinations with their matching components. FlyBase’s indexed terms include ancestor terms. All supplied criteria must match one pattern.
+
+Build the SQLite index with Python 3.11 or newer. Supply the website release’s expression-tools SQLite projection, vocabulary maps and relationship offsets, their matching general catalog, the compressed FlyMart SQL dump and the compressed split-system combinations TSV. The input manifest contains `release` and a `sha256` object keyed by the six input argument names.
+
+```sh
+python3 scripts/build_expression_tools.py --release FB2026_03 --manifest sources.json \
+  --native expression-tools.sqlite --maps maps.sqlite --offsets relationship-index.sqlite \
+  --catalog crossrefs.cat --flymart FB2026_03.sql.fixed.gz \
+  --combinations split_system_combinations_fb_2026_03.tsv.gz --output expression.sqlite
+```
+
+Set `FLYBASE_MCP_EXPRESSION_TOOLS_PATH` to the sealed output for the configured release. The build checks that every owner and set of queryable coordinates is present in both the native pattern index and the cited observations. A mismatch stops the build before the output is replaced.

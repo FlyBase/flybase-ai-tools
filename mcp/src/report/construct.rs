@@ -1,5 +1,5 @@
 use super::{
-    ReportType, SectionCtx, feature_identity, paged, references_section, rows_to_json,
+    ReportType, SectionCtx, feature_identity, offset_page, paged, references_section, rows_to_json,
     stocks_section, strip_markup, synonyms_section,
 };
 use crate::error::{ToolError, ToolResult};
@@ -15,7 +15,14 @@ pub const DEFAULT: &[&str] = &[
     "regulatory_regions",
     "encoded_products",
 ];
-pub const OPTIONAL: &[&str] = &["alleles", "insertions", "stocks", "references", "synonyms"];
+pub const OPTIONAL: &[&str] = &[
+    "alleles",
+    "insertions",
+    "stocks",
+    "references",
+    "synonyms",
+    "expression_images",
+];
 
 /// Distinct genes from allele_genes rows for which `flag` is true, in symbol order.
 fn genes_where(rows: &[Row], flag: &str) -> Vec<Value> {
@@ -50,6 +57,10 @@ impl ReportType for Construct {
         OPTIONAL
     }
 
+    fn offset_sections(&self) -> &'static [&'static str] {
+        &["references", "expression_images"]
+    }
+
     async fn section(&self, ctx: &SectionCtx, name: &str) -> ToolResult<Value> {
         let id = &ctx.id;
         Ok(match name {
@@ -73,6 +84,24 @@ impl ReportType for Construct {
                     "is_alleleof"
                 };
                 json!(genes_where(&r, flag))
+            }
+            "expression_images" => {
+                let rows = ctx
+                    .query(
+                        "report/construct/expression_images",
+                        &[id, &ctx.fetch, &ctx.offset],
+                    )
+                    .await?;
+                offset_page(
+                    rows_to_json(&rows, |r| {
+                        let provider_id: &str = r.get("provider_id");
+                        json!({"provider": "Virtual Fly Brain", "provider_id": provider_id,
+                        "label": r.get::<_, &str>("label"),
+                        "report_url": format!("https://www.virtualflybrain.org/reports/{provider_id}")})
+                    }),
+                    ctx.limit,
+                    ctx.offset,
+                )
             }
             "alleles" => {
                 let r = ctx.query("report/construct/allele_genes", &[id]).await?;

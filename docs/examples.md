@@ -1083,3 +1083,39 @@ stored order for both strands. The profile and current genome annotation can
 differ in strand or span, so use these offsets within the source profile. Follow `next_offset` to read the remaining
 positions. An unrelated sequence feature returns a null profile. The
 developmental RAMPAGE signal is a separate dataset.
+
+### Which alleles are in the Notch gene toolkit, and how are they ranked?
+
+```json
+{"name":"get_report","arguments":{"id":"FBgn0004647","sections":["genetic_toolkit"]}}
+```
+
+Each row gives the allele, its category and its paper, stock and publication counts for this gene. An allele can qualify in several categories. Ranks use those three counts in that order, highest first. Tied alleles share a rank, including alleles with zero stocks. Every page includes the member count and number tied for first in each category. Use `next_offset` to retrieve the remaining rows. The toolkit compares the stored species-qualified gene symbol when it classifies genomic rescues, including rescue alleles for genes from other species.
+
+### Which expression images are linked to this construct? Which constructs link to the same image?
+
+```json
+{"name":"get_report","arguments":{"id":"FBtp0099993","sections":["expression_images"]}}
+{"name":"resolve","arguments":{"query":"VFB_00069345","data_class":"construct"}}
+```
+
+The construct report gives the label and Virtual Fly Brain identifier for each published expression image. The reverse example returns two constructs linked to the same image. A shared image can depict expression of the combination. The same link on two constructs does not establish an image for every combination containing either component. Physical construct diagrams are separate.
+
+### Which records belong to a split-system combination?
+
+Use `get_report` on FBco0000005 with `sections=["components","references"]` for its two component alleles and three publications. To find the stock carrying the combination, pass its FBco ID to `convert_records` with `target_class="FBst"`. The component alleles have their own stocks and publications. To inspect a component’s role, convert its allele ID to FBto and read the experimental tool’s `uses` and `constructs` sections. Match the original allele ID in the construct rows to find its regulatory regions and the references supporting its relationship to the experimental tool.
+
+### Which stocks are recorded for features in a cytological band?
+
+For band 21A, use `cytosearch` with `mapping_source="both"` and `band_source="website"`. In FB2026_03, page through the features and use `convert_records` on each supported feature individually (FBab, FBal, FBba, FBco, FBgn or FBti) with `target_class="FBst"` to preserve ownership. Each stock’s `get_report` identity gives its provider and stock number.
+
+
+### Which expression tools match both a developmental stage and an anatomical term?
+
+```json
+{"name":"find_expression_tools","arguments":{"stage":"FBdv:00005336","anatomy":"FBbt:00003684"}}
+```
+
+The larval-stage and adult-mushroom-body terms match 33 associated alleles in FB2026_03. Both terms must occur in one indexed expression pattern, which includes the ancestors of its annotated terms. The anatomical match includes the anatomical context recorded in the “of” field. For subcellular locations the FB2026_03 index contains 20 FBbt terms. Set `result_type="observations"` to inspect the original insertion or construct, the expression ID, the source annotation and its publications. You can narrow those rows to a returned allele with `allele_id`.
+
+For curated split-system combinations, set `result_type="split_system_combinations"`. Each row distinguishes all component alleles from the components that matched. A publication supporting expression of one component supports that component’s observation. Consult the combination report for publications on the combined genotype.

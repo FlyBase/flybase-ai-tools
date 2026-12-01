@@ -309,3 +309,39 @@ async fn experimental_tool_constructs_and_insertions_resume_in_first_page_order(
         );
     }
 }
+
+#[tokio::test]
+async fn split_system_components_keep_their_own_regulatory_segments() {
+    let c = client().await;
+    for (tool, allele, region, constructs) in [
+        (
+            "FBto0000146",
+            "FBal0303997",
+            "FBsf0000164069",
+            vec!["FBtp0099181"],
+        ),
+        (
+            "FBto0000166",
+            "FBal0304522",
+            "FBsf0000165869",
+            vec!["FBtp0099550", "FBtp0099551"],
+        ),
+    ] {
+        let response = call(
+            &c,
+            "get_report",
+            json!({
+                "id":tool,"sections":["constructs"],"limit_per_section":100
+            }),
+        )
+        .await;
+        let component = response["sections"]["constructs"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["component_id"] == allele && row["relationship"] == "encodes_tool")
+            .unwrap();
+        assert_eq!(component["regulatory_region_ids"], json!([region]));
+        assert_eq!(component["construct_ids"], json!(constructs));
+    }
+}

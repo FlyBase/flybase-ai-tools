@@ -149,6 +149,9 @@ pub fn get(name: &str) -> &'static str {
         "report/construct/allele_genes" => {
             include_str!("../../sql/queries/report/construct/allele_genes.sql")
         }
+        "report/construct/expression_images" => {
+            include_str!("../../sql/queries/report/construct/expression_images.sql")
+        }
         "report/construct/components" => {
             include_str!("../../sql/queries/report/construct/components.sql")
         }
@@ -188,6 +191,9 @@ pub fn get(name: &str) -> &'static str {
         }
         "report/experimental_tool/uses" => {
             include_str!("../../sql/queries/report/experimental_tool/uses.sql")
+        }
+        "report/gene/genetic_toolkit" => {
+            include_str!("../../sql/queries/report/gene/genetic_toolkit.sql")
         }
         "report/gene/alleles" => include_str!("../../sql/queries/report/gene/alleles.sql"),
         "report/gene/external_links" => {
@@ -286,6 +292,7 @@ pub fn get(name: &str) -> &'static str {
         "report/transcript/polypeptide" => {
             include_str!("../../sql/queries/report/transcript/polypeptide.sql")
         }
+        "resolve/vfb_image" => include_str!("../../sql/queries/resolve/vfb_image.sql"),
         "resolve/doi" => include_str!("../../sql/queries/resolve/doi.sql"),
         "resolve/candidates" => include_str!("../../sql/queries/resolve/candidates.sql"),
         "resolve/id_status" => include_str!("../../sql/queries/resolve/id_status.sql"),
