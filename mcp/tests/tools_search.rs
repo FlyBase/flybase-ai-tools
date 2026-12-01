@@ -53,6 +53,87 @@ async fn reference_by_author_and_year() {
 }
 
 #[tokio::test]
+async fn compact_reference_paging_preserves_year_ties() {
+    let c = client().await;
+    let query = json!({"query":"Notch", "data_class":"reference", "year":2026, "limit":4});
+    let details = call(&c, "search", query.clone()).await;
+    let expected: Vec<_> = details["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["id"].clone())
+        .collect();
+    assert_eq!(expected.len(), 4);
+
+    let args = json!({"query":"Notch", "data_class":"reference", "year":2026,
+                      "format":"ids", "limit":2});
+    let first = call(&c, "search", args.clone()).await;
+    assert_eq!(first["ids"], json!(expected[..2]));
+    let mut next = args;
+    next["cursor"] = first["next_cursor"].clone();
+    let second = call(&c, "search", next.clone()).await;
+    assert_eq!(second["ids"], json!(expected[2..]));
+
+    next["year"] = json!(2025);
+    let wrong_filter = call_raw(&c, "search", next).await.unwrap();
+    assert_eq!(
+        wrong_filter.structured_content.unwrap()["error"],
+        "invalid_input"
+    );
+}
+
+#[tokio::test]
+async fn graphical_abstract_reference_filter_uses_complete_membership() {
+    let c = client().await;
+    let page = call(
+        &c,
+        "search",
+        json!({"query":"", "data_class":"reference",
+        "format":"ids", "has_graphical_abstract":true}),
+    )
+    .await;
+    let ids = page["ids"].as_array().unwrap();
+    assert!(ids.contains(&json!("FBrf0209657")));
+    assert!(!ids.contains(&json!("FBrf0000001")));
+    assert_eq!(page["next_cursor"], serde_json::Value::Null);
+
+    let positive = call(
+        &c,
+        "search",
+        json!({"query":"Sec24-Dependent Secretion",
+        "data_class":"reference", "has_graphical_abstract":true, "year":2010}),
+    )
+    .await;
+    assert_eq!(positive["hits"][0]["id"], "FBrf0209657");
+    let empty = call(
+        &c,
+        "search",
+        json!({"query":"De musca vini",
+        "data_class":"reference", "has_graphical_abstract":true}),
+    )
+    .await;
+    assert_eq!(empty["hits"], json!([]));
+}
+
+#[tokio::test]
+async fn selected_reference_query_rejects_non_publication_or_conflicting_input() {
+    let c = client().await;
+    for args in [
+        json!({"ids":["FBrf0042038", "FBgn0004647"], "reference_query":"Notch"}),
+        json!({"ids":["FBrf0000000001"], "reference_query":"Notch"}),
+        json!({"ids":[], "reference_query":"Notch"}),
+        json!({"ids":["FBrf0042038"], "reference_query":"  "}),
+        json!({"ids":["FBrf0042038"], "reference_query":"Notch", "classes":["FBrf"]}),
+    ] {
+        let rejected = call_raw(&c, "filter_hitlist", args).await.unwrap();
+        assert_eq!(
+            rejected.structured_content.unwrap()["error"],
+            "invalid_input"
+        );
+    }
+}
+
+#[tokio::test]
 async fn short_query_rejected() {
     let c = client().await;
     let r = call_raw(&c, "search", json!({"query": "N"})).await.unwrap();

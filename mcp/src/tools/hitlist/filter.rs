@@ -1,4 +1,4 @@
-use super::{invalid, limit_error, table::source_class, unavailable};
+use super::{invalid, limit_error, reference_query, table::source_class, unavailable};
 use crate::{
     backends::website,
     error::ToolResult,
@@ -16,7 +16,7 @@ use std::{
     sync::LazyLock,
 };
 
-const TOOL: &str = "filter_hitlist";
+pub(super) const TOOL: &str = "filter_hitlist";
 const CATALOG_RELEASE: &str = "FB2026_03";
 const SPECIES_LOOKUP: &str = "https://flybase.org/api/species/lookup/";
 const MAX_SELECTION: usize = 5000;
@@ -90,6 +90,9 @@ pub struct HitListFilterParams {
     /// Optional website species facets. Use dros for all non-melanogaster Drosophila facets.
     #[schemars(length(max = 16))]
     species: Option<Vec<Facet>>,
+    /// Text to match using the FlyBase reference index. Requires exact FBrf IDs. Omit classes and species.
+    #[schemars(length(min = 1, max = 256))]
+    pub reference_query: Option<String>,
     /// List the current record classes and species facets without using any other arguments.
     pub list_options: Option<bool>,
 }
@@ -277,7 +280,7 @@ fn filter(organisms: Vec<Organism>, classes: &[String], species: &[Facet]) -> Fi
 impl FlyBaseServer {
     #[tool(
         name = "filter_hitlist",
-        description = "Count and filter an explicit list of up to 5,000 submitted FlyBase record or ontology IDs using native HitList record classes and species facets. Use list_options=true for the exact choices. With IDs, supply optional classes, species, or both. Each record must match a selected class and a selected species when both filters are provided. Matches keep their first input order. Class counts apply your species filter, and species counts apply your class filter. The website groups records without an organism and synthetic constructs with dmel. The without_organism count identifies how many returned IDs have no organism assignment. IDs are ready to pass into hitlist_table, convert_records or Batch Download."
+        description = "Filter an explicit list of up to 5,000 FlyBase record or ontology IDs. Use list_options=true for choices. For a bibliography of exact FBrf IDs, use reference_query to match text in the FlyBase reference index across only the supplied publications. This mode returns matching IDs in first input order, with total and matched counts, and takes no class or species facets. For record class and species filtering, use classes, species, or both. Class counts apply your species filter, and species counts apply your class filter. The website groups records without an organism and synthetic constructs with dmel. The without_organism count identifies how many returned IDs have no organism assignment. IDs are ready for hitlist_table, convert_records, Batch Download, or citation export."
     )]
     pub async fn filter_hitlist(
         &self,
@@ -285,14 +288,40 @@ impl FlyBaseServer {
     ) -> Result<CallToolResult, ErrorData> {
         let started = std::time::Instant::now();
         let result = async {
+            let envelope = Envelope::new(TOOL, &self.release);
+            let list_options = p.list_options.unwrap_or(false);
+            if let Some(query) = p.reference_query.as_deref() {
+                if list_options || p.classes.is_some() || p.species.is_some() {
+                    return Err(invalid(
+                        TOOL,
+                        "reference_query",
+                        "use with FBrf IDs and omit classes, species and list_options",
+                    ));
+                }
+                let ids = selection(p.ids.unwrap_or_default())?;
+                let query = reference_query::validate(query, &ids)?;
+                let matching = {
+                    let _permit = self.limits.website(TOOL).await?;
+                    reference_query::lookup(&self.release, &ids, query).await?
+                };
+                return Ok(envelope
+                    .summary(format!(
+                        "{} of {} selected references match.",
+                        matching.len(),
+                        ids.len()
+                    ))
+                    .field("total", json!(ids.len()))
+                    .field("matched", json!(matching.len()))
+                    .field("ids", json!(matching))
+                    .finish());
+            }
             if self.release != CATALOG_RELEASE {
                 return Err(unavailable(
                     TOOL,
                     "HitList facet choices are unavailable for this release",
                 ));
             }
-            let envelope = Envelope::new(TOOL, &self.release);
-            if p.list_options.unwrap_or(false) {
+            if list_options {
                 if p.ids.is_some() || p.classes.is_some() || p.species.is_some() {
                     return Err(invalid(TOOL, "list_options", "use without IDs or filters"));
                 }
@@ -304,6 +333,14 @@ impl FlyBaseServer {
                     .summary("Available FlyBase HitList class and species facets.")
                     .field("classes", json!(*CLASSES))
                     .field("species", json!(species))
+                    .field(
+                        "reference_query",
+                        json!({
+                            "id_prefix": "FBrf",
+                            "max_ids": MAX_SELECTION,
+                            "max_query_characters": reference_query::MAX_QUERY_CHARS
+                        }),
+                    )
                     .finish());
             }
             let ids = selection(p.ids.unwrap_or_default())?;

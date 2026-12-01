@@ -347,3 +347,51 @@ async fn whole_arm_catalog_pages_preserve_reversed_rows_and_standard_limits() {
         }
     }
 }
+
+#[tokio::test]
+async fn synteny_reads_both_sides_of_one_native_block() {
+    let c = client().await;
+    let id = "syntenic_block:1015";
+    let forward = call(&c, "map_features", json!({"source":"synteny","id":id})).await;
+    let reverse = call(
+        &c,
+        "map_features",
+        json!({"source":"synteny","id":id,"species":"Dpse"}),
+    )
+    .await;
+    assert_eq!(forward["blocks"].as_array().unwrap().len(), 1);
+    let row = &forward["blocks"][0];
+    assert_eq!(
+        row["source_location"],
+        json!({"landmark":"X","start":15462828,"end":15520163,"strand":null})
+    );
+    assert_eq!(
+        row["target_location"],
+        json!({"landmark":"XL_group1a","start":921513,"end":995007,"strand":null})
+    );
+    assert_eq!(
+        reverse["blocks"][0]["source_location"],
+        row["target_location"]
+    );
+    assert_eq!(
+        reverse["blocks"][0]["target_location"],
+        row["source_location"]
+    );
+    assert!(row["relative_orientation"].is_null());
+    let overlap=call(&c,"map_features",json!({"source":"synteny","species":"Dpse","region":{"chromosome":"XL_group1a","start":995007,"end":995007}})).await;
+    assert!(
+        overlap["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id)
+    );
+    let outside=call(&c,"map_features",json!({"source":"synteny","species":"Dpse","region":{"chromosome":"XL_group1a","start":995008,"end":995008}})).await;
+    assert!(
+        !outside["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id)
+    );
+}

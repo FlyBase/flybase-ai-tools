@@ -28,7 +28,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_CURATED_EXPRESSION_PATH` | `/data/curated-expression.sqlite` | Optional release index for the gene report’s `expression` section. See [Curated gene expression](#curated-gene-expression). |
 | `FLYBASE_MCP_QUANTITATIVE_EXPRESSION_PATH` | `/data/quantitative-expression.sqlite` | Optional release index for classic FlyAtlas microarray, Knoblich and the five FlyAtlas2/modENCODE RNA-seq profiles. |
 | `FLYBASE_MCP_EXPRESSION_BARGRAPHS_PATH` | `/data/expression-bargraphs.sqlite` | Optional release projection for the quantitative Fly Cell Atlas and four microRNA profiles. |
-| `FLYBASE_MCP_EXPRESSION_WIDGETS_PATH` | `/data/expression-widgets.sqlite` | Optional website widget index for expression summary ribbons and developmental proteome. |
+| `FLYBASE_MCP_EXPRESSION_WIDGETS_PATH` | `/data/expression-widgets.sqlite` | Optional website widget index for disease and expression summary ribbons and developmental proteome. |
 | `CHADO_URL` | `postgres://flybase_mcp:<secret>@chado-mcp:5432/flybase` | Runtime role for `serve`; the owner role for `migrate`. |
 | `CHADO_POOL_SIZE` | `32` | Optional, default 32. Keep it below the role's connection limit. |
 | `BLAST_BASE_URL` | `http://blast-jobs:8800` | Optional. Base URL of the private BLAST job API (see `docs/handoff-private-side.md` for the contract, and `docs/blast-jobs.md` for the service in this repository that implements it). The private BLAST client requires `http://`. An `https://` value is rejected at startup (logged, BLAST tools then answer as unconfigured). Unset: BLAST tools answer `backend_unavailable` and `/health` reports `blast: unconfigured`. |
@@ -94,8 +94,10 @@ release's expected statement and allowlist counts.
 Stage the output using its printed size and SHA-256. Mount it read-only at
 `FLYBASE_MCP_INTERACTION_NETWORK_PATH`. The server checks its schema, release,
 source metadata and table counts at startup. Restart with a matching index on
-each FlyBase release. When the path is unset, `interaction_network` reports
-`backend_unavailable` for graph requests and `available: false` in its options.
+each FlyBase release. Schema 2 indexes support phenotype feature filtering and
+schema 1 indexes support unfiltered graphs. When the path is unset,
+`interaction_network` reports `backend_unavailable` for graph requests and
+`available: false` in its options.
 
 ## Precomputed files
 
@@ -141,6 +143,7 @@ Request one of the following optional gene sections with `get_report`.
 | `developmental_proteome` | Life-cycle and embryogenesis time points, parent project, raw LFQ abundance and associated stages |
 | `expression_ribbon_anatomy`, `expression_ribbon_flycellatlas` | Ordered categories, annotation counts where supplied and associated descendant terms |
 | `expression_ribbon_stages` | Ordered developmental categories and their displayed expression bins |
+| `disease_ribbon_all`, `disease_ribbon_infection`, `disease_ribbon_anatomical_entity`, `disease_ribbon_proliferation`, `disease_ribbon_other` | Ordered Disease Ontology categories, distinct descendant terms and counts by category |
 | `testis_specificity` | Published score, library ID and reference ID, or JSON null when the gene has no score |
 
 For the full Notch FlyAtlas2 profile in one call, use
@@ -509,9 +512,9 @@ startup. The JSON contains an optional `version` string and a `databases` array
 with lowercase `species`, `category` and boolean `protein` on each entry.
 Check the startup counts and `blast_submit(list_options=true)` after rollout.
 
-### Published term memberships
+### Published term memberships and exact annotations
 
-Build the optional `entities_for_term` release index from the same FlyBase release as the server. The builder needs Python 3 with SQLite and Perl with DB_File.
+Build the optional `entities_for_term` and `get_term` annotation index from the same FlyBase release as the server. The builder needs Python 3 with SQLite and Perl with DB_File.
 
 ```sh
 python3 scripts/build_term_memberships.py --release FB2026_03 \
@@ -522,6 +525,11 @@ python3 scripts/build_term_memberships.py --release FB2026_03 \
 Mount the completed file read-only and set `FLYBASE_MCP_TERM_MEMBERSHIPS_PATH` to the container path. The index records the source hashes and release. A server without this optional index continues to serve Chado term annotations.
 
 With `source=release_memberships`, the tool returns gene, gene group, or image IDs associated with a term. The published child graph includes relationships such as regulation that can bring different genes into a subtree. Set `include_descendants=false` for direct associations. Supply `additional_term_ids` to combine roots, for example a developmental stage and an anatomical term. Each result includes a matching term ID and a report link.
+
+Regenerate an older index to enable `get_term`'s `annotation_view` options. Check an exact
+field, a qualified statement, and a full page of report IDs after rollout. The release
+ontology projection from `scripts/export_release_terms.pl` supplies OBO references in
+the term report. Regenerate that projection to enable `external_references`.
 
 ## Publication DOI resolution
 

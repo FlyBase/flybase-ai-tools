@@ -2,10 +2,18 @@ use super::{ReportType, SectionCtx, paged, rows_to_json};
 use crate::error::{ToolError, ToolResult};
 use serde_json::{Value, json};
 
+pub(crate) mod community;
+
 pub struct Reference;
 
 pub const DEFAULT: &[&str] = &["citation", "authors", "abstract"];
-pub const OPTIONAL: &[&str] = &["genes", "alleles", "data_types"];
+pub const OPTIONAL: &[&str] = &[
+    "genes",
+    "alleles",
+    "data_types",
+    "graphical_abstract",
+    "community_curation",
+];
 
 #[async_trait::async_trait]
 impl ReportType for Reference {
@@ -55,6 +63,32 @@ impl ReportType for Reference {
             "abstract" => {
                 let r = ctx.query("report/reference/abstract", &[id]).await?;
                 json!({"text": r.first().map(|r| r.get::<_, String>("value"))})
+            }
+            "graphical_abstract" => {
+                let rows = ctx
+                    .query("report/reference/graphical_abstract", &[id])
+                    .await?;
+                let mut assets = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let path: String = row.get("value");
+                    let mut url =
+                        url::Url::parse("https://flybase.org/images/graphical_abstracts/").unwrap();
+                    {
+                        let mut segments = url.path_segments_mut().unwrap();
+                        segments.pop_if_empty();
+                        for part in path.split('/') {
+                            if part.is_empty() || matches!(part, "." | "..") {
+                                return Err(ToolError::BackendUnavailable {
+                                    tool: t,
+                                    message: "unexpected graphical abstract asset path".into(),
+                                });
+                            }
+                            segments.push(part);
+                        }
+                    }
+                    assets.push(json!({"url":url.as_str()}));
+                }
+                json!({"assets":assets})
             }
             "genes" | "alleles" => {
                 let q = if name == "genes" {

@@ -831,7 +831,7 @@ Export selected FlyBase references as Citation Manager RIS for EndNote, Zotero, 
 
 ## `filter_hitlist`
 
-Count and filter an explicit list of up to 5,000 submitted FlyBase record or ontology IDs using native HitList record classes and species facets. Use list_options=true for the exact choices. With IDs, supply optional classes, species, or both. Each record must match a selected class and a selected species when both filters are provided. Matches keep their first input order. Class counts apply your species filter, and species counts apply your class filter. The website groups records without an organism and synthetic constructs with dmel. The without_organism count identifies how many returned IDs have no organism assignment. IDs are ready to pass into hitlist_table, convert_records or Batch Download.
+Filter an explicit list of up to 5,000 FlyBase record or ontology IDs. Use list_options=true for choices. For a bibliography of exact FBrf IDs, use reference_query to match text in the FlyBase reference index across only the supplied publications. This mode returns matching IDs in first input order, with total and matched counts, and takes no class or species facets. For record class and species filtering, use classes, species, or both. Class counts apply your species filter, and species counts apply your class filter. The website groups records without an organism and synthetic constructs with dmel. The without_organism count identifies how many returned IDs have no organism assignment. IDs are ready for hitlist_table, convert_records, Batch Download, or citation export.
 
 ```json
 {
@@ -888,6 +888,15 @@ Count and filter an explicit list of up to 5,000 submitted FlyBase record or ont
       "description": "List the current record classes and species facets without using any other arguments.",
       "type": [
         "boolean",
+        "null"
+      ]
+    },
+    "reference_query": {
+      "description": "Text to match using the FlyBase reference index. Requires exact FBrf IDs. Omit classes and species.",
+      "maxLength": 256,
+      "minLength": 1,
+      "type": [
+        "string",
         "null"
       ]
     },
@@ -1216,7 +1225,7 @@ Orthologs of a fly gene in human, mouse, rat, zebrafish, frog, worm, mosquito, y
 
 ## `get_report`
 
-Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Aberrations provide cited genes_affected relationships including explicit negative findings, and a separate genes_inferred_by_location section. Construct expression_images list linked Virtual Fly Brain images. Gene genetic_toolkit lists ranked alleles by category. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol.
+Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Aberrations provide cited genes_affected relationships including explicit negative findings, and a separate genes_inferred_by_location section. Construct expression_images list linked Virtual Fly Brain images. Gene genetic_toolkit lists ranked alleles by category. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression and disease summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol.
 
 ```json
 {
@@ -1260,7 +1269,7 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
       ]
     },
     "sections": {
-      "description": "Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library features, strains and cell_lines list directly associated records. Library relationships and deposited_files give related studies and directly attached files. Aberration named_breakpoints group Chado locations by breakpoint. On aberrations and constructs, associated_datasets gives each directly linked library and its roles. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.",
+      "description": "Reference graphical_abstract returns image links from the release. Reference community_curation reads live public Fast-Track Your Paper picker status. Sections to return. Disease summaries on gene reports use disease_ribbon_all, disease_ribbon_infection, disease_ribbon_anatomical_entity, disease_ribbon_proliferation and disease_ribbon_other for native bin assignments, distinct term counts and descendant terms. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library features, strains and cell_lines list directly associated records. Library relationships and deposited_files give related studies and directly attached files. Aberration named_breakpoints group Chado locations by breakpoint. On aberrations and constructs, associated_datasets gives each directly linked library and its roles. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.",
       "items": {
         "type": "string"
       },
@@ -1516,19 +1525,100 @@ Fly stocks available from stock centres (Bloomington, Kyoto, VDRC, NIG-Fly, Kore
 
 ## `get_term`
 
-Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replacements and separate terms to consider, with a link to the release source. Use search_vocabulary to find term IDs by name or synonym. For FBsv, follow the FlyBase report link for stock lists. For other Chado vocabularies, use entities_for_term to list annotated genes or alleles.
+Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replacements and separate terms to consider. The external_references section contains released OBO cross-references, definition and synonym citations, and separate links to term viewers such as QuickGO and the Alliance. Use annotation_view=direct_fields for named exact-term field counts or annotation_view=statements for exact-term groups, including compound or qualified heads. Use annotation_view=records with a returned annotation_key and record_class to list the linked FlyBase reports, including stocks and interaction groups. Use annotation_view=go_evidence for per-annotation GO publications and evidence, with optional gene_id, go_qualifier or negated filters. Follow next_offset to continue. Use search_vocabulary to find term IDs. Use entities_for_term for descendant membership.
 
 ```json
 {
+  "$defs": {
+    "AnnotationView": {
+      "oneOf": [
+        {
+          "const": "direct_fields",
+          "description": "Named exact-term posting fields with record counts by FlyBase record class.",
+          "type": "string"
+        },
+        {
+          "const": "statements",
+          "description": "Exact-term statement groups, including compound and qualified annotation headings.",
+          "type": "string"
+        },
+        {
+          "const": "records",
+          "description": "Page report IDs from one annotation_key and record_class returned by the other views.",
+          "type": "string"
+        },
+        {
+          "const": "go_evidence",
+          "description": "Chado GO gene annotation rows, including publications, evidence, qualifiers and NOT polarity.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "offset": {
-      "description": "Children to skip (the children list is paged 100 at a time); offset + 100 may not exceed 10,000.",
+    "annotation_key": {
+      "description": "Exact annotation_key from direct_fields or statements. Required in the records view.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "annotation_view": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AnnotationView"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional exact-term data: direct_fields, statements, records, or go_evidence. Omit for the term report."
+    },
+    "gene_id": {
+      "description": "Optional exact FBgn primary ID for the go_evidence view.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "go_qualifier": {
+      "description": "Optional exact Chado GO qualifier such as involved_in or enables for the go_evidence view.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "limit": {
+      "description": "Page size for annotation_view (default 25, max 100).",
       "format": "uint32",
       "minimum": 0,
       "type": [
         "integer",
+        "null"
+      ]
+    },
+    "negated": {
+      "description": "Optional NOT filter for go_evidence. Omit to return both positive and negated annotations.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "offset": {
+      "description": "Rows to skip. In a term report this pages children 100 at a time and offset + 100 may not exceed 10,000.\nIn an annotation_view follow the returned next_offset.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "record_class": {
+      "description": "FlyBase class code from a group's record_counts (such as FBgn, FBal, FBig or FBst). Required in the records view.",
+      "type": [
+        "string",
         "null"
       ]
     },
@@ -1733,7 +1823,7 @@ Read native FlyBase HitList values for selected record or ontology IDs. Use list
 
 ## `interaction_network`
 
-Build a FlyBase Interaction Browser network from selected genes or alleles. Use list_options=true for eligible classes and modes. Physical protein-protein networks use genes. Enhancement, suppression, and combined genetic networks use either genes or alleles. Use exact IDs of one class. Omit depth for the website's automatic depth. Multiple selected records use depth zero. Each edge has from, to, and effect (ppi, enh, or sup). Protein edges are undirected. Genetic edges point from the enhancer or suppressor to the affected record. The response includes a full edge count, effective depth, and query or neighbor roles for nodes on the returned edge page. For a single record, features gives phenotype term counts in the initial interaction statements. Follow next_offset for more edges and pass the first page release as expected_release. For supporting observations and references, use get_interactions.
+Build a FlyBase Interaction Browser network from selected genes or alleles. Use list_options=true for eligible classes, modes and phenotype feature filter availability. Physical protein-protein networks use genes. Enhancement, suppression, and combined genetic networks use either genes or alleles. Use exact IDs of one class. Omit depth for the website's automatic depth. Multiple selected records use depth zero. Each edge has from, to, and effect (ppi, enh, or sup). Protein edges are undirected. Genetic edges point from the enhancer or suppressor to the affected record. The response includes a full edge count, effective depth, and query or neighbor roles for nodes on the returned edge page. For a single record, features gives unfiltered phenotype term counts in the initial interaction statements. To restrict graph expansion, copy one exact label from features to feature. Both the initial and additional neighbor scans use statements annotated with that label. Follow next_offset for more edges and pass the first page release as expected_release. For supporting observations and references, use get_interactions.
 
 ```json
 {
@@ -1763,6 +1853,15 @@ Build a FlyBase Interaction Browser network from selected genes or alleles. Use 
     },
     "expected_release": {
       "description": "The release returned with the first page. Required for a positive offset.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "feature": {
+      "description": "Exact phenotype feature label from the features map of an unfiltered single-record network.\nExpands through statements with that feature at every depth. Omit for an unrestricted network.",
+      "maxLength": 512,
+      "minLength": 1,
       "type": [
         "string",
         "null"
@@ -1809,7 +1908,7 @@ Build a FlyBase Interaction Browser network from selected genes or alleles. Use 
       "description": "physical is for genes. enhancement, suppression, and enhancement_suppression support genes or alleles."
     },
     "offset": {
-      "description": "Zero-based edge offset from next_offset. Resend the same selection, mode, depth and expected_release.",
+      "description": "Zero-based edge offset from next_offset. Resend the same selection, mode, depth, feature and expected_release.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -1863,7 +1962,7 @@ List organisms in FlyBase with their abbreviations (Dmel, Dsim, ...) and the Mul
 
 ## `map_features`
 
-List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs or one explicit Dmel region to export FlyBase FeatureMapper GFF. To map a strand-aware flank, use the interval returned by get_sequence with kind upstream or downstream and padding. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or published chromatin domain intervals. Domain boundaries come from the source records and can differ from the viewer display. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases.
+List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs or one explicit Dmel region to export FlyBase FeatureMapper GFF. To map a strand-aware flank, use the interval returned by get_sequence with kind upstream or downstream and padding. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=synteny for paired Dmel–Dpse blocks with source and target coordinates, using an optional block id or interval. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or published chromatin domain intervals. Domain boundaries come from the source records and can differ from the viewer display. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases.
 
 ```json
 {
@@ -1897,7 +1996,8 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
       "enum": [
         "chado",
         "feature_mapper",
-        "jbrowse"
+        "jbrowse",
+        "synteny"
       ],
       "type": "string"
     },
@@ -1965,7 +2065,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
       ]
     },
     "id": {
-      "description": "A located FlyBase feature (FBgn, FBti, FBtr, FBsf, ...) whose span is the range. Provide this or `region`.",
+      "description": "For synteny, an exact block ID such as syntenic_block:1015. Otherwise a located FlyBase feature (FBgn, FBti, FBtr, FBsf, ...) whose span is the range. Provide this or `region`.",
       "type": [
         "string",
         "null"
@@ -2033,7 +2133,7 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
           "type": "null"
         }
       ],
-      "description": "Genomic range, 1-based inclusive, max 500 kb. For source=feature_mapper, choose one of the region_chromosomes in list_options and omit strand."
+      "description": "Genomic range, 1-based inclusive. Standard overlap queries have a 500 kb limit; synteny accepts a source chromosome or scaffold interval. For source=feature_mapper, choose one of the region_chromosomes in list_options and omit strand."
     },
     "source": {
       "anyOf": [
@@ -2044,10 +2144,10 @@ List genome features (genes, transcripts, exons, insertions, regulatory regions,
           "type": "null"
         }
       ],
-      "description": "Choose chado (default), feature_mapper for selected Dmel landmarks, or jbrowse for named release track records."
+      "description": "Choose chado (default), feature_mapper for selected Dmel landmarks, jbrowse for named tracks, or synteny for paired Dmel–Dpse block coordinates."
     },
     "species": {
-      "description": "Species for `region` (default Dmel).",
+      "description": "Source species for a region or a synteny block lookup (default Dmel).",
       "type": [
         "string",
         "null"
@@ -2610,7 +2710,7 @@ Rank D. melanogaster genes by Pearson correlation across a dataset. With express
 
 ## `search`
 
-Free-text search over FlyBase: symbols, names, and synonyms of genes, alleles, insertions, constructs, stocks (including stock numbers), cell lines, libraries, strains, gene groups, and disease models; reference titles with author and year filters; and vocabulary terms. Returns a paged hit list. Use resolve when you already know the exact symbol or ID.
+Free-text search over FlyBase symbols, names, synonyms, vocabulary terms, and reference titles and short citations. Reference search supports author surname and publication year filters. Use data_class=reference, has_graphical_abstract=true and query="" to browse the release's graphical abstract catalog, or supply text to narrow it. Reference results sort by stored publication year descending, missing years last, and then by ID. To enumerate all matching FBrf IDs, set format=ids and follow next_cursor with the same query and filters until it is null. Detailed hits use offset and are bounded to the first 10,000 hits. Use filter_hitlist with reference_query to search text over a supplied publication list. Use resolve when you already know the exact symbol or ID.
 
 ```json
 {
@@ -2635,6 +2735,13 @@ Free-text search over FlyBase: symbols, names, and synonyms of genes, alleles, i
         "cv_term"
       ],
       "type": "string"
+    },
+    "SearchFormat": {
+      "enum": [
+        "hits",
+        "ids"
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2642,6 +2749,13 @@ Free-text search over FlyBase: symbols, names, and synonyms of genes, alleles, i
   "properties": {
     "author": {
       "description": "Reference search only: author surname.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cursor": {
+      "description": "With format=ids, pass next_cursor from the previous result with the same query and filters.",
       "type": [
         "string",
         "null"
@@ -2658,8 +2772,26 @@ Free-text search over FlyBase: symbols, names, and synonyms of genes, alleles, i
       ],
       "description": "Restrict to one class. Omit to search genes, alleles, and other entities together (references and CV terms only when asked for)."
     },
+    "format": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SearchFormat"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Default hits returns details. With data_class=reference, ids returns only FBrf IDs in the same order."
+    },
+    "has_graphical_abstract": {
+      "description": "Set true with data_class=reference to select records with a graphical abstract in this release.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "limit": {
-      "description": "Hits per page (default 25, max 100).",
+      "description": "Hits per page (default 25, max 100). For format=ids, from 1 to 5000 (default 1000).",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -2668,7 +2800,7 @@ Free-text search over FlyBase: symbols, names, and synonyms of genes, alleles, i
       ]
     },
     "offset": {
-      "description": "Hits to skip; offset + limit may not exceed 10,000.",
+      "description": "Hits to skip; offset + limit may not exceed 10,000. Omit with format=ids.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -2677,7 +2809,7 @@ Free-text search over FlyBase: symbols, names, and synonyms of genes, alleles, i
       ]
     },
     "query": {
-      "description": "Free text, at least 2 characters. Matches symbols, names, synonyms, reference titles, and vocabulary terms.",
+      "description": "Free text, at least 2 characters. For references matches literal text in titles and short citations. Use an empty string to browse with has_graphical_abstract=true.",
       "type": "string"
     },
     "species": {

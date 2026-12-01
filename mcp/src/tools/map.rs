@@ -132,6 +132,7 @@ impl FeatureType {
 
 mod feature_mapper;
 mod jbrowse;
+mod synteny;
 
 #[derive(Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -139,12 +140,13 @@ pub enum MapSource {
     Chado,
     FeatureMapper,
     Jbrowse,
+    Synteny,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MapParams {
-    /// Choose chado (default), feature_mapper for selected Dmel landmarks, or jbrowse for named release track records.
+    /// Choose chado (default), feature_mapper for selected Dmel landmarks, jbrowse for named tracks, or synteny for paired Dmel–Dpse block coordinates.
     pub source: Option<MapSource>,
     /// JBrowse only. Track ID from source=jbrowse, list_options=true.
     pub track: Option<String>,
@@ -156,15 +158,15 @@ pub struct MapParams {
     pub feature_mapper_types: Option<Vec<String>>,
     /// FeatureMapper only. Include features that overlap landmark boundaries (default true).
     pub include_overlaps: Option<bool>,
-    /// Genomic range, 1-based inclusive, max 500 kb. For source=feature_mapper, choose one of the region_chromosomes in list_options and omit strand.
+    /// Genomic range, 1-based inclusive. Standard overlap queries have a 500 kb limit; synteny accepts a source chromosome or scaffold interval. For source=feature_mapper, choose one of the region_chromosomes in list_options and omit strand.
     pub region: Option<Region>,
-    /// A located FlyBase feature (FBgn, FBti, FBtr, FBsf, ...) whose span is the range. Provide this or `region`.
+    /// For synteny, an exact block ID such as syntenic_block:1015. Otherwise a located FlyBase feature (FBgn, FBti, FBtr, FBsf, ...) whose span is the range. Provide this or `region`.
     pub id: Option<String>,
     /// Feature types to return (default gene, mrna, insertion). Pass list_options=true to see them.
     pub feature_types: Option<Vec<FeatureType>>,
     /// Extra bases on each side of the range (max 100000).
     pub padding: Option<u32>,
-    /// Species for `region` (default Dmel).
+    /// Source species for a region or a synteny block lookup (default Dmel).
     pub species: Option<String>,
     /// Features per page (default 25, max 100). Each feature carries start/end (1-based inclusive; insertion sites are points with start = end), strand, and overlap.
     pub limit: Option<u32>,
@@ -250,7 +252,7 @@ pub async fn overlaps(
 impl FlyBaseServer {
     #[tool(
         name = "map_features",
-        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs or one explicit Dmel region to export FlyBase FeatureMapper GFF. To map a strand-aware flank, use the interval returned by get_sequence with kind upstream or downstream and padding. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or published chromatin domain intervals. Domain boundaries come from the source records and can differ from the viewer display. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases."
+        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs or one explicit Dmel region to export FlyBase FeatureMapper GFF. To map a strand-aware flank, use the interval returned by get_sequence with kind upstream or downstream and padding. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=synteny for paired Dmel–Dpse blocks with source and target coordinates, using an optional block id or interval. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or published chromatin domain intervals. Domain boundaries come from the source records and can differ from the viewer display. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases."
     )]
     pub async fn map_features(
         &self,
@@ -263,6 +265,9 @@ impl FlyBaseServer {
             self.caches
                 .response
                 .get_or_else(key, async {
+                    if p.source == Some(MapSource::Synteny) {
+                        return synteny::run(self, p).await;
+                    }
                     if p.source == Some(MapSource::Jbrowse) {
                         return jbrowse::run(self, p).await;
                     }

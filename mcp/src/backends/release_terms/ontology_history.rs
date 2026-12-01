@@ -1,5 +1,8 @@
 //! Authoritative identifier history from the ontology files bundled with a website release.
+mod references;
+
 use anyhow::ensure;
+use references::TermReferences;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -8,6 +11,8 @@ pub struct OntologyHistory {
     sources: HashMap<String, String>,
     term_counts: HashMap<String, usize>,
     terms: HashMap<String, TermHistory>,
+    #[serde(default)]
+    external_references: bool,
     #[serde(skip)]
     aliases: HashMap<String, Vec<String>>,
 }
@@ -22,6 +27,8 @@ pub struct TermHistory {
     replaced_by: Vec<String>,
     #[serde(default)]
     consider: Vec<String>,
+    #[serde(default, skip_serializing)]
+    references: TermReferences,
 }
 
 impl OntologyHistory {
@@ -83,6 +90,13 @@ impl OntologyHistory {
             return &[];
         }
         self.aliases.get(id).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    pub fn external_references(&self, id: &str, source_url: &str) -> Option<serde_json::Value> {
+        self.external_references
+            .then(|| self.terms.get(id))
+            .flatten()
+            .map(|term| term.references.to_json(id, source_url))
     }
 
     pub fn get(&self, id: &str) -> Option<(&TermHistory, &str)> {

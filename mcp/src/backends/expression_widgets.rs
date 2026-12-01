@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     path::Path,
     sync::Arc,
 };
@@ -23,6 +23,19 @@ const RIBBONS: &[&str] = &[
     "ribbon/expression/flycellatlas",
     "ribbon/expression/stages",
 ];
+const DISEASE_RIBBONS: &[(&str, &str)] = &[
+    ("disease_ribbon_all", "ribbon/disease/all"),
+    ("disease_ribbon_infection", "ribbon/disease/infection"),
+    (
+        "disease_ribbon_anatomical_entity",
+        "ribbon/disease/anatomical_entity",
+    ),
+    (
+        "disease_ribbon_proliferation",
+        "ribbon/disease/proliferation",
+    ),
+    ("disease_ribbon_other", "ribbon/disease/other"),
+];
 const HAS_GENE_COMPONENT: &str = "SELECT EXISTS(
     SELECT 1 FROM components WHERE kind = ?1 AND id GLOB 'FBgn[0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
 )";
@@ -31,6 +44,7 @@ const HAS_GENE_COMPONENT: &str = "SELECT EXISTS(
 pub(crate) struct ExpressionWidgets {
     db: Arc<Mutex<Connection>>,
     labels: Arc<HashMap<String, String>>,
+    disease_ribbons: bool,
 }
 
 impl ExpressionWidgets {
@@ -78,9 +92,33 @@ impl ExpressionWidgets {
                 "missing gene components for {kind}"
             );
         }
+        let mut disease_views = 0;
+        for &(_, kind) in DISEASE_RIBBONS {
+            let has_genes = db
+                .prepare_cached(HAS_GENE_COMPONENT)?
+                .query_row([kind], |row| row.get::<_, bool>(0))?;
+            let default = read_component(&db, kind, "__empty__")?;
+            if !has_genes && default.is_none() {
+                continue;
+            }
+            let default =
+                default.with_context(|| format!("missing default categories for {kind}"))?;
+            ensure!(has_genes, "missing gene components for {kind}");
+            let rows = disease_rows(&default)?;
+            ensure!(
+                rows.iter().all(|row| row["num_annotations"] == 0),
+                "nonempty default categories for {kind}"
+            );
+            disease_views += 1;
+        }
+        ensure!(
+            disease_views == 0 || disease_views == DISEASE_RIBBONS.len(),
+            "incomplete disease ribbon views"
+        );
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             labels: Arc::new(labels),
+            disease_ribbons: disease_views != 0,
         })
     }
 
@@ -91,18 +129,27 @@ impl ExpressionWidgets {
         limit: i64,
         offset: i64,
     ) -> ToolResult<Value> {
+        let disease_kind = DISEASE_RIBBONS
+            .iter()
+            .find_map(|&(section, kind)| (section == name).then_some(kind));
+        if disease_kind.is_some() && !self.disease_ribbons {
+            return Err(ToolError::BackendUnavailable {
+                tool: TOOL,
+                message: "disease summary ribbons are unavailable for this release".into(),
+            });
+        }
         let kind = match name {
             "developmental_proteome" => "proteome",
             "expression_ribbon_anatomy" => "ribbon/expression/anatomy",
             "expression_ribbon_flycellatlas" => "ribbon/expression/flycellatlas",
             "expression_ribbon_stages" => "ribbon/expression/stages",
-            _ => return Err(backend_error("unknown expression widget section")),
+            _ => disease_kind.ok_or_else(|| backend_error("unknown website widget section"))?,
         };
         let db = tokio::time::timeout(POOL_WAIT, self.db.clone().lock_owned())
             .await
             .map_err(|_| ToolError::BackendUnavailable {
                 tool: TOOL,
-                message: "expression widget reader busy; try again shortly".into(),
+                message: "website widget reader busy; try again shortly".into(),
             })?;
         let labels = Arc::clone(&self.labels);
         tokio::task::spawn_blocking(move || {
@@ -115,7 +162,9 @@ impl ExpressionWidgets {
                     .ok_or_else(|| backend_error("missing default ribbon categories"))?,
             };
             drop(db);
-            let rows = if kind == "proteome" {
+            let rows = if disease_kind.is_some() {
+                disease_rows(&raw)
+            } else if kind == "proteome" {
                 proteome_rows(&raw, &labels)
             } else {
                 ribbon_rows(&raw, kind == "ribbon/expression/stages")
@@ -129,10 +178,10 @@ impl ExpressionWidgets {
 }
 
 fn backend_error(error: impl std::fmt::Display) -> ToolError {
-    tracing::error!(tool = TOOL, %error, "expression widget index error");
+    tracing::error!(tool = TOOL, %error, "website widget index error");
     ToolError::BackendUnavailable {
         tool: TOOL,
-        message: "expression widget data could not be read".into(),
+        message: "website widget data could not be read".into(),
     }
 }
 
@@ -141,7 +190,7 @@ fn read_component(db: &Connection, kind: &str, id: &str) -> Result<Option<String
         .prepare_cached(COMPONENT)?
         .query_row((kind, id, MAX_COMPONENT_BYTES), |row| row.get(0))
         .optional()?;
-    raw.map(|row| row.context("expression widget component exceeds its size limit"))
+    raw.map(|row| row.context("website widget component exceeds its size limit"))
         .transpose()
 }
 
@@ -184,6 +233,33 @@ fn ribbon_rows(raw: &str, stages: bool) -> Result<Vec<Value>> {
             Ok(Value::Object(category))
         })
         .collect()
+}
+
+fn disease_rows(raw: &str) -> Result<Vec<Value>> {
+    let rows = ribbon_rows(raw, false)?;
+    for category in &rows {
+        let descendants = category["descendant_terms"]
+            .as_array()
+            .context("invalid disease ribbon terms")?;
+        ensure!(
+            category["num_annotations"].as_u64() == Some(descendants.len() as u64),
+            "invalid disease ribbon category count"
+        );
+        let mut distinct_terms = HashSet::new();
+        ensure!(
+            category["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("DOID:"))
+                && descendants.iter().all(|term| {
+                    term["id"]
+                        .as_str()
+                        .is_some_and(|id| id.starts_with("DOID:") && distinct_terms.insert(id))
+                        && term["name"].is_string()
+                }),
+            "invalid disease ribbon term"
+        );
+    }
+    Ok(rows)
 }
 
 #[derive(Deserialize)]
@@ -257,7 +333,7 @@ fn paginate(rows: Vec<Value>, limit: i64, offset: i64) -> ToolResult<Value> {
                 return Err(ToolError::LimitExceeded {
                     tool: TOOL,
                     message: format!(
-                        "one complete expression widget row at offset {offset} exceeds the response size limit"
+                        "one complete website widget row at offset {offset} exceeds the response size limit"
                     ),
                 });
             }
@@ -441,6 +517,70 @@ mod tests {
                 .await,
             Err(ToolError::BackendUnavailable { .. })
         ));
+        assert!(matches!(
+            widgets
+                .section("FBgn0000001".into(), "disease_ribbon_all", 10, 0)
+                .await,
+            Err(ToolError::BackendUnavailable { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn disease_views_preserve_overlapping_terms_and_page_categories() {
+        let (index, db) = fixture();
+        let baseline = json!({
+            "slim_ids_order": ["DOID:630", "DOID:17"],
+            "slim_names_order": ["genetic", "musculoskeletal system"],
+            "ribbon": {
+                "DOID:17": {"name": "musculoskeletal system", "num_annotations": 0, "descendant_terms": []},
+                "DOID:630": {"name": "genetic", "num_annotations": 0, "descendant_terms": []},
+            },
+        });
+        let term =
+            json!({"id": "DOID:0080309", "name": "infantile-onset myofibrillar myopathy-2B"});
+        let mut populated = baseline.clone();
+        for id in ["DOID:630", "DOID:17"] {
+            populated["ribbon"][id]["num_annotations"] = json!(1);
+            populated["ribbon"][id]["descendant_terms"] = json!([term]);
+        }
+        for &(_, kind) in DISEASE_RIBBONS {
+            for (id, value) in [("__empty__", &baseline), ("FBgn0000001", &populated)] {
+                db.execute(
+                    "INSERT INTO components VALUES (?1,?2,?3)",
+                    (kind, id, value.to_string()),
+                )
+                .unwrap();
+            }
+        }
+        drop(db);
+        let widgets = ExpressionWidgets::load(&index.0, "FB2026_03").unwrap();
+        for &(section, _) in DISEASE_RIBBONS {
+            let first = widgets
+                .section("FBgn0000001".into(), section, 1, 0)
+                .await
+                .unwrap();
+            let second = widgets
+                .section("FBgn0000001".into(), section, 1, 1)
+                .await
+                .unwrap();
+            assert_eq!(first["next_offset"], 1);
+            assert_eq!(second["next_offset"], Value::Null);
+            assert_eq!(first["items"][0]["id"], "DOID:630");
+            assert_eq!(second["items"][0]["id"], "DOID:17");
+            assert_eq!(first["items"][0]["descendant_terms"], json!([term]));
+            assert_eq!(second["items"][0]["descendant_terms"], json!([term]));
+            let empty = widgets
+                .section("FBgn0000002".into(), section, 10, 0)
+                .await
+                .unwrap();
+            assert!(
+                empty["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|row| row["num_annotations"] == 0)
+            );
+        }
     }
 
     #[test]

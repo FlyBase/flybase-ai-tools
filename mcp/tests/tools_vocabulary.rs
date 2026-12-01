@@ -58,6 +58,44 @@ async fn get_term_returns_all_sections_with_counts() {
 }
 
 #[tokio::test]
+async fn exact_go_evidence_preserves_publications_qualifiers_and_paging() {
+    let c = client().await;
+    let args = json!({
+        "term_id": "GO:0007219",
+        "annotation_view": "go_evidence",
+        "gene_id": "FBgn0004647",
+        "go_qualifier": "involved_in",
+        "negated": false,
+        "limit": 1
+    });
+    let first = call(&c, "get_term", args.clone()).await;
+    let a = &first["annotations"][0];
+    assert_eq!(first["source"], "chado");
+    assert_eq!(a["gene_id"], "FBgn0004647");
+    assert_eq!(a["negated"], false);
+    assert!(a["publication"].as_str().unwrap().starts_with("FBrf"));
+    assert!(
+        a["properties"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|prop| prop["type"] == "involved_in" && prop["value"].is_null())
+    );
+    assert_eq!(first["next_offset"], 1);
+    let mut next = args.clone();
+    next["offset"] = first["next_offset"].clone();
+    let second = call(&c, "get_term", next).await;
+    let b = &second["annotations"][0];
+    assert_ne!(b["publication"], a["publication"]);
+    assert_ne!(b["annotation_id"], a["annotation_id"]);
+
+    let mut rejected = args;
+    rejected["go_qualifier"] = json!("enables");
+    let differing = call(&c, "get_term", rejected).await;
+    assert_eq!(differing["annotations"], json!([]));
+}
+
+#[tokio::test]
 async fn broad_term_counts_direct_only() {
     let c = client().await;
     let s = call(&c, "get_term", json!({"term_id": "GO:0008150"})).await;

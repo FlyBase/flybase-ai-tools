@@ -58,6 +58,11 @@ pub const OPTIONAL: &[&str] = &[
     "expression_ribbon_anatomy",
     "expression_ribbon_flycellatlas",
     "expression_ribbon_stages",
+    "disease_ribbon_all",
+    "disease_ribbon_infection",
+    "disease_ribbon_anatomical_entity",
+    "disease_ribbon_proliferation",
+    "disease_ribbon_other",
     "testis_specificity",
 ];
 
@@ -97,6 +102,11 @@ impl ReportType for Gene {
             "expression_ribbon_anatomy",
             "expression_ribbon_flycellatlas",
             "expression_ribbon_stages",
+            "disease_ribbon_all",
+            "disease_ribbon_infection",
+            "disease_ribbon_anatomical_entity",
+            "disease_ribbon_proliferation",
+            "disease_ribbon_other",
         ]
     }
 
@@ -157,10 +167,17 @@ impl ReportType for Gene {
             "developmental_proteome"
             | "expression_ribbon_anatomy"
             | "expression_ribbon_flycellatlas"
-            | "expression_ribbon_stages" => {
-                let data = ctx.expression.widgets.as_ref().ok_or_else(|| ToolError::BackendUnavailable {
-                    tool: t,
-                    message: "developmental proteome and expression ribbons are unavailable for this release".into(),
+            | "expression_ribbon_stages"
+            | "disease_ribbon_all"
+            | "disease_ribbon_infection"
+            | "disease_ribbon_anatomical_entity"
+            | "disease_ribbon_proliferation"
+            | "disease_ribbon_other" => {
+                let data = ctx.expression.widgets.as_ref().ok_or_else(|| {
+                    ToolError::BackendUnavailable {
+                        tool: t,
+                        message: "website widget data is unavailable for this release".into(),
+                    }
                 })?;
                 data.section(id.clone(), name, ctx.limit, ctx.offset)
                     .await?

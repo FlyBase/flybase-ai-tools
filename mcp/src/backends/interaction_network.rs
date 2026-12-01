@@ -65,6 +65,7 @@ pub(crate) struct Graph {
 
 pub(crate) struct InteractionIndex {
     db: Mutex<Connection>,
+    pub(crate) feature_filter_available: bool,
 }
 
 fn limit() -> ToolError {
@@ -98,8 +99,13 @@ impl InteractionIndex {
             })
             .with_context(|| format!("read interaction index metadata key {key}"))
         };
+        let schema = meta("schema")?;
+        ensure!(
+            matches!(schema.as_str(), "1" | "2"),
+            "incompatible interaction index schema"
+        );
+        let feature_filter_available = schema == "2";
         for (key, expected) in [
-            ("schema", "1"),
             ("scope", "full-release"),
             ("complete", "true"),
             ("release", release),
@@ -119,7 +125,14 @@ impl InteractionIndex {
                 "missing or invalid interaction source SHA-256 for {key}"
             );
         }
-        for (table, sql) in INDEX_TABLES {
+        let qualified = (
+            "qualified_neighbors",
+            "SELECT count(*) FROM qualified_neighbors",
+        );
+        for (table, sql) in INDEX_TABLES
+            .into_iter()
+            .chain(feature_filter_available.then_some(qualified))
+        {
             let count: i64 = db.query_row(sql, [], |r| r.get(0))?;
             ensure!(
                 count > 0 && counts.get(table) == Some(&u64::try_from(count)?),
@@ -128,7 +141,10 @@ impl InteractionIndex {
         }
         check_feature_budget(&db)?;
         db.pragma_update(None, "cache_size", -4096)?;
-        Ok(Self { db: Mutex::new(db) })
+        Ok(Self {
+            db: Mutex::new(db),
+            feature_filter_available,
+        })
     }
 
     pub(crate) fn graph(
@@ -136,7 +152,14 @@ impl InteractionIndex {
         ids: &[String],
         mode: NetworkMode,
         depth: Option<u8>,
+        feature: Option<&str>,
     ) -> ToolResult<Graph> {
+        if feature.is_some() && !self.feature_filter_available {
+            return Err(ToolError::BackendUnavailable {
+                tool: TOOL,
+                message: "the interaction network index for this release does not support phenotype feature filtering".into(),
+            });
+        }
         let db = self
             .db
             .lock()
@@ -147,7 +170,7 @@ impl InteractionIndex {
             started: Instant::now(),
             visits: 0,
         }
-        .graph(ids, mode, depth)
+        .graph(ids, mode, depth, feature)
     }
 }
 
@@ -257,11 +280,15 @@ impl Compute<'_> {
         graph: &mut Graph,
         seeds: &[String],
         registered: &mut BTreeSet<String>,
-        pass: ScanPass,
+        pass: ScanPass<'_>,
     ) -> ToolResult<Vec<String>> {
         let mut q = self
             .db
-            .prepare_cached("SELECT neighbor FROM neighbors WHERE id=?1 AND kind=?2")
+            .prepare_cached(if pass.feature.is_some() {
+                "SELECT neighbor FROM qualified_neighbors WHERE id=?1 AND kind=?2 AND label=?3"
+            } else {
+                "SELECT neighbor FROM neighbors WHERE id=?1 AND kind=?2"
+            })
             .map_err(|e| index_error(e.into()))?;
         let mut newly_seen = Vec::new();
         for id in seeds {
@@ -279,7 +306,12 @@ impl Compute<'_> {
                     continue;
                 };
                 let matches = q
-                    .query_map([id.as_str(), kind], |r| r.get::<_, String>(0))
+                    .query_map(
+                        rusqlite::params_from_iter(
+                            [id.as_str(), kind].into_iter().chain(pass.feature),
+                        ),
+                        |r| r.get::<_, String>(0),
+                    )
                     .map_err(|e| index_error(e.into()))?;
                 for target in matches {
                     self.visit()?;
@@ -324,6 +356,7 @@ impl Compute<'_> {
         ids: &[String],
         mode: NetworkMode,
         requested_depth: Option<u8>,
+        feature: Option<&str>,
     ) -> ToolResult<Graph> {
         let automatic = ids.len() == 1 && requested_depth.is_none();
         let physical = mode == NetworkMode::Physical;
@@ -348,6 +381,7 @@ impl Compute<'_> {
         let mut pass = ScanPass {
             mode,
             gene_mode,
+            feature,
             add: ids.len() <= 20,
             take_features: ids.len() == 1,
         };
@@ -399,9 +433,10 @@ impl Compute<'_> {
 }
 
 #[derive(Clone, Copy)]
-struct ScanPass {
+struct ScanPass<'a> {
     mode: NetworkMode,
     gene_mode: bool,
+    feature: Option<&'a str>,
     add: bool,
     take_features: bool,
 }
@@ -453,7 +488,7 @@ mod tests {
                 started: Instant::now(),
                 visits: 0,
             }
-            .graph(&["FBgn0000000".into()], NetworkMode::Physical, depth)
+            .graph(&["FBgn0000000".into()], NetworkMode::Physical, depth, None)
             .unwrap()
         };
         let automatic = graph(None);
@@ -496,6 +531,7 @@ mod tests {
             &["FBgn0000001".into()],
             NetworkMode::EnhancementSuppression,
             Some(0),
+            None,
         )
         .unwrap();
         assert_eq!(graph.features.get("dominant"), Some(&2));
@@ -518,5 +554,68 @@ mod tests {
             graph.nearest.iter().map(String::as_str).collect::<Vec<_>>(),
             ["FBal0000002", "FBgn0000002"]
         );
+    }
+
+    #[test]
+    fn feature_restricts_the_initial_scan_and_expansion() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE associations(id TEXT,target TEXT);
+             CREATE TABLE neighbors(id TEXT,kind TEXT,neighbor TEXT);
+             CREATE TABLE qualified_neighbors(id TEXT,kind TEXT,label TEXT,neighbor TEXT);
+             CREATE TABLE features(id TEXT,kind TEXT,label TEXT,count INTEGER);
+             INSERT INTO neighbors VALUES
+             ('FBal0000001','enh+','FBal0000002'),
+             ('FBal0000001','enh+','FBal0000003'),
+             ('FBal0000002','enh+','FBal0000004'),
+             ('FBal0000002','enh+','FBal0000005'),
+             ('FBal0000003','enh+','FBal0000006');
+             INSERT INTO qualified_neighbors VALUES
+             ('FBal0000001','enh+','wing','FBal0000002'),
+             ('FBal0000001','enh+','wing disc','FBal0000002'),
+             ('FBal0000001','enh+','wing disc','FBal0000003'),
+             ('FBal0000002','enh+','wing','FBal0000004'),
+             ('FBal0000002','enh+','eye','FBal0000005'),
+             ('FBal0000003','enh+','wing','FBal0000006');
+             INSERT INTO features VALUES
+             ('FBal0000001','enh+','wing',1),
+             ('FBal0000001','enh+','wing disc',2);",
+        )
+        .unwrap();
+        let graph = |feature| {
+            Compute {
+                db: &db,
+                genes: HashMap::new(),
+                started: Instant::now(),
+                visits: 0,
+            }
+            .graph(
+                &["FBal0000001".into()],
+                NetworkMode::Enhancement,
+                Some(2),
+                feature,
+            )
+            .unwrap()
+        };
+        let unfiltered = graph(None);
+        let filtered = graph(Some("wing"));
+        assert_eq!(unfiltered.edges.len(), 5);
+        assert_eq!(filtered.features, unfiltered.features);
+        assert_eq!(
+            filtered
+                .edges
+                .iter()
+                .map(|edge| (edge.from.as_str(), edge.to.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("FBal0000001", "FBal0000002"),
+                ("FBal0000002", "FBal0000004")
+            ]
+        );
+        assert_eq!(
+            filtered.nearest.into_iter().collect::<Vec<_>>(),
+            ["FBal0000002"]
+        );
+        assert!(graph(Some("disc")).edges.is_empty());
     }
 }

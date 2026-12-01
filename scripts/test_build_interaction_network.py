@@ -24,14 +24,18 @@ class InteractionNetworkBuildTests(unittest.TestCase):
                 relationships=root / "crossrefs.cat",
                 allowed=root / "allowlist.bdb",
                 symbols=root / "maps.sqlite",
-                statement_rows=2,
+                statement_rows=4,
                 allowed_rows=1,
             )
             args.statements.write_text(
                 "FBgn0000001\tppi\t<fbsym>FBgn0000002</fbsym>, "
                 "<fbsym>FBgn0000003</fbsym> / <fbsym>FBgn0000004</fbsym>\n"
                 "FBal0000001\tenh+\ta phenotype of <fbsym>FBal0000002</fbsym> "
-                "<cvterm>dominant</cvterm>\n"
+                "<cvterm>FBcv:0000001== dominant</cvterm> <cvterm>dominant</cvterm>\n"
+                "FBal0000001\tenh+\ta phenotype of <fbsym>FBal0000002</fbsym> "
+                "<cvterm>abnormal wing</cvterm>\n"
+                "FBal0000001\tenh+\ta phenotype of <fbsym>FBal0000003</fbsym> "
+                "<cvterm>wing</cvterm>\n"
             )
             relations = "FBgn0000001 FBal0000001\n    al:FBal0000002\n"
             args.relationships.write_text(relations)
@@ -85,6 +89,7 @@ class InteractionNetworkBuildTests(unittest.TestCase):
                     db.execute("SELECT * FROM neighbors ORDER BY id").fetchall(),
                     [
                         ("FBal0000001", "enh+", "FBal0000002"),
+                        ("FBal0000001", "enh+", "FBal0000003"),
                         ("FBgn0000001", "ppi", "FBgn0000002"),
                     ],
                 )
@@ -93,8 +98,16 @@ class InteractionNetworkBuildTests(unittest.TestCase):
                     [("FBgn0000001", "FBal0000001"), ("FBgn0000001", "FBal0000002")],
                 )
                 self.assertEqual(
-                    db.execute("SELECT label,count FROM features").fetchall(),
-                    [("dominant", 1)],
+                    db.execute("SELECT label,count FROM features ORDER BY label").fetchall(),
+                    [("abnormal wing", 1), ("dominant", 2), ("wing", 1)],
+                )
+                self.assertEqual(
+                    db.execute("SELECT label,neighbor FROM qualified_neighbors ORDER BY label").fetchall(),
+                    [
+                        ("abnormal wing", "FBal0000002"),
+                        ("dominant", "FBal0000002"),
+                        ("wing", "FBal0000003"),
+                    ],
                 )
 
 
