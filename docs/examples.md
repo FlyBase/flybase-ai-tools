@@ -964,7 +964,11 @@ cellular component bins. Each cell's `nb_annotations` is its annotation count,
 including zero for empty bins. The `terms` and `termnames` arrays keep native
 order and may start with a count summary. Repeat the same selection with
 `offset` set to `next_offset` for the next page. Use `get_report` with
-`sections=["go_full"]` to inspect evidence on individual annotations.
+`sections=["go_full"]` to see the evidence, source reference (`reference_id`) and
+polarity (`negated`) of individual annotations. A negated annotation carries
+`NOT` in its qualifier. The default `go_summary` lists positive terms.
+For example, the full report for Doa (`FBgn0265998`) records
+`NOT|involved_in` for MAPK cascade (`GO:0000165`), citing `FBrf0130184`.
 
 ## Wiki
 
