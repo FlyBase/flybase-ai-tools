@@ -77,6 +77,19 @@ pub fn get(name: &str) -> &'static str {
             include_str!("../../sql/queries/report/physical_interaction/reported_interactions.sql")
         }
         "report/aberration/genes" => include_str!("../../sql/queries/report/aberration/genes.sql"),
+        "report/aberration/named_breakpoints" => {
+            include_str!("../../sql/queries/report/aberration/named_breakpoints.sql")
+        }
+        "report/common/associated_dataset_count" => {
+            include_str!("../../sql/queries/report/common/associated_dataset_count.sql")
+        }
+        "report/common/associated_datasets" => {
+            include_str!("../../sql/queries/report/common/associated_datasets.sql")
+        }
+        "report/library/strains" => include_str!("../../sql/queries/report/library/strains.sql"),
+        "report/library/cell_lines" => {
+            include_str!("../../sql/queries/report/library/cell_lines.sql")
+        }
         "report/aberration/location_genes" => {
             include_str!("../../sql/queries/report/aberration/location_genes.sql")
         }

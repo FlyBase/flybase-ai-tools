@@ -9,6 +9,8 @@ pub struct Aberration;
 
 pub const DEFAULT: &[&str] = &["identity", "breakpoints", "cytology", "class"];
 pub const OPTIONAL: &[&str] = &[
+    "associated_datasets",
+    "named_breakpoints",
     "genes_affected",
     "genes_inferred_by_location",
     "stocks",
@@ -35,13 +37,41 @@ impl ReportType for Aberration {
     }
 
     fn offset_sections(&self) -> &'static [&'static str] {
-        &["genes_affected", "genes_inferred_by_location", "references"]
+        &[
+            "genes_affected",
+            "genes_inferred_by_location",
+            "references",
+            "associated_datasets",
+            "named_breakpoints",
+        ]
     }
 
     async fn section(&self, ctx: &SectionCtx, name: &str) -> ToolResult<Value> {
         let id = &ctx.id;
         Ok(match name {
+            "associated_datasets" => super::associated_datasets(ctx).await?,
             "identity" => feature_identity(ctx).await?,
+            "named_breakpoints" => {
+                let rows = ctx
+                    .query(
+                        "report/aberration/named_breakpoints",
+                        &[id, &ctx.fetch, &ctx.offset],
+                    )
+                    .await?;
+                offset_page(
+                    rows_to_json(&rows, |row| {
+                        json!({
+                            "name": row.get::<_, String>("name"),
+                            "type": row.get::<_, String>("type"),
+                            "relationship": row.get::<_, String>("relationship"),
+                            "rank": row.get::<_, i32>("rank"),
+                            "locations": row.get::<_, Value>("locations"),
+                        })
+                    }),
+                    ctx.limit,
+                    ctx.offset,
+                )
+            }
             "breakpoints" => {
                 let p = props(
                     ctx,

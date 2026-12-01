@@ -33,6 +33,8 @@ impl ReportType for Record {
                 "secondary_ids",
                 "relationships",
                 "deposited_files",
+                "strains",
+                "cell_lines",
             ],
             _ => OPTIONAL_LINKED,
         }
@@ -41,10 +43,13 @@ impl ReportType for Record {
     fn offset_sections(&self) -> &'static [&'static str] {
         if self.kind == "library" {
             &[
+                "features",
                 "references",
                 "secondary_ids",
                 "relationships",
                 "deposited_files",
+                "strains",
+                "cell_lines",
             ]
         } else {
             &["references"]
@@ -128,19 +133,52 @@ impl ReportType for Record {
                     |r| json!({"vocabulary": r.get::<_, String>("vocabulary"), "term": r.get::<_, String>("term"), "term_id": r.get::<_, String>("term_id")})
                 ))
             }
-            "features" if self.kind != "strain" => {
-                let r = ctx.query(&q("features"), &[id, &ctx.fetch, &0i64]).await?;
-                let mut v = paged(
-                    rows_to_json(
-                        &r,
-                        |r| json!({"id": r.get::<_, String>("id"), "symbol": r.get::<_, Option<String>>("symbol").map(|s| strip_markup(&s)), "type": r.get::<_, String>("type")}),
-                    ),
+            "strains" | "cell_lines" if self.kind == "library" => {
+                let rows = ctx.query(&q(name), &[id, &ctx.fetch, &ctx.offset]).await?;
+                offset_page(
+                    rows_to_json(&rows, |row| {
+                        json!({
+                            "id": row.get::<_, String>("id"),
+                            "name": row.get::<_, Option<String>>("name").map(|s| strip_markup(&s)),
+                            "references": row.get::<_, Vec<String>>("references"),
+                        })
+                    }),
                     ctx.limit,
-                );
-                if self.kind == "library" {
-                    let n = ctx.query("report/library/feature_count", &[id]).await?;
-                    v["total"] = json!(n.first().map(|r| r.get::<_, i64>("n")).unwrap_or(0));
+                    ctx.offset,
+                )
+            }
+            "features" if self.kind != "strain" => {
+                let rows = if self.kind == "library" {
+                    ctx.query(
+                        &q("features"),
+                        &[id, &ctx.fetch, &ctx.offset, &ctx.library_feature_class],
+                    )
+                    .await?
+                } else {
+                    ctx.query(&q("features"), &[id, &ctx.fetch, &0i64]).await?
+                };
+                let items = rows_to_json(&rows, |r| {
+                    let mut item = json!({
+                        "id": r.get::<_, String>("id"),
+                        "symbol": r.get::<_, Option<String>>("symbol").map(|s| strip_markup(&s)),
+                        "type": r.get::<_, String>("type"),
+                    });
+                    if self.kind == "library" {
+                        item["roles"] = json!(r.get::<_, Vec<String>>("roles"));
+                    }
+                    item
+                });
+                if self.kind != "library" {
+                    return Ok(paged(items, ctx.limit));
                 }
+                let mut v = offset_page(items, ctx.limit, ctx.offset);
+                let n = ctx
+                    .query(
+                        "report/library/feature_count",
+                        &[id, &ctx.library_feature_class],
+                    )
+                    .await?;
+                v["total"] = json!(n[0].get::<_, i64>("n"));
                 v
             }
             other => {

@@ -13,7 +13,7 @@ where (n.nspname, r.relname) in (
   ('public','humanhealth_synonym'),('public','humanhealthprop'),('public','humanhealth_dbxref'),('public','humanhealth_feature'),('public','humanhealth_featureprop'),('public','humanhealth_pub'),('public','humanhealth_relationship'),('public','humanhealth_cvterm'),
   ('public','cell_line_synonym'),('public','cell_lineprop'),('public','cell_line_pub'),('public','cell_line_cvterm'),('public','cell_line_feature'),
   ('public','strain_synonym'),('public','strainprop'),('public','strain_pub'),
-  ('public','library_synonym'),('public','libraryprop'),('public','libraryprop_pub'),('public','library_pub'),('public','library_relationship'),('public','library_cvterm'),('public','library_feature'),
+  ('public','library_synonym'),('public','libraryprop'),('public','libraryprop_pub'),('public','library_pub'),('public','library_relationship'),('public','library_cvterm'),('public','library_feature'),('public','library_featureprop'),('public','library_strain'),('public','cell_line_library'),
   ('public','interaction'),('public','feature_interaction'),('public','interaction_pub'),('public','interactionprop'),('public','interaction_cvterm'),
   ('public','interaction_group'),('public','interaction_group_feature_interaction'),('public','interactionprop_pub'),
   ('public','feature_interactionprop'),('public','interaction_expression'),('public','expression'),('public','expression_cvterm'),

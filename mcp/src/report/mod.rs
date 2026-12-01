@@ -49,6 +49,8 @@ pub struct SectionCtx {
     pub limit: i64,
     /// `limit + 1`: list sections fetch one extra row so `paged` can set `has_more`.
     pub fetch: i64,
+    /// Optional FlyBase ID prefix for the feature members of a library.
+    pub library_feature_class: Option<String>,
     /// Rows to skip in a pageable list when the request includes `offset`.
     pub offset: i64,
 }
@@ -114,6 +116,7 @@ impl crate::server::FlyBaseServer {
             id,
             limit,
             fetch: limit + 1,
+            library_feature_class: None,
             offset,
         })
     }
@@ -486,6 +489,33 @@ pub async fn relationships_section(ctx: &SectionCtx) -> ToolResult<Value> {
         }),
         ctx.limit,
     ))
+}
+
+/// Current libraries linked directly to the feature, with their association roles.
+pub async fn associated_datasets(ctx: &SectionCtx) -> ToolResult<Value> {
+    let rows = ctx
+        .query(
+            "report/common/associated_datasets",
+            &[&ctx.id, &ctx.fetch, &ctx.offset],
+        )
+        .await?;
+    let count = ctx
+        .query("report/common/associated_dataset_count", &[&ctx.id])
+        .await?;
+    let mut page = offset_page(
+        rows_to_json(&rows, |row| {
+            json!({
+                "id": row.get::<_, String>("id"),
+                "name": row.get::<_, Option<String>>("name").map(|s| strip_markup(&s)),
+                "type": row.get::<_, String>("type"),
+                "roles": row.get::<_, Vec<String>>("roles"),
+            })
+        }),
+        ctx.limit,
+        ctx.offset,
+    );
+    page["total"] = json!(count[0].get::<_, i64>("total"));
+    Ok(page)
 }
 
 /// Stocks from the derived_stock_* featureprops via flybase.get_stocks (insertions, aberrations, balancers, constructs).

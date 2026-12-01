@@ -16,6 +16,7 @@ pub const DEFAULT: &[&str] = &[
     "encoded_products",
 ];
 pub const OPTIONAL: &[&str] = &[
+    "associated_datasets",
     "alleles",
     "insertions",
     "stocks",
@@ -58,12 +59,13 @@ impl ReportType for Construct {
     }
 
     fn offset_sections(&self) -> &'static [&'static str] {
-        &["references", "expression_images"]
+        &["references", "expression_images", "associated_datasets"]
     }
 
     async fn section(&self, ctx: &SectionCtx, name: &str) -> ToolResult<Value> {
         let id = &ctx.id;
         Ok(match name {
+            "associated_datasets" => super::associated_datasets(ctx).await?,
             "identity" => feature_identity(ctx).await?,
             "components" => {
                 let r = ctx.query("report/construct/components", &[id]).await?;

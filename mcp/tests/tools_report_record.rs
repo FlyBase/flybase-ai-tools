@@ -317,3 +317,120 @@ async fn secondary_ids_belong_to_the_report_owner() {
         assert_eq!(section["has_more"], !next.is_null());
     }
 }
+
+#[tokio::test]
+async fn direct_dataset_associations_preserve_owner_role_and_total() {
+    let c = client().await;
+    for (owner, total, expected_id, role) in [
+        ("FBab0003169", 2, "FBlc0000502", "experimental_design"),
+        (
+            "FBtp0165699",
+            1,
+            "FBlc0003844",
+            "member_of_reagent_collection",
+        ),
+    ] {
+        let report = call(
+            &c,
+            "get_report",
+            json!({
+                "id":owner, "sections":["associated_datasets"], "limit_per_section":1
+            }),
+        )
+        .await;
+        let page = &report["sections"]["associated_datasets"];
+        assert_eq!(page["total"], total);
+        assert_eq!(page["items"][0]["id"], expected_id);
+        assert_eq!(page["items"][0]["roles"], json!([role]));
+        let end = call(
+            &c,
+            "get_report",
+            json!({
+                "id":owner, "sections":["associated_datasets"], "offset":total
+            }),
+        )
+        .await;
+        let terminal = &end["sections"]["associated_datasets"];
+        assert_eq!(terminal["items"], json!([]));
+        assert_eq!(terminal["total"], total);
+    }
+}
+
+#[tokio::test]
+async fn library_feature_class_applies_before_count_and_offset() {
+    let c = client().await;
+    let all = call(
+        &c,
+        "get_report",
+        json!({"id":"FBlc0000309","sections":["features"],"limit_per_section":1}),
+    )
+    .await;
+    let all = &all["sections"]["features"];
+    assert_eq!(all["total"], 870);
+    assert_eq!(all["items"][0]["id"], "FBgn0001325");
+    // The unfiltered first row is a gene. With a one-row page the class must
+    // be applied in the database before either the offset or the limit.
+    let filtered = call(
+        &c,
+        "get_report",
+        json!({"id":"FBlc0000309","sections":["features"],
+        "library_feature_class":"FBsf","limit_per_section":1}),
+    )
+    .await;
+    let filtered = &filtered["sections"]["features"];
+    assert_eq!(filtered["total"], 869);
+    assert_eq!(filtered["items"][0]["id"], "FBsf0000253146");
+    assert_eq!(filtered["next_offset"], 1);
+    let gene = call(
+        &c,
+        "get_report",
+        json!({"id":"FBlc0000309","sections":["features"],"library_feature_class":"FBgn"}),
+    )
+    .await;
+    assert_eq!(gene["sections"]["features"]["total"], 1);
+    assert_eq!(
+        gene["sections"]["features"]["items"][0]["id"],
+        "FBgn0001325"
+    );
+    let terminal = call(&c,"get_report",json!({"id":"FBlc0000309","sections":["features"],"library_feature_class":"FBgn","offset":1})).await;
+    assert_eq!(terminal["sections"]["features"]["items"], json!([]));
+    assert_eq!(terminal["sections"]["features"]["total"], 1);
+    let empty = call(
+        &c,
+        "get_report",
+        json!({
+            "id":"FBlc0003844", "sections":["features"], "library_feature_class":"FBab"
+        }),
+    )
+    .await;
+    assert_eq!(empty["sections"]["features"]["total"], 0);
+    assert_eq!(empty["sections"]["features"]["items"], json!([]));
+}
+
+#[tokio::test]
+async fn library_strains_and_cell_lines_are_direct_associations() {
+    let c = client().await;
+    let strain = call(
+        &c,
+        "get_report",
+        json!({"id":"FBlc0000309","sections":["strains"]}),
+    )
+    .await;
+    assert_eq!(
+        strain["sections"]["strains"]["items"][0]["id"],
+        "FBsn0000272"
+    );
+    let cells = call(
+        &c,
+        "get_report",
+        json!({
+            "id":"FBlc0000116","sections":["cell_lines"],"limit_per_section":2,"offset":2
+        }),
+    )
+    .await;
+    let page = &cells["sections"]["cell_lines"];
+    assert_eq!(page["items"].as_array().unwrap().len(), 2);
+    assert_eq!(page["items"][1]["id"], "FBtc0000181");
+    assert_eq!(page["items"][1]["references"], json!(["FBrf0213077"]));
+    assert!(page["next_offset"].is_null());
+}

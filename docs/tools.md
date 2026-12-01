@@ -1227,6 +1227,13 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
       "description": "A FlyBase ID of a supported report type (see the tool description). Secondary and obsolete IDs are resolved first.",
       "type": "string"
     },
+    "library_feature_class": {
+      "description": "For a library (FBlc) features section, restrict members by their four-character FlyBase ID prefix, such as FBgn or FBsf. Applies before counting and paging.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "limit_per_section": {
       "description": "Max items per list section (default 25, max 100).",
       "format": "uint32",
@@ -1253,7 +1260,7 @@ Return the data shown on a FlyBase report page for an ID. Supported: genes, alle
       ]
     },
     "sections": {
-      "description": "Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library relationships and deposited_files give related records and directly attached files. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.",
+      "description": "Sections to return. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library features, strains and cell_lines list directly associated records. Library relationships and deposited_files give related studies and directly attached files. Aberration named_breakpoints group Chado locations by breakpoint. On aberrations and constructs, associated_datasets gives each directly linked library and its roles. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.",
       "items": {
         "type": "string"
       },
