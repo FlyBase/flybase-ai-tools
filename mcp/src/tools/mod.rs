@@ -8,6 +8,7 @@ pub mod entities;
 pub mod expression_tools;
 pub mod go_ribbon;
 pub mod groups;
+pub mod help;
 pub mod hitlist;
 pub mod homologs;
 pub mod interaction_network;

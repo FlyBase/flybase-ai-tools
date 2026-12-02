@@ -50,7 +50,7 @@ Homepage data: `get_orthologs`, `search_homologs`, `get_gene_groups_and_pathways
 Expression: use `find_expression_tools` for same-pattern expression criteria and cited observations. The gene report’s `expression` section returns curated observations and their publications. Gene report options also include FlyAtlas2 and modENCODE RNA-seq profiles, developmental proteome, expression ribbons and testis specificity. `rnaseq_by_region` returns RNA-seq signal for a Dmel interval. Use `rnaseq_profile_search` for RPKM conditions and `rnaseq_similar_genes` for co-expression. Both gene-expression tools accept `list_options=true` to show datasets and samples. \
 BLAST: `blast_submit` returns a job_id and job_token; poll `blast_status`, then `blast_results`. \
 Documentation: `search_wiki` finds FlyBase wiki help pages (what report fields mean, how tools and downloads work); `get_wiki_page` reads one. \
-IDs in results link to https://flybase.org/reports/<id>; cite them. Species are FlyBase abbreviations such as Dmel; call `list_species` for the list. Paged results carry `has_more`; pass `offset` to continue. When a tool has a `list_options` argument, call it with list_options=true before guessing names.";
+IDs in results link to https://flybase.org/reports/<id>; cite them. Species are FlyBase abbreviations such as Dmel; call `list_species` for the list. Paged results carry `has_more`; pass `offset` to continue. When a tool has a `list_options` argument, call it with list_options=true before guessing names. If a FlyBase MCP tool appears broken, returns unexpected errors, or the user is stuck or asks how to contact FlyBase for help or new tools, call `get_help` (do not call it proactively after normal successful queries).";
 
 /// What `/health` reads; built in `app` before the MCP factory takes its clones.
 #[derive(Clone)]
@@ -215,6 +215,7 @@ impl FlyBaseServer {
             + Self::tool_router_rnaseq_region()
             + Self::tool_router_blast()
             + Self::tool_router_wiki()
+            + Self::tool_router_help()
     }
 
     pub fn new(

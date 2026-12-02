@@ -140,7 +140,9 @@ def validate_cards(cards: list[dict], expected_tools: set[str] | None) -> None:
         covered_tools.add(tool)
     if expected_tools is not None:
         missing = sorted(
-            t for t in expected_tools if t != "find_capabilities" and t not in covered_tools
+            t
+            for t in expected_tools
+            if t not in ("find_capabilities", "get_help") and t not in covered_tools
         )
         if missing:
             raise ValueError(

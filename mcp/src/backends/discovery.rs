@@ -468,7 +468,9 @@ impl DiscoveryIndex {
         let missing_tools: Vec<&str> = registered_tools
             .iter()
             .map(String::as_str)
-            .filter(|t| *t != "find_capabilities" && !covered_tools.contains(*t))
+            .filter(|t| {
+                !matches!(*t, "find_capabilities" | "get_help") && !covered_tools.contains(*t)
+            })
             .collect();
         if !missing_tools.is_empty() {
             let mut sorted = missing_tools;
@@ -952,10 +954,15 @@ mod tests {
     fn loads_verified_index_and_ranks_matches_without_regexes() {
         let cards = sample_cards();
         let dir = write_fixture_dir(&cards, "FB_TEST", None);
-        let tools: HashSet<String> = ["batch_download", "get_orthologs"]
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let tools: HashSet<String> = [
+            "batch_download",
+            "get_orthologs",
+            "find_capabilities",
+            "get_help",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
         let idx = DiscoveryIndex::load(&dir, "FB_TEST", &tools, None).unwrap();
         assert_eq!(idx.health_status(), "bm25_only");
         assert_eq!(idx.record_count(), 2);
@@ -986,10 +993,15 @@ mod tests {
     #[test]
     fn rejects_checksum_release_unregistered_and_self_recommendation() {
         let cards = sample_cards();
-        let tools: HashSet<String> = ["batch_download", "get_orthologs"]
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let tools: HashSet<String> = [
+            "batch_download",
+            "get_orthologs",
+            "find_capabilities",
+            "get_help",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
 
         // Wrong checksum
         let bad_sha = write_fixture_dir(&cards, "FB_TEST", Some("deadbeef"));
@@ -1033,10 +1045,15 @@ mod tests {
     fn hybrid_scoring_applies_cosine_abstention_floor() {
         let cards = sample_cards();
         let dir = write_fixture_dir(&cards, "FB_TEST", None);
-        let tools: HashSet<String> = ["batch_download", "get_orthologs"]
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let tools: HashSet<String> = [
+            "batch_download",
+            "get_orthologs",
+            "find_capabilities",
+            "get_help",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
         let mut idx = DiscoveryIndex::load(&dir, "FB_TEST", &tools, None).unwrap();
         idx.manifest.dim = 2;
         idx.manifest.alpha = 0.60;
@@ -1108,10 +1125,15 @@ mod tests {
     #[test]
     fn rejects_out_of_range_threshold_and_oversized_cards() {
         let mut cards = sample_cards();
-        let tools: HashSet<String> = ["batch_download", "get_orthologs"]
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let tools: HashSet<String> = [
+            "batch_download",
+            "get_orthologs",
+            "find_capabilities",
+            "get_help",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
 
         // Out-of-range min_cosine_threshold (> 1.0)
         let bad_thresh = write_fixture_dir(&cards, "FB_TEST", None);
