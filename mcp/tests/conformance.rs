@@ -31,9 +31,10 @@ async fn lists_tools_and_calls_list_species() {
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
     names.sort_unstable();
-    assert_eq!(names.len(), 36, "tool count: {names:?}");
+    assert_eq!(names.len(), 37, "tool count: {names:?}");
     for t in [
         "find_capabilities",
+        "get_help",
         "resolve",
         "search",
         "validate_ids",
@@ -97,6 +98,19 @@ async fn lists_tools_and_calls_list_species() {
             .unwrap()
             .iter()
             .any(|x| x["has_assembly"] == false)
+    );
+
+    let help = call(&c, "get_help", json!({})).await;
+    assert_eq!(help["release"], "FB_TEST");
+    assert_eq!(
+        help["contact_url"],
+        "https://flybase.org/contact/email?subject=mcp"
+    );
+    assert_eq!(help["subject_option"], "MCP server");
+    assert_eq!(help["subject_value"], "mcp");
+    assert_eq!(
+        help["links"]["contact_flybase"],
+        "https://flybase.org/contact/email?subject=mcp"
     );
 }
 

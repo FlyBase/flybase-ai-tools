@@ -53,7 +53,7 @@ class BuildCapabilityIndexTest(unittest.TestCase):
                 model="lexical-only",
                 alpha=0.70,
                 min_cosine_threshold=0.56,
-                expected_tools={"get_orthologs", "batch_download", "find_capabilities"},
+                expected_tools={"get_orthologs", "batch_download", "find_capabilities", "get_help"},
             )
             self.assertEqual(manifest["record_count"], 2)
             self.assertEqual(manifest["release"], "FB2026_03")

@@ -576,7 +576,8 @@ python3 scripts/build_capability_index.py \
 Mount the completed directory read-only and set `FLYBASE_MCP_CAPABILITY_INDEX_DIR`. At startup the server
 verifies the schema version, release match, SHA-256 digests of `catalog.json`, `vectors.f32`, the ONNX model,
 and `tokenizer.json`, runs a startup ONNX embedding self-check, and verifies that every cataloged tool exists
-in the server's registered tool list, every registered non-discovery tool has at least one capability card,
+in the server's registered tool list, every registered biological tool (all registered tools except
+`find_capabilities` and `get_help`) has at least one capability card,
 and no card recommends `find_capabilities` itself. A configured directory with missing, corrupted, or
 mismatched files prevents startup. When unset, `find_capabilities` answers `backend_unavailable` and
 `/health` reports `discovery: unconfigured`, while every other tool keeps working normally.

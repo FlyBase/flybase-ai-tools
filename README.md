@@ -4,7 +4,7 @@ Connect your AI assistant directly to FlyBase. Ask plain-language questions abou
 
 No FlyBase account, API key, or login is required.
 
-**[Connect your assistant](#connect-your-ai-assistant)** · **[Featured use case: manuscript reagent IDs](#featured-use-case-checking-a-manuscript-for-flybase-ids-and-stock-numbers)** · **[More examples](docs/examples.md)** · **[All available tools](docs/tools.md)** · **[Service status](https://status.flybase.org)**
+**[Connect your assistant](#connect-your-ai-assistant)** · **[Featured use case: manuscript reagent IDs](#featured-use-case-checking-a-manuscript-for-flybase-ids-and-stock-numbers)** · **[More examples](docs/examples.md)** · **[All available tools](docs/tools.md)** · **[Getting help](#getting-help-and-feedback)** · **[Service status](https://status.flybase.org)**
 
 ---
 
@@ -171,6 +171,12 @@ Ask in plain language:
 - *"BLAST this protein fragment against D. melanogaster polypeptides and tell me what it is."*
 
 For more tested prompts and real outputs across every capability, see **[docs/examples.md](docs/examples.md)**. For the complete tool catalog (gene, allele, and stock reports, ID validation, batch downloads, genomic sequences and R5/R6 coordinates, ontologies, orthologs, disease models, interactions, RNA-seq expression, BLAST, and FlyBase wiki help pages), see **[docs/tools.md](docs/tools.md)**.
+
+---
+
+## Getting help and feedback
+
+If something isn't working, you get stuck, you'd like to request a new tool or capability, or you just want to let us know how you're using the MCP server, send us a note through [FlyBase Helpmail](https://flybase.org/contact/email?subject=mcp) (that link pre-selects **MCP server** in the Subject dropdown; if you open `https://flybase.org/contact/email` directly, choose **MCP server** under Subject). You can also check [status.flybase.org](https://status.flybase.org) for live service status.
 
 ---
 
