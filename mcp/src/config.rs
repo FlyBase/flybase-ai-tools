@@ -59,6 +59,14 @@ pub struct Config {
     pub wiki_host_header: String,
     /// Response cache bound in bytes (`FLYBASE_MCP_RESPONSE_CACHE_MB`, default 256 MiB; 0 disables it).
     pub response_cache_bytes: u64,
+    /// Optional Sentry / GlitchTip DSN (`SENTRY_DSN`). Unset: error tracking disabled.
+    pub sentry_dsn: Option<String>,
+    /// Environment label for error tracking (`SENTRY_ENVIRONMENT`, default `production`).
+    pub sentry_environment: String,
+    /// Optional read-only capability discovery index directory (`FLYBASE_MCP_CAPABILITY_INDEX_DIR`).
+    pub capability_index_dir: Option<PathBuf>,
+    /// Optional path to `libonnxruntime.so` (`ORT_DYLIB_PATH`) for local capability embeddings.
+    pub ort_dylib_path: Option<PathBuf>,
 }
 
 impl Config {
@@ -164,6 +172,19 @@ impl Config {
                 .unwrap_or(256)
                 * 1024
                 * 1024,
+            sentry_dsn: get("SENTRY_DSN")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty()),
+            sentry_environment: get("SENTRY_ENVIRONMENT")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "production".into()),
+            capability_index_dir: get("FLYBASE_MCP_CAPABILITY_INDEX_DIR")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            ort_dylib_path: get("ORT_DYLIB_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
         })
     }
 
@@ -234,6 +255,10 @@ impl std::fmt::Debug for Config {
             .field("wiki_base_url", &self.wiki_base_url)
             .field("wiki_host_header", &self.wiki_host_header)
             .field("response_cache_bytes", &self.response_cache_bytes)
+            .field("sentry_dsn", &self.sentry_dsn.as_ref().map(|_| "***"))
+            .field("sentry_environment", &self.sentry_environment)
+            .field("capability_index_dir", &self.capability_index_dir)
+            .field("ort_dylib_path", &self.ort_dylib_path)
             .finish()
     }
 }
@@ -305,12 +330,14 @@ mod tests {
         let c = Config::from_lookup(|k| match k {
             "CHADO_URL" => Some(url.clone()),
             "BLAST_SERVICE_TOKEN" => Some("tok-secret".into()),
+            "SENTRY_DSN" => Some("https://dsnkey998877@glitchtip.example/1".into()),
             _ => env(k),
         })
         .unwrap();
         let d = format!("{c:?}");
         assert!(!d.contains("hunter2"), "{d}");
         assert!(!d.contains("tok-secret"), "{d}");
+        assert!(!d.contains("dsnkey998877"), "{d}");
         assert!(d.contains(&expected), "{d}");
         assert!(d.contains("FB2026_05"), "{d}");
     }

@@ -8,6 +8,7 @@ pub mod coordinates;
 pub(crate) mod curated_expression;
 pub mod cyto_catalog;
 pub mod diopt;
+pub mod discovery;
 pub(crate) mod expression_bins;
 pub mod expression_tools;
 pub(crate) mod expression_widgets;

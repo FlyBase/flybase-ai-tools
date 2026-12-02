@@ -31,6 +31,19 @@ pub struct TermHistory {
     references: TermReferences,
 }
 
+impl TermHistory {
+    pub fn report_metadata(&self, source_url: &str) -> serde_json::Value {
+        let mut metadata = serde_json::to_value(self).expect("serializable ontology history");
+        if !self.consider.is_empty() {
+            metadata["consider_guidance"] = serde_json::json!(
+                "Unranked suggestions. Check the annotation evidence before choosing a term. Explicit replacements are listed in replaced_by."
+            );
+        }
+        metadata["source_url"] = serde_json::json!(source_url);
+        metadata
+    }
+}
+
 impl OntologyHistory {
     pub fn validate(&mut self) -> anyhow::Result<()> {
         let mut counts = HashMap::new();
@@ -155,7 +168,16 @@ mod tests {
         assert_eq!(index.alternates("DOID:456"), ["DOID:0080786"]);
         let (history, source) = index.get("DOID:0111612").unwrap();
         assert_eq!(source, "DOID.obo.gz");
-        let value: Value = serde_json::to_value(history).unwrap();
+        let active = index.get("DOID:0080786").unwrap().0.report_metadata(source);
+        assert!(active.get("consider_guidance").is_none());
+        let value: Value = history.report_metadata(source);
+        assert!(
+            value["consider_guidance"]
+                .as_str()
+                .unwrap()
+                .contains("Unranked")
+        );
+        assert_eq!(value["source_url"], source);
         assert_eq!(value["is_obsolete"], true);
         assert_eq!(value["replaced_by"], json!([]));
         assert_eq!(value["consider"], json!(["DOID:0080786", "DOID:0081433"]));

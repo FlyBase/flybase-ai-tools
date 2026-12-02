@@ -36,6 +36,12 @@ async fn human_orthologs_carry_scores() {
             .any(|m| m == "OrthoDB")
     );
     assert_eq!(o[0]["link"], "https://flybase.org/reports/FBog0000245780");
+    let basis = s["score_basis"].as_str().unwrap();
+    assert!(
+        basis.contains("search_homologs")
+            && basis.contains("max_score")
+            && basis.contains("query direction")
+    );
     assert!(s["diopt_file_loaded"].is_boolean());
 }
 

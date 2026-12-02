@@ -346,7 +346,7 @@ impl FlyBaseServer {
 
     #[tool(
         name = "get_term",
-        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replacements and separate terms to consider. The external_references section contains released OBO cross-references, definition and synonym citations, and separate links to term viewers such as QuickGO and the Alliance. Use annotation_view=direct_fields for named exact-term field counts or annotation_view=statements for exact-term groups, including compound or qualified heads. Use annotation_view=records with a returned annotation_key and record_class to list the linked FlyBase reports, including stocks and interaction groups. Use annotation_view=go_evidence for per-annotation GO publications and evidence, with optional gene_id, go_qualifier or negated filters. Follow next_offset to continue. Use search_vocabulary to find term IDs. Use entities_for_term for descendant membership."
+        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replaced_by targets and unranked consider suggestions. A consider suggestion requires checking the original evidence before substitution. The external_references section contains released OBO cross-references, definition and synonym citations, and separate links to term viewers such as QuickGO and the Alliance. Use annotation_view=direct_fields for named exact-term field counts or annotation_view=statements for exact-term groups, including compound or qualified heads. Use annotation_view=records with a returned annotation_key and record_class to list the linked FlyBase reports, including stocks and interaction groups. Use annotation_view=go_evidence for per-annotation GO publications and evidence, with optional gene_id, go_qualifier or negated filters. Follow next_offset to continue. Use search_vocabulary to find term IDs. Use entities_for_term for descendant membership."
     )]
     pub async fn get_term(
         &self,
@@ -485,13 +485,13 @@ impl FlyBaseServer {
                 "https://s3ftp.flybase.org/releases/{}/precomputed_files/ontologies/{file}",
                 self.release,
             );
-            let mut metadata =
-                serde_json::to_value(history).expect("serializable ontology history");
             if let Some(references) = history_index.external_references(&ctx.id, &source_url) {
                 sections.insert("external_references".into(), references);
             }
-            metadata["source_url"] = json!(source_url);
-            sections.insert("ontology_history".into(), metadata);
+            sections.insert(
+                "ontology_history".into(),
+                history.report_metadata(&source_url),
+            );
         }
         let label = sections["definition"]["name"]
             .as_str()

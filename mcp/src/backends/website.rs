@@ -84,6 +84,16 @@ pub(crate) fn check_content_type(
     {
         return Ok(());
     }
+    if response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
+        crate::telemetry::capture_backend_error(
+            tool,
+            "website",
+            "backend_unavailable",
+            "unexpected FlyBase website content type",
+            None,
+            Some(response.status().as_u16()),
+        );
+    }
     Err(unavailable(tool, "unexpected FlyBase website content type"))
 }
 
@@ -104,6 +114,16 @@ pub(crate) async fn body_with_status(
     expected: reqwest::StatusCode,
 ) -> ToolResult<String> {
     if response.status() != expected {
+        if response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
+            crate::telemetry::capture_backend_error(
+                tool,
+                "website",
+                "backend_unavailable",
+                "unexpected FlyBase website HTTP status",
+                None,
+                Some(response.status().as_u16()),
+            );
+        }
         return Err(unavailable(
             tool,
             "FlyBase website did not return a successful response",
@@ -120,11 +140,17 @@ pub(crate) async fn body_with_status(
         return Err(too_large());
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| unavailable(tool, "incomplete FlyBase website response"))?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|_| {
+        crate::telemetry::capture_backend_error(
+            tool,
+            "website",
+            "backend_unavailable",
+            "incomplete FlyBase website response",
+            None,
+            None,
+        );
+        unavailable(tool, "incomplete FlyBase website response")
+    })? {
         if chunk.len() > max_bytes - bytes.len() {
             return Err(too_large());
         }

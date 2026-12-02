@@ -96,9 +96,15 @@ async fn filtered_source_order_across_blocks_and_files() {
     );
     let mut server = batch_server().await;
     let options = json!({"mode":"precomputed_files","list_options":true});
+    let without_index = call_batch(&server, options.clone()).await;
+    assert_eq!(without_index["available"], false);
     assert_eq!(
-        call_batch(&server, options.clone()).await["available"],
-        false
+        without_index["links"]["dmel_genome_archive"],
+        "https://s3ftp.flybase.org/genomes/dmel/"
+    );
+    assert_eq!(
+        without_index["genome_archive_layout"]["checksums"],
+        json!(["gff/md5sum.txt", "fasta/md5sum.txt"])
     );
     let report_options = call_batch(&server, json!({"list_options":true})).await;
     assert!(

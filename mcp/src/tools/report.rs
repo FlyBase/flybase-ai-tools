@@ -38,7 +38,7 @@ pub struct ReportParams {
 impl FlyBaseServer {
     #[tool(
         name = "get_report",
-        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Aberrations provide cited genes_affected relationships including explicit negative findings, and a separate genes_inferred_by_location section. Construct expression_images list linked Virtual Fly Brain images. Gene genetic_toolkit lists ranked alleles by category. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression and disease summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
+        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Aberrations provide cited genes_affected relationships including explicit negative findings, and a separate genes_inferred_by_location section. Construct expression_images list linked Virtual Fly Brain images. Allele references list direct citations. For the website bibliography, including publications cited on allele properties, use batch_download in website_fields mode (FBal, PUBLICATIONS). A transcript can link to multiple proteins. Gene protein_domains lists every current pair, including products without matches. Domain positions belong to the FBpp on that row. The transcripts section shows one representative protein. Gene genetic_toolkit lists ranked alleles by category. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression and disease summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
     )]
     pub async fn get_report(
         &self,
@@ -223,6 +223,7 @@ impl FlyBaseServer {
                 Err(e @ ToolError::NotFound { .. }) => return Err(e),
                 Err(e) => {
                     tracing::warn!(tool = T, id = %id, section = %name, error = %e, "section failed");
+                    crate::telemetry::record_report_section_error(rt.name(), &name, e.code());
                     sections.insert(name.clone(), section_error(&e));
                     section_errors.push(name);
                 }
@@ -242,6 +243,7 @@ impl FlyBaseServer {
             Err(e) => {
                 // The jbrowse link is not a section, but its failure is reported the same way so the caller can see it.
                 tracing::warn!(tool = T, id = %id, error = %e, "location lookup failed; no jbrowse link");
+                crate::telemetry::record_report_section_error(rt.name(), "jbrowse", e.code());
                 sections.insert("jbrowse".into(), section_error(&e));
                 section_errors.push("jbrowse".into());
             }
@@ -266,6 +268,17 @@ impl FlyBaseServer {
                 section_errors.join(", ")
             )
         };
+        if id.starts_with("FBal")
+            && (sections.contains_key("identity") || sections.contains_key("references"))
+        {
+            env = env.field("reference_scope", json!({
+                "paper_count": "Direct citations classified as papers.",
+                "references": "Directly linked publications of all types.",
+                "website_bibliography": {"tool": "batch_download", "arguments": {
+                    "mode": "website_fields", "record_class": "FBal", "fields": ["PUBLICATIONS"], "ids": [id]
+                }}
+            }));
+        }
         env = env
             .summary(summary)
             .field("id", json!(id))

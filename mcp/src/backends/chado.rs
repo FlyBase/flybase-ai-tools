@@ -61,7 +61,22 @@ impl Chado {
 
     pub async fn get(&self, tool: &'static str) -> ToolResult<Object> {
         self.pool.get().await.map_err(|e| {
-            tracing::warn!(tool, error = %e, "pool checkout failed");
+            match &e {
+                deadpool_postgres::PoolError::Timeout(_) => {
+                    tracing::warn!(tool, error = %e, "pool checkout timed out");
+                }
+                _ => {
+                    tracing::error!(tool, error = %e, "database pool backend error");
+                    crate::telemetry::capture_backend_error(
+                        tool,
+                        "chado",
+                        "backend_unavailable",
+                        "PostgreSQL pool backend connection error",
+                        None,
+                        None,
+                    );
+                }
+            }
             ToolError::BackendUnavailable {
                 tool,
                 message: "database busy; try again shortly".into(),

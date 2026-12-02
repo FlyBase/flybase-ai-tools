@@ -98,6 +98,10 @@ async fn allele_report() {
     assert_eq!(s["type"], "allele");
     assert_eq!(s["sections"]["gene"]["id"], "FBgn0004647");
     assert_eq!(s["sections"]["identity"]["symbol"], "N[55e11]");
+    assert_eq!(
+        s["reference_scope"]["website_bibliography"]["arguments"],
+        json!({"mode":"website_fields","record_class":"FBal","fields":["PUBLICATIONS"],"ids":["FBal0012701"]})
+    );
     assert!(
         !s["sections"]["phenotype_summary"]["items"]
             .as_array()

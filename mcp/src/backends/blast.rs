@@ -7,7 +7,7 @@ use std::time::Duration;
 use url::Url;
 
 pub const MAX_SEQUENCE: usize = 100_000;
-/// Largest results.tsv body the client reads (16 MiB); longer reports are available through `downloads`.
+/// Largest results.tsv body the client reads (16 MiB). The worker may omit download links.
 pub const MAX_RESULTS_BYTES: usize = 16 * 1024 * 1024;
 /// Response header the service sets to `true` when it cut results.tsv at its own size cap.
 pub const TRUNCATED_HEADER: &str = "x-blast-jobs-truncated";
@@ -140,6 +140,14 @@ impl BlastError {
             },
             Self::Unavailable(m) => {
                 tracing::error!(tool, error = %m, "BLAST service unavailable");
+                crate::telemetry::capture_backend_error(
+                    tool,
+                    "blast",
+                    "backend_unavailable",
+                    "BLAST service unavailable",
+                    None,
+                    None,
+                );
                 ToolError::BackendUnavailable {
                     tool,
                     message: "the BLAST service is not reachable; try again in a few minutes"

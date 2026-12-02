@@ -139,7 +139,26 @@ impl WikiError {
                 message: "this wiki page is too large to return; read it on the wiki".into(),
             },
             Self::Unavailable(m) => {
-                tracing::error!(tool, error = %m, "wiki unavailable");
+                let throttled = matches!(
+                    m.as_str(),
+                    "HTTP 429"
+                        | "MediaWiki error readonly"
+                        | "MediaWiki error maxlag"
+                        | "MediaWiki error ratelimited"
+                );
+                if throttled {
+                    tracing::warn!(tool, error = %m, "wiki temporarily throttled or read-only");
+                } else {
+                    tracing::error!(tool, error = %m, "wiki unavailable");
+                    crate::telemetry::capture_backend_error(
+                        tool,
+                        "wiki",
+                        "backend_unavailable",
+                        "FlyBase wiki backend unavailable",
+                        None,
+                        None,
+                    );
+                }
                 ToolError::BackendUnavailable {
                     tool,
                     message: "the FlyBase wiki is not reachable; try again in a few minutes".into(),

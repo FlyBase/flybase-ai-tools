@@ -216,6 +216,14 @@ shorter when the selected fields fill the response. To assemble a single TSV fil
 keep the header from the first page and append the data lines from every page.
 Pass `limit` (1 to 1,000) to request smaller pages or enable paging for a short list.
 
+### Which references appear in the allele’s website bibliography?
+
+An allele report’s `identity.paper_count` counts directly cited papers. Its `references` section includes directly linked publications of all types. The website bibliography can also include publications cited on allele properties. Retrieve that list using the website field:
+
+```json
+{"name": "batch_download", "arguments": {"mode": "website_fields", "record_class": "FBal", "fields": ["PUBLICATIONS"], "ids": ["FBal0018186"]}}
+```
+
 ### "Give me the website Batch Download title and authors for these references."
 
 ```json
@@ -349,6 +357,21 @@ report places the base in its 5′ UTR, and Nep3-RC places it in an intron.
 FlyBase Decorated FASTA combines the features of overlapping models when
 styling a base. To identify other transcripts covering that position, use
 `map_features` with a single-base region and the relevant transcript types.
+
+### Where are the genome files used by an older publication?
+
+```json
+{"name": "batch_download", "arguments": {"mode": "precomputed_files", "list_options": true}}
+```
+
+Use `links.dmel_genome_archive` and `genome_archive_layout` to find the directory bearing the requested FlyBase release. FB2016_02 uses Dmel annotation r6.10. FB2026_03 uses r6.69. The directory name identifies the dataset version. An individual sequence header can carry the version of an earlier record.
+
+| Release | Genome features | Intron sequences |
+| --- | --- | --- |
+| FB2016_02 | [GFF](https://s3ftp.flybase.org/genomes/dmel/dmel_r6.10_FB2016_02/gff/dmel-all-r6.10.gff.gz) | [FASTA](https://s3ftp.flybase.org/genomes/dmel/dmel_r6.10_FB2016_02/fasta/dmel-all-intron-r6.10.fasta.gz) |
+| FB2026_03 | [GFF](https://s3ftp.flybase.org/genomes/dmel/dmel_r6.69_FB2026_03/gff/dmel-all-r6.69.gff.gz) | [FASTA](https://s3ftp.flybase.org/genomes/dmel/dmel_r6.69_FB2026_03/fasta/dmel-all-intron-r6.69.fasta.gz) |
+
+Compare the downloaded compressed file against the entry in its own `gff/md5sum.txt` or `fasta/md5sum.txt`. For another release, start at the [Dmel archive index](https://s3ftp.flybase.org/genomes/dmel/).
 
 ### "Download the Dmel FASTA records for these transcripts."
 
@@ -490,6 +513,18 @@ Returns Notch signaling pathway with its definition, parents, 7 child terms (for
 regulation), and annotation counts: 27 genes and 4 gene groups. The release-backed
 `external_references` section lists the Reactome cross-reference and the OBO definition
 citations, plus QuickGO and AmiGO term viewers.
+
+### What do the Fly Cell Atlas values count?
+
+Use the gene report’s `flycellatlas` section for the high-level cell-type mean and percentage expressing. For individual clusters, the released single-cell expression table defines mean expression over cells with detectable expression and spread over all cells in the cluster. The high-level export does not specify how it weights clusters. For numbers of assayed and expressing cells, consult the primary atlas. [FlyBase download definitions](https://wiki.flybase.org/wiki/FlyBase:Downloads_Overview)
+
+### How should I interpret an obsolete GO term?
+
+`get_term` returns the published ontology’s `ontology_history`. The `consider` IDs are unranked alternatives. Check their definitions against the original evidence. `replaced_by` records explicit replacements.
+
+### How many methods support a proposed ortholog?
+
+`get_orthologs.score` counts supporting algorithms. To report a fraction, use `search_homologs` for the same query direction and species pair and read the matched row’s `score` and `max_score`. Species can have different denominators. For a null score or an unavailable denominator, report only what the source supplies.
 
 ### "What evidence supports a negated MAPK cascade annotation?"
 
@@ -859,7 +894,7 @@ Returns `state: complete` once the job is done (`queued` or `running` before tha
 {"name": "blast_results", "arguments": {"job_id": "<job_id>", "job_token": "<job_token>", "max_hits": 5, "max_hsps_per_hit": 1}}
 ```
 
-Returns 5 of 16 hits. The best is FBpp0079060 (wg-PA) at 100% identity, e-value 6.21e-83 and bit score 250.
+The hosted worker returns structured hits and alignment segments. A null `downloads` field means the job provides no raw output links. `max_hits` and `max_hsps_per_hit` control how many results are shown. This example returns 5 of 16 hits. The best is FBpp0079060 (wg-PA) at 100% identity, e-value 6.21e-83 and bit score 250.
 
 ### "Where in the genome does this 142 bp sequence come from?"
 
@@ -1143,9 +1178,9 @@ Request the `domains` section of `get_report` with a polypeptide ID such as `FBp
 
 ### All products of a gene
 
-Call `get_report` with a gene ID and `sections=["protein_domains"]` to retrieve domain annotations for all current FlyBase proteins linked to its current transcripts. Each row identifies the transcript and protein. A protein with no recorded domain has a row with `domain: null`. A gene with no linked protein returns an empty first page. Request the section alone and follow `next_offset` until it is null.
+Call `get_report` with a gene ID and `sections=["protein_domains"]` to retrieve domain annotations for all current FlyBase proteins linked to its current transcripts. Each row identifies the transcript and protein. The section’s `record_scope` identifies both transcripts and proteins as current FlyBase records. A current protein with no recorded domain has a row with `domain: null`. A gene with no linked protein returns an empty first page. Request the section alone and follow `next_offset` until it is null.
 
-Domain coordinates are 1-based inclusive amino acid positions on the named protein. Separate transcript/product associations remain separate, including multiple products linked to one transcript. For an individual protein, use its `domains` section directly.
+Domain coordinates are 1-based inclusive amino acid positions on the named protein. A transcript can link to multiple products. Read the FBpp on each domain row to identify its owner. The representative protein in the transcript summary describes only one of those products. For an individual protein, use its `domains` section directly.
 
 ## Embryonic transcription start site profiles
 

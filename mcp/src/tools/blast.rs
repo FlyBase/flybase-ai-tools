@@ -163,7 +163,7 @@ pub struct BlastResultsParams {
     pub job_id: String,
     /// The job_token from blast_submit.
     pub job_token: String,
-    /// Hit summaries to return (default 25, max 100). Set to 0 for the total and download links only.
+    /// Hit summaries to return (default 25, max 100). Set to 0 for the count without hit rows.
     pub max_hits: Option<u32>,
     /// HSPs per hit (default 3, max 20). Set to 0 for hit summaries without alignment segments.
     pub max_hsps_per_hit: Option<u32>,
@@ -612,7 +612,7 @@ impl FlyBaseServer {
 
     #[tool(
         name = "blast_results",
-        description = "Fetch the hits of a completed BLAST job: subject IDs with FlyBase IDs where present, e-values, bit scores, identities, and the best HSPs, plus download links for the full TSV, XML, and text reports. Use after blast_status reports complete."
+        description = "Fetch the hits of a completed BLAST job: subject IDs with FlyBase IDs where present, e-values, bit scores, identities, and alignment segments. max_hits and max_hsps_per_hit bound the structured result. There is no offset for additional hits. The hosted worker supplies no raw TSV, XML or text download URL. A null downloads field means there are no file links for this job. Use after blast_status reports complete."
     )]
     pub async fn blast_results(
         &self,
@@ -673,6 +673,13 @@ impl FlyBaseServer {
         } else {
             format!("{total} hit(s) for job {}. Showing counts only.", p.job_id)
         };
+        if status
+            .downloads
+            .as_ref()
+            .is_none_or(|links| links.is_empty())
+        {
+            summary.push_str(" No raw result download links are available for this job.");
+        }
         if results_truncated {
             summary.push_str(
                 " Results truncated at the service's size cap, so total_hits is a lower bound; narrow the search or lower blast_submit's max_hits.",
