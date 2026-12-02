@@ -1,22 +1,34 @@
 # FlyBase AI Tools
 
-Tools for using FlyBase data from AI assistants.
+Connect your AI assistant directly to FlyBase. Ask plain-language questions about *Drosophila* genes, alleles, stocks, expression, orthologs, genomic regions, BLAST searches, and FlyBase help pages, and get answers backed by live FlyBase data.
 
-**[Browse all FlyBase MCP tools](docs/tools.md)** · [Example questions for every tool](docs/examples.md) · [Install](#install)
+No FlyBase account, API key, or login is required.
 
-- `mcp/`: the hosted FlyBase MCP server (Rust). Endpoint: `https://mcp.flybase.org/mcp`.
-- `plugins/flybase/`: the FlyBase plugin for Claude Code, Codex, and Google Antigravity.
+**[Connect your assistant](#connect-your-ai-assistant)** · **[Featured use case: manuscript reagent IDs](#featured-use-case-checking-a-manuscript-for-flybase-ids-and-stock-numbers)** · **[More examples](docs/examples.md)** · **[All available tools](docs/tools.md)** · **[Service status](https://status.flybase.org)**
 
-The MCP tools `quick_search`, `quick_search_suggestions` and `query_records` have been retired.
-Use `search` for free text, `resolve` for a name or symbol and `validate_ids` for a list of identifiers.
-Use `get_report` for a record and `batch_download` to retrieve fields for multiple records.
+---
 
-## Install
+## Connect your AI assistant
 
-The server is public at `https://mcp.flybase.org/mcp`. It speaks the Model Context Protocol over Streamable
-HTTP and needs no account, key or login. Pick your client below.
+Use the server address `https://mcp.flybase.org/mcp` in your AI app's connector settings (it is an AI connector address, not a page you open in a web browser). Pick the app you use below.
 
-### Claude Code, through the plugin marketplace
+### Claude.ai and Claude Desktop
+
+1. Open **Settings → Connectors** and choose **Add custom connector**.
+2. Paste `https://mcp.flybase.org/mcp` as the URL and leave the OAuth fields blank.
+3. In any chat, open the **+** menu under **Connectors** and turn on FlyBase.
+
+Free plans include one custom connector. On Team and Enterprise plans, an organization owner adds the connector first, then each member enables it. See Anthropic's [custom connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) if the menu layout changes.
+
+### ChatGPT
+
+1. Open [chatgpt.com/plugins](https://chatgpt.com/plugins), click **+**, and choose **Add custom MCP server**.
+2. Name it **FlyBase**, select **Public endpoint**, enter `https://mcp.flybase.org/mcp`, and set authentication to **None**.
+3. Confirm the prompt and choose **Create as a plugin**. In a new chat, type `@` and pick FlyBase.
+
+Workspace policies control whether custom connectors are enabled on shared accounts; older accounts reach the same screen under **Settings → Apps** (developer mode). See OpenAI's [ChatGPT MCP guide](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt).
+
+### Claude Code
 
 Inside a Claude Code session:
 
@@ -25,38 +37,30 @@ Inside a Claude Code session:
 /plugin install flybase@flybase
 ```
 
-The same two steps work from a shell:
+Or from a terminal:
 
 ```bash
 claude plugin marketplace add FlyBase/flybase-ai-tools
 claude plugin install flybase@flybase
 ```
 
-In a new session, ask “What is the FlyBase ID for wingless?” You can also run `claude mcp list`
-to check the connection. The plugin installs at user scope.
+Start a new session and try asking, *"What is the FlyBase ID for wingless?"* You can check the connection with `claude mcp list`.
 
-**Enable automatic plugin updates.** In Claude Code, open `/plugin`, select **Marketplaces**, choose
-**flybase**, and turn on auto-update. Third-party marketplaces start with this setting off.
-Run `/reload-plugins` when Claude Code reports an update, or start a new session. For a manual
-refresh, run these commands in your shell. [Claude Code plugin updates](https://code.claude.com/docs/en/discover-plugins#keep-plugins-updated)
+To keep the plugin up to date automatically, open `/plugin`, select **Marketplaces → flybase**, and enable auto-update (third-party marketplaces start with auto-update off). FlyBase data releases and new server tools appear automatically whenever your client reconnects; plugin updates only update the client wrapper. Manual update:
 
 ```bash
 claude plugin marketplace update flybase
 claude plugin update flybase@flybase
 ```
 
-The plugin registers a hosted endpoint. FlyBase data releases and new server tools become available
-when your client reconnects. Plugin updates deliver changes to the client package.
-
-### Claude Code, without the plugin
+<details>
+<summary>Connecting Claude Code without the plugin (direct URL or project <code>.mcp.json</code>)</summary>
 
 ```bash
 claude mcp add --transport http flybase https://mcp.flybase.org/mcp
 ```
 
-That adds the server for the current project on your machine only. Add `--scope user` for every project.
-To share it with everyone who clones a project, use `--scope project`, or commit this `.mcp.json` at the
-project root:
+Add `--scope user` to enable it across all projects, or `--scope project` to share it via `.mcp.json`:
 
 ```json
 {
@@ -69,18 +73,17 @@ project root:
 }
 ```
 
-Claude Code asks each user to approve a project's `.mcp.json` servers the first time it starts there.
-For a one-off non-interactive run, save the same JSON as `flybase.json` and pass it in. Put the prompt
-before `--allowedTools`, which takes a list and would otherwise swallow it:
+For a one-off command-line run, save that JSON as `flybase.json` and pass the prompt before `--allowedTools`:
 
 ```bash
 claude -p "What is the FlyBase ID for wingless?" --mcp-config flybase.json --allowedTools "mcp__flybase__*"
 ```
 
+</details>
+
 ### Codex
 
-Codex can install the same plugin from FlyBase’s marketplace. Its CLI recognizes the Claude-compatible
-catalog in this repository. [Codex marketplace guide](https://developers.openai.com/plugins/build/plugins)
+Install the plugin from FlyBase's marketplace ([Codex plugin guide](https://developers.openai.com/plugins/build/plugins)):
 
 ```bash
 codex plugin marketplace add https://github.com/FlyBase/flybase-ai-tools.git
@@ -88,67 +91,111 @@ codex plugin add flybase@flybase
 codex mcp list
 ```
 
-To update, run `codex plugin marketplace upgrade flybase`, then `codex plugin add flybase@flybase`
-and start a new session. For a direct MCP connection instead, use the command below.
+To update later, run `codex plugin marketplace upgrade flybase`, then `codex plugin add flybase@flybase`, and start a new session.
+
+<details>
+<summary>Direct Codex configuration (<code>codex mcp add</code> or <code>~/.codex/config.toml</code>)</summary>
 
 ```bash
 codex mcp add flybase --url https://mcp.flybase.org/mcp
 ```
 
-Or add this to `~/.codex/config.toml`:
+Or add to `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.flybase]
 url = "https://mcp.flybase.org/mcp"
 ```
 
-`codex exec` with an approval policy of `never` refuses MCP tool calls that need approval. The tools only
-read FlyBase data (`blast_submit` starts a search job and nothing else), so for scripted runs you can
-approve them up front. Add this line under the existing `[mcp_servers.flybase]` table, below its `url`
-line (do not repeat the table header):
+For non-interactive `codex exec` runs, all FlyBase tools are read-only (`blast_submit` only starts a BLAST job), so you can add `default_tools_approval_mode = "approve"` under `[mcp_servers.flybase]`.
 
-```toml
-default_tools_approval_mode = "approve"
-```
+</details>
 
 ### Google Antigravity
-
-Install the plugin directly from its directory in the public FlyBase repository:
 
 ```bash
 agy plugin install https://github.com/FlyBase/flybase-ai-tools/tree/master/plugins/flybase
 agy plugin list
 ```
 
-Repeat the install command to replace the installed copy with the current version.
-For a direct connection instead, run `agy mcp add --type http flybase https://mcp.flybase.org/mcp`.
-[Google Antigravity plugin guide](https://antigravity.google/docs/ide/plugins/)
-
-### Claude.ai and Claude Desktop
-
-Add a custom connector: open Settings, then Connectors, choose "Add custom connector", paste
-`https://mcp.flybase.org/mcp`, and leave the OAuth fields empty. Free plans allow one custom connector. On
-Team and Enterprise plans an owner adds the connector for the organization first, then each member connects. Enable it per chat from the "+" menu under Connectors. See
-Anthropic's [custom connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
-
-### ChatGPT
-
-Open ChatGPT's Plugins page (chatgpt.com/plugins), choose the plus button, then "Add custom MCP server". Give
-it a name such as FlyBase, choose "Public endpoint" and enter `https://mcp.flybase.org/mcp`, and set no
-authentication. Confirm the warning and choose "Create as a plugin". In a new chat, type `@` and pick it.
-Workspace policies decide whether custom servers are allowed, and older accounts reach the same form through
-developer mode under Settings, Apps. OpenAI's
-[connect from ChatGPT guide](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt) has the current
-steps.
+Re-run the install command to refresh to the latest version. For a direct connection instead, run `agy mcp add --type http flybase https://mcp.flybase.org/mcp`. See the [Google Antigravity plugin guide](https://antigravity.google/docs/ide/plugins/).
 
 ### Any other MCP client
 
 | Setting | Value |
 |---|---|
 | URL | `https://mcp.flybase.org/mcp` |
-| Transport | Streamable HTTP (JSON-RPC over `POST`) |
-| Authentication | none |
-| Tools | [Read-only tool catalog](docs/tools.md) |
+| Transport | Streamable HTTP (`POST`) |
+| Authentication | None |
+
+---
+
+## Featured use case: checking a manuscript for FlyBase IDs and stock numbers
+
+One of the most useful things you can do with the FlyBase MCP server is run a draft *Materials and Methods* section or Key Resources Table through your assistant before submitting a paper.
+
+Looking up official gene symbols, allele IDs, transgenic insertion IDs, and Bloomington/Kyoto/VDRC stock genotypes by hand is tedious, and informal lab shorthand (like `nub-GAL4` or `UAS-yki.RNAi`) is easy to mix up or leave incomplete. Passing your reagent list through FlyBase takes a few seconds, catches discrepancies before peer review, and helps FlyBase curators link your published work accurately and much faster.
+
+### Example prompt
+
+> I'm putting together the Key Resources Table for our manuscript. Please look up the official FlyBase IDs, symbols, and stock genotypes for the flies and genes in this paragraph:
+>
+> *"For wing imaginal disc experiments, we crossed nub-GAL4 (BDSC 25754) to UAS-yki.RNAi (BDSC 34067) or UAS-mCD8::GFP (BDSC 5137). For mutant clone analysis we used wts[x1] (BDSC 44251) and w[1118] controls."*
+
+### What FlyBase returns
+
+| Reagent in draft | FlyBase Stock ID | Official Stock Genotype | Key FlyBase IDs |
+|---|---|---|---|
+| `nub-GAL4` (BDSC 25754) | `FBst0025754` | `P{w[+mC]=UAS-Dcr-2.D}1, w[1118]; P{w[+mW.hs]=GawB}nub-AC-62` | `FBti0016825` (`P{GawB}nub-AC-62`), `FBti0101430` (`P{UAS-Dcr-2.D}1`), `FBal0018186` (`w[1118]`) |
+| `UAS-yki.RNAi` (BDSC 34067) | `FBst0034067` | `y[1] v[1]; P{y[+t7.7] v[+t1.8]=TRiP.HMS00041}attP2` | `FBti0144692` (`P{TRiP.HMS00041}attP2`), `FBtp0068765`, gene `yki` (`FBgn0034970`) |
+| `UAS-mCD8::GFP` (BDSC 5137) | `FBst0005137` | `y[1] w[*]; P{w[+mC]=UAS-mCD8::GFP.L}LL5, P{UAS-mCD8::GFP.L}2` | `FBti0012685`, `FBti0180511` |
+| `wts[x1]` (BDSC 44251) | `FBst0044251` | `w[*]; wts[x1] P{ry[+t7.2]=neoFRT}82B/TM6B, Tb[1]` | `FBal0044527` (`wts[x1]`), gene `wts` (`FBgn0011739`), `FBti0002074` (`P{neoFRT}82B`), `FBba0000690` (`TM6B`) |
+| `w[1118]` | — | Background allele | `FBal0018186` (`w[1118]`) |
+
+Two real details this check caught right away:
+- Looking up **BDSC 25754** surfaced `P{UAS-Dcr-2.D}1` on the X chromosome alongside `nub-GAL4`, a stock component that is easy to forget in Methods.
+- Resolving `nub-GAL4` through its stock number pulled the exact insertion (`P{GawB}nub-AC-62`, `FBti0016825`) rather than guessing from similar allele names.
+
+You can also paste a list of gene symbols or older IDs from an analysis script and ask your assistant to validate them against the current FlyBase release and flag any renamed, split, or ambiguous identifiers.
+
+---
+
+## Other things you can ask
+
+Ask in plain language:
+
+- *"What is the best human ortholog of wingless?"*
+- *"Which genes are highly expressed in adult testis but off in the ovary?"*
+- *"What genes and aberrations are in cytological band 89D?"*
+- *"I need a GAL4 driver for wingless. What stocks can I order?"*
+- *"BLAST this protein fragment against D. melanogaster polypeptides and tell me what it is."*
+
+For more tested prompts and real outputs across every capability, see **[docs/examples.md](docs/examples.md)**. For the complete tool catalog (gene, allele, and stock reports, ID validation, batch downloads, genomic sequences and R5/R6 coordinates, ontologies, orthologs, disease models, interactions, RNA-seq expression, BLAST, and FlyBase wiki help pages), see **[docs/tools.md](docs/tools.md)**.
+
+---
+
+## Privacy and telemetry
+
+The public server at `https://mcp.flybase.org/mcp` runs stateless over HTTPS and sets no cookies or client-side storage.
+
+- **Aggregate usage metrics:** The server counts tool calls, outcomes (`ok` or bounded error codes), truncation and partial-report flags, response latency, HTTP status codes, and MCP `initialize` handshakes bucketed into recognized client families, coarse major versions (`0.x`–`5.x`), and protocol revisions. Metrics never store user IDs, session IDs, IP addresses, research questions, tool arguments, or sequences.
+- **Scrubbed error capture:** Unexpected server faults (panics, database failures, or upstream outages) may be reported to a self-hosted FlyBase error tracker with only the server release, data release, tool name, error class, and stack frames. Request bodies, headers, IP addresses, query text, sequences, and BLAST job tokens are stripped before transmission. Expected validation errors are counted only in aggregate metrics.
+- **Local capability discovery:** `find_capabilities` runs 100% locally inside the FlyBase MCP server using an embedded catalog and local ONNX text embeddings. Discovery queries are never sent to any external AI provider or third-party search service, and are not logged or stored.
+- **Edge security logs:** FlyBase's CDN, WAF, and edge proxy enforce rate limits and abuse protection using network metadata under standard FlyBase web operations and bounded retention.
+
+---
+
+## For developers
+
+- `mcp/`: hosted FlyBase MCP server (Rust). See [mcp/README.md](mcp/README.md) and [docs/deployment.md](docs/deployment.md).
+- `plugins/flybase/`: FlyBase plugin package for Claude Code, Codex, and Google Antigravity.
+- `blast-jobs/`: standalone Rust wrapper around NCBI BLAST+ 2.17.0. See [docs/blast-jobs.md](docs/blast-jobs.md).
+- `fixture/`: local PostgreSQL test fixture and integration test suite. See [fixture/README.md](fixture/README.md).
+- [docs/handoff-private-side.md](docs/handoff-private-side.md): host infrastructure requirements for deploying a FlyBase MCP instance.
+- **Retired tools note:** `quick_search`, `quick_search_suggestions`, and `query_records` have been retired; use `search`, `resolve`, `validate_ids`, `get_report`, and `batch_download` instead.
+
+<details>
+<summary>Quick <code>curl</code> test against the public JSON-RPC endpoint</summary>
 
 `initialize` is optional, so a bare `tools/call` works:
 
@@ -158,67 +205,8 @@ curl -s https://mcp.flybase.org/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"resolve","arguments":{"query":"wingless"}}}'
 ```
 
-## What you can ask
-
-Ask in plain language. For example:
-
-- "What is the best human ortholog of wingless?"
-- "Which genes are highly expressed in adult testis but off in the ovary?"
-- "What genes and aberrations are in cytological band 89D?"
-- "I want a GAL4 driver for wingless. What can I order?"
-- "BLAST this protein fragment against D. melanogaster polypeptides and tell me what it is."
-
-[docs/examples.md](docs/examples.md) has tested questions for every tool, with the call the assistant makes
-and what comes back. The tools cover identifying symbols and IDs, free-text and vocabulary searches, HitList conversion and frequency tables, reports, batch downloads, the
-genome (sequence, features in a range, cytology, coordinates between releases 5 and 6), controlled vocabularies,
-homepage data (Homologs search, gene groups, disease models, stocks, interactions), gene and regional RNA-seq expression, BLAST, and
-the FlyBase wiki's help pages (what report fields mean, how tools and downloads work).
-Each is described in [docs/tools.md](docs/tools.md).
-
-## BLAST
-
-The MCP's BLAST tools are clients of a private job API. `blast-jobs/` implements it. The service is a
-small Rust process that runs NCBI BLAST+ 2.17.0 against a directory of BLAST databases described by a
-catalogue file, in its own container with the databases mounted read-only. Nothing in it is specific to
-FlyBase, so anyone with BLAST databases and a catalogue can run it. Configuration, the image and the run
-shape are in [docs/blast-jobs.md](docs/blast-jobs.md).
-
-## Develop
-
-The MCP integration suite starts a local HTTP server and exercises the tools against a PostgreSQL fixture
-built from public Chado records. For example, it checks that the *white* gene’s minus-strand coding
-sequence translates to its reported protein and that a 50,000-ID download preserves row order.
-[Build the fixture and run the suite](fixture/README.md).
-
-See the [deployment guide](docs/deployment.md) for running the server and the [crate README](mcp/README.md) for development.
-
-Private-side handoff: [docs/handoff-private-side.md](docs/handoff-private-side.md) lists what a host must provide
-(database, runtime role, release runbook step, proxy and CDN requirements, and the BLAST job API contract).
-
-## Privacy and telemetry
-
-The public server at `https://mcp.flybase.org/mcp` runs stateless over HTTPS and requires no account,
-API key, or login. It sets no cookies or client-side storage.
-
-- **Aggregate usage metrics:** The server counts tool calls, outcomes (`ok` or bounded error codes),
-  truncation and partial-report flags, response latency, HTTP status codes, and MCP `initialize`
-  handshakes bucketed into recognized client families, coarse major versions (`0.x`–`5.x`), and protocol
-  revisions. Metrics never store user IDs, session IDs, IP addresses, research questions, tool
-  arguments, or sequences.
-- **Scrubbed error capture:** Unexpected server faults (panics, database failures, or upstream service
-  outages) may be reported to a self-hosted FlyBase error tracker with only the server release, data
-  release, tool name, error class, and stack frames. Request bodies, headers, IP addresses, query text,
-  sequences, and BLAST job tokens are stripped before transmission. Expected validation errors are
-  counted only in aggregate metrics.
-- **Local capability discovery:** `find_capabilities` runs 100% locally inside the FlyBase MCP server
-  using an embedded catalog and local ONNX text embeddings. Discovery queries are never sent to any external
-  AI provider or third-party search service, and are not logged or stored.
-- **Edge security logs:** FlyBase’s CDN, WAF, and edge proxy enforce rate limits and abuse protection
-  using network metadata under standard FlyBase web operations and bounded retention.
+</details>
 
 ## Licence
 
-The code in this repository is under the MIT License; see [LICENSE](LICENSE). The bundled release 5 to 6
-coordinate map, `mcp/data/coordinates/dmel_r5_to_r6.tsv`, is derived from FlyBase's published map and
-carries its BSD-3-Clause notice in
-[mcp/data/coordinates/LICENSE.bulkfile-scripts](mcp/data/coordinates/LICENSE.bulkfile-scripts).
+The code in this repository is under the MIT License; see [LICENSE](LICENSE). The bundled release 5 to 6 coordinate map, `mcp/data/coordinates/dmel_r5_to_r6.tsv`, is derived from FlyBase's published map and carries its BSD-3-Clause notice in [mcp/data/coordinates/LICENSE.bulkfile-scripts](mcp/data/coordinates/LICENSE.bulkfile-scripts).
