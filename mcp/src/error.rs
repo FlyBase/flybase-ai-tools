@@ -48,13 +48,33 @@ impl ToolError {
                 error = d.message(),
                 "database query canceled"
             ),
-            (Some(d), false) => tracing::error!(
-                tool,
-                sqlstate = d.code().code(),
-                error = d.message(),
-                "database error"
-            ),
-            (None, _) => tracing::error!(tool, error = ?e, "database error"),
+            (Some(d), false) => {
+                tracing::error!(
+                    tool,
+                    sqlstate = d.code().code(),
+                    error = d.message(),
+                    "database error"
+                );
+                crate::telemetry::capture_backend_error(
+                    tool,
+                    "chado",
+                    "backend_unavailable",
+                    "unexpected PostgreSQL error",
+                    Some(d.code().code()),
+                    None,
+                );
+            }
+            (None, _) => {
+                tracing::error!(tool, error = ?e, "database error");
+                crate::telemetry::capture_backend_error(
+                    tool,
+                    "chado",
+                    "backend_unavailable",
+                    "unexpected database client or connection error",
+                    None,
+                    None,
+                );
+            }
         }
         if canceled {
             Self::LimitExceeded {

@@ -140,6 +140,14 @@ impl BlastError {
             },
             Self::Unavailable(m) => {
                 tracing::error!(tool, error = %m, "BLAST service unavailable");
+                crate::telemetry::capture_backend_error(
+                    tool,
+                    "blast",
+                    "backend_unavailable",
+                    "BLAST service unavailable",
+                    None,
+                    None,
+                );
                 ToolError::BackendUnavailable {
                     tool,
                     message: "the BLAST service is not reachable; try again in a few minutes"

@@ -46,6 +46,17 @@ pub fn complete(
     match res {
         Ok(r) => {
             record_call(tool, "ok", started);
+            if let Some(s) = r.structured_content.as_ref() {
+                if s.get("truncated").and_then(Value::as_bool) == Some(true) {
+                    crate::telemetry::record_response_flag(tool, "truncated");
+                }
+                if s.get("section_errors")
+                    .and_then(Value::as_array)
+                    .is_some_and(|a| !a.is_empty())
+                {
+                    crate::telemetry::record_response_flag(tool, "partial");
+                }
+            }
             r
         }
         Err(e) => {

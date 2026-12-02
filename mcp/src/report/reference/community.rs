@@ -85,6 +85,14 @@ pub(crate) async fn status(id: &str) -> ToolResult<Value> {
         .await
         .map_err(|error| {
             tracing::warn!(%error, "could not reach the public paper picker");
+            crate::telemetry::capture_backend_error(
+                TOOL,
+                "website",
+                "backend_unavailable",
+                "FlyBase website transport error",
+                None,
+                None,
+            );
             unavailable()
         })?;
     website::check_content_type(TOOL, &response, "application/json")?;

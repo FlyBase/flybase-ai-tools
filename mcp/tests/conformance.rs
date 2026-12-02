@@ -11,6 +11,8 @@ async fn health_reports_release_migrations_backends_and_caches() {
         .await
         .unwrap();
     assert_eq!(v["status"], "ok", "{v}");
+    assert_eq!(v["server"], "flybase-mcp");
+    assert_eq!(v["server_version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(v["release"], "FB_TEST");
     assert_eq!(v["database"], "ok");
     assert_eq!(v["migrations"], "ok");
@@ -213,7 +215,22 @@ async fn unknown_argument_is_rejected() {
 #[tokio::test]
 async fn metrics_count_tool_calls() {
     let c = client().await;
+    let info = c.peer_info().expect("server peer_info after initialize");
+    let server_info = info
+        .server_info
+        .as_ref()
+        .expect("server_info present in initialize response");
+    assert_eq!(server_info.name, "flybase-mcp");
+    assert_eq!(server_info.version, env!("CARGO_PKG_VERSION"));
+
     call(&c, "list_species", json!({})).await;
+    let _ = call_raw(&c, "nonexistent_tool_for_metrics", json!({})).await;
+    let _ = call_raw(&c, "list_species", json!({"limt": 10})).await;
+    let not_found = reqwest::get(format!("{}/no-such-route", base()))
+        .await
+        .unwrap();
+    assert_eq!(not_found.status(), 404);
+
     let body = reqwest::get(format!("{}/metrics", base()))
         .await
         .unwrap()
@@ -223,9 +240,42 @@ async fn metrics_count_tool_calls() {
     assert!(body.contains("# "), "{body}");
     assert!(
         body.lines()
+            .any(|l| l.starts_with("flybase_mcp_build_info{")
+                && l.contains(&format!("version=\"{}\"", env!("CARGO_PKG_VERSION")))
+                && l.contains("data_release=\"FB_TEST\"")),
+        "{body}"
+    );
+    assert!(
+        body.lines()
             .any(|l| l.starts_with("flybase_mcp_tool_calls_total{")
                 && l.contains("tool=\"list_species\"")
                 && l.contains("outcome=\"ok\"")),
+        "{body}"
+    );
+    assert!(
+        body.lines()
+            .any(|l| l.starts_with("flybase_mcp_client_initializations_total{")),
+        "{body}"
+    );
+    assert!(
+        body.lines()
+            .any(|l| l.starts_with("flybase_mcp_protocol_errors_total{")
+                && l.contains("kind=\"unknown_tool\"")
+                && l.contains("tool=\"unknown\"")),
+        "{body}"
+    );
+    assert!(
+        body.lines()
+            .any(|l| l.starts_with("flybase_mcp_protocol_errors_total{")
+                && l.contains("kind=\"invalid_params\"")
+                && l.contains("tool=\"list_species\"")),
+        "{body}"
+    );
+    assert!(
+        body.lines()
+            .any(|l| l.starts_with("flybase_mcp_http_responses_total{")
+                && l.contains("route=\"other\"")
+                && l.contains("status=\"404\"")),
         "{body}"
     );
     assert!(body.contains("flybase_mcp_tool_duration_seconds"), "{body}");

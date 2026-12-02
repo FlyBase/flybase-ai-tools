@@ -37,6 +37,8 @@ All variables are required unless marked optional.
 | `WIKI_BASE_URL` | `http://<wiki-private-ip>/` | Optional. Root of the FlyBase wiki's MediaWiki install on a private path; requests go to `<base>api.php` (GET only). Must be `http://`; an `https://` value is rejected at startup (logged, wiki tools then answer as unconfigured). Unset or empty: `search_wiki` and `get_wiki_page` answer `backend_unavailable` and `/health` reports `wiki: unconfigured`. Public links in results always point at `https://wiki.flybase.org/wiki/`. Wiki results are held in the response cache for up to 6 h, so a wiki edit can take that long to show up. |
 | `WIKI_HOST_HEADER` | `wiki.flybase.org` | Optional, default `wiki.flybase.org`. Sent as `Host` on every wiki request so the origin answers as the public site. |
 | `FLYBASE_MCP_RESPONSE_CACHE_MB` | `256` | Optional. Response cache bound in MiB; 0 disables it. |
+| `SENTRY_DSN` | `https://<key>@glitchtip.internal/1` | Optional. Sentry-compatible DSN (GlitchTip or Sentry) for strictly scrubbed unexpected server faults. Unset or empty disables error capture. Never logged. |
+| `SENTRY_ENVIRONMENT` | `production` | Optional, default `production`. Environment tag attached to scrubbed error events when `SENTRY_DSN` is set. |
 | `RUST_LOG` | `info` | Log filter. The image sets `info`. At `debug`, rmcp logs every tool call's arguments, including BLAST job tokens. |
 
 `migrate` loads the same configuration as `serve`, so the bind, public URL, and release variables must be
@@ -346,7 +348,7 @@ sticky sessions are needed. Request bodies are capped at 1 MiB.
 `/health` returns:
 
 ```json
-{"status": "ok", "release": "FB2026_03", "database": "ok", "migrations": "ok",
+{"status": "ok", "server": "flybase-mcp", "server_version": "1.0.0", "release": "FB2026_03", "database": "ok", "migrations": "ok",
  "pool": {"size": 4, "available": 3}, "blast": "unconfigured", "wiki": "unconfigured",
  "caches": {"response": {"entries": 12, "bytes": 48213}, "rnaseq_matrix": [{"dataset": "FlyAtlas2", "genes": 16608, "bytes": 3271000}], "blast_jobs": 0}}
 ```
@@ -369,8 +371,15 @@ sticky sessions are needed. Request bodies are capped at 1 MiB.
 The database checks and the BLAST and wiki probes run concurrently, so the route answers within about 3 s even when a
 backend hangs; the image's `HEALTHCHECK` allows 10 s. The route always answers 200, so check `status`.
 
-`/metrics` carries `flybase_mcp_tool_calls_total` (labels `tool`, `outcome`, where outcome is `ok` or an
+`/metrics` carries `flybase_mcp_build_info` (labels `version`, `data_release`),
+`flybase_mcp_tool_calls_total` (labels `tool`, `outcome`, where outcome is `ok` or an
 error code), the `flybase_mcp_tool_duration_seconds` histogram (label `tool`),
+`flybase_mcp_tool_responses_total` (labels `tool`, `flag`, where flag is `truncated` or `partial`),
+`flybase_mcp_report_section_errors_total` (labels `report_type`, `section`, `error`),
+`flybase_mcp_protocol_errors_total` (labels `kind`, `tool`, counting `unknown_tool`, `invalid_params`,
+`bad_request`, and `internal_error` rejections), `flybase_mcp_client_initializations_total` (labels `client_family`,
+`client_version`, `protocol_version` — strictly allowlisted/coarse),
+`flybase_mcp_http_responses_total` (labels `route`, `status` with bounded route buckets),
 `flybase_mcp_cache_events_total` (labels `cache`, `event`, where event is `hit` or `miss`), and
 `flybase_mcp_rnaseq_matrix_loads_total` (label `dataset`). The miss counter counts callers, not computations:
 identical concurrent calls share one computation but each logs a miss.

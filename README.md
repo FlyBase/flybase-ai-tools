@@ -195,6 +195,24 @@ See the [deployment guide](docs/deployment.md) for running the server and the [c
 Private-side handoff: [docs/handoff-private-side.md](docs/handoff-private-side.md) lists what a host must provide
 (database, runtime role, release runbook step, proxy and CDN requirements, and the BLAST job API contract).
 
+## Privacy and telemetry
+
+The public server at `https://mcp.flybase.org/mcp` runs stateless over HTTPS and requires no account,
+API key, or login. It sets no cookies or client-side storage.
+
+- **Aggregate usage metrics:** The server counts tool calls, outcomes (`ok` or bounded error codes),
+  truncation and partial-report flags, response latency, HTTP status codes, and MCP `initialize`
+  handshakes bucketed into recognized client families, coarse major versions (`0.x`–`5.x`), and protocol
+  revisions. Metrics never store user IDs, session IDs, IP addresses, research questions, tool
+  arguments, or sequences.
+- **Scrubbed error capture:** Unexpected server faults (panics, database failures, or upstream service
+  outages) may be reported to a self-hosted FlyBase error tracker with only the server release, data
+  release, tool name, error class, and stack frames. Request bodies, headers, IP addresses, query text,
+  sequences, and BLAST job tokens are stripped before transmission. Expected validation errors are
+  counted only in aggregate metrics.
+- **Edge security logs:** FlyBase’s CDN, WAF, and edge proxy enforce rate limits and abuse protection
+  using network metadata under standard FlyBase web operations and bounded retention.
+
 ## Licence
 
 The code in this repository is under the MIT License; see [LICENSE](LICENSE). The bundled release 5 to 6

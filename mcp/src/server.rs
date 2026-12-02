@@ -7,13 +7,19 @@ use crate::{
     },
     config::Config,
     limits::Limits,
+    telemetry,
     tools::wiki::Wiki,
 };
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, middleware, routing::get};
 use rmcp::{
-    ServerHandler,
+    ErrorData as McpError, RoleServer, ServerHandler,
     handler::server::router::tool::ToolRouter,
-    model::{ServerCapabilities, ServerConfig},
+    handler::server::tool::ToolCallContext,
+    model::{
+        CallToolRequestParams, CallToolResponse, ErrorCode, Implementation,
+        InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig,
+    },
+    service::RequestContext,
     tool_handler,
     transport::streamable_http_server::{
         session::never::NeverSessionManager,
@@ -121,6 +127,8 @@ async fn health(state: HealthState) -> Json<serde_json::Value> {
     let ok = db && migrations == "ok";
     Json(json!({
         "status": if ok { "ok" } else { "degraded" },
+        "server": telemetry::SERVER_NAME,
+        "server_version": telemetry::SERVER_VERSION,
         "release": state.release,
         "database": if db { "ok" } else { "error" },
         "migrations": migrations,
@@ -240,8 +248,66 @@ impl FlyBaseServer {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for FlyBaseServer {
     fn get_info(&self) -> ServerConfig {
+        let mut info = Implementation::new(telemetry::SERVER_NAME, telemetry::SERVER_VERSION);
+        info.title = Some("FlyBase MCP Server".into());
+        info.website_url = Some("https://flybase.org".into());
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(info)
             .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, McpError> {
+        context.peer.set_peer_info(request.clone());
+        let result = self.negotiate_initialize(&request)?;
+        let protocol = result.protocol_version.to_string();
+        telemetry::record_initialize(
+            &request.client_info.name,
+            &request.client_info.version,
+            &protocol,
+        );
+        Ok(result)
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let known_tool = self
+            .tool_router
+            .get(request.name.as_ref())
+            .map(|t| t.name.to_string());
+        let tcc = ToolCallContext::new(self, request, context);
+        let result = self.tool_router.call(tcc).await;
+        match (&known_tool, &result) {
+            (None, _) => telemetry::record_protocol_error("unknown_tool", "unknown"),
+            (Some(tool), Err(err)) if err.code == ErrorCode::INVALID_PARAMS => {
+                telemetry::record_protocol_error("invalid_params", tool);
+            }
+            (Some(tool), Err(_)) => {
+                telemetry::record_protocol_error("internal_error", tool);
+                telemetry::capture_backend_error(
+                    "mcp_protocol",
+                    "rmcp",
+                    "internal_error",
+                    "unexpected MCP protocol error during call_tool",
+                    None,
+                    None,
+                );
+            }
+            (Some(tool), Ok(CallToolResponse::Complete(res)))
+                if res.is_error == Some(true) && res.structured_content.is_none() =>
+            {
+                // rmcp reports tool argument deserialization errors as an unstructured error result.
+                telemetry::record_protocol_error("invalid_params", tool);
+            }
+            _ => {}
+        }
+        result
     }
 }
 
@@ -456,6 +522,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
     let mcp =
         StreamableHttpService::new(factory, Arc::new(NeverSessionManager::default()), mcp_cfg);
     let prom = prometheus();
+    telemetry::record_build_info(&cfg.release);
     Ok(Router::new()
         .nest_service("/mcp", mcp)
         .route("/health", get(move || health(health_state.clone())))
@@ -465,7 +532,8 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
                 let prom = prom.clone();
                 async move { prom.map(|h| h.render()).unwrap_or_default() }
             }),
-        ))
+        )
+        .layer(middleware::from_fn(telemetry::http_metrics_middleware)))
 }
 
 pub async fn run(cfg: Config) -> anyhow::Result<()> {

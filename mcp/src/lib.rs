@@ -7,4 +7,5 @@ pub mod migrate;
 pub mod output;
 pub mod report;
 pub mod server;
+pub mod telemetry;
 pub mod tools;

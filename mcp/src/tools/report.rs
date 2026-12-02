@@ -223,6 +223,7 @@ impl FlyBaseServer {
                 Err(e @ ToolError::NotFound { .. }) => return Err(e),
                 Err(e) => {
                     tracing::warn!(tool = T, id = %id, section = %name, error = %e, "section failed");
+                    crate::telemetry::record_report_section_error(rt.name(), &name, e.code());
                     sections.insert(name.clone(), section_error(&e));
                     section_errors.push(name);
                 }
@@ -242,6 +243,7 @@ impl FlyBaseServer {
             Err(e) => {
                 // The jbrowse link is not a section, but its failure is reported the same way so the caller can see it.
                 tracing::warn!(tool = T, id = %id, error = %e, "location lookup failed; no jbrowse link");
+                crate::telemetry::record_report_section_error(rt.name(), "jbrowse", e.code());
                 sections.insert("jbrowse".into(), section_error(&e));
                 section_errors.push("jbrowse".into());
             }

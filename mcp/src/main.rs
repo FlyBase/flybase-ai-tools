@@ -29,6 +29,11 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let cli = Cli::parse();
     let cfg = flybase_mcp::config::Config::from_env()?;
+    let _sentry_guard = flybase_mcp::telemetry::init_error_tracking(
+        cfg.sentry_dsn.as_deref(),
+        &cfg.sentry_environment,
+        &cfg.release,
+    );
     match cli.cmd.unwrap_or(Cmd::Serve) {
         Cmd::Serve => flybase_mcp::server::run(cfg).await,
         Cmd::Migrate { diopt } => flybase_mcp::migrate::run(&cfg, diopt).await,
