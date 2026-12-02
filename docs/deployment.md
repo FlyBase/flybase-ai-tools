@@ -29,6 +29,8 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_QUANTITATIVE_EXPRESSION_PATH` | `/data/quantitative-expression.sqlite` | Optional release index for classic FlyAtlas microarray, Knoblich and the five FlyAtlas2/modENCODE RNA-seq profiles. |
 | `FLYBASE_MCP_EXPRESSION_BARGRAPHS_PATH` | `/data/expression-bargraphs.sqlite` | Optional release projection for the quantitative Fly Cell Atlas and four microRNA profiles. |
 | `FLYBASE_MCP_EXPRESSION_WIDGETS_PATH` | `/data/expression-widgets.sqlite` | Optional website widget index for disease and expression summary ribbons and developmental proteome. |
+| `FLYBASE_MCP_CAPABILITY_INDEX_DIR` | `/data/capability-index` | Optional. Read-only sealed capability discovery directory (`manifest.json`, `catalog.json`, `vectors.f32`, local ONNX model, and `tokenizer.json`) matching `FLYBASE_RELEASE` for `find_capabilities`. See [Capability discovery](#capability-discovery). |
+| `ORT_DYLIB_PATH` | `/usr/local/lib/libonnxruntime.so` | Optional. Path or soname of the ONNX Runtime shared library used for local in-process embeddings in `find_capabilities`. The container image bundles SHA-256-verified ONNX Runtime 1.32.0 and sets this automatically. |
 | `CHADO_URL` | `postgres://flybase_mcp:<secret>@chado-mcp:5432/flybase` | Runtime role for `serve`; the owner role for `migrate`. |
 | `CHADO_POOL_SIZE` | `32` | Optional, default 32. Keep it below the role's connection limit. |
 | `BLAST_BASE_URL` | `http://blast-jobs:8800` | Optional. Base URL of the private BLAST job API (see `docs/handoff-private-side.md` for the contract, and `docs/blast-jobs.md` for the service in this repository that implements it). The private BLAST client requires `http://`. An `https://` value is rejected at startup (logged, BLAST tools then answer as unconfigured). Unset: BLAST tools answer `backend_unavailable` and `/health` reports `blast: unconfigured`. |
@@ -39,7 +41,7 @@ All variables are required unless marked optional.
 | `FLYBASE_MCP_RESPONSE_CACHE_MB` | `256` | Optional. Response cache bound in MiB; 0 disables it. |
 | `SENTRY_DSN` | `https://<key>@glitchtip.internal/1` | Optional. Sentry-compatible DSN (GlitchTip or Sentry) for strictly scrubbed unexpected server faults. Unset or empty disables error capture. Never logged. |
 | `SENTRY_ENVIRONMENT` | `production` | Optional, default `production`. Environment tag attached to scrubbed error events when `SENTRY_DSN` is set. |
-| `RUST_LOG` | `info` | Log filter. The image sets `info`. At `debug`, rmcp logs every tool call's arguments, including BLAST job tokens. |
+| `RUST_LOG` | `info` | Log filter. The image sets `info`. An un-overridable `INFO` ceiling is enforced on `rmcp`, `tokio_postgres`, and `tokenizers` so tool arguments, SQL bind parameters, BLAST job tokens, and discovery queries are never logged even when `RUST_LOG=debug` or `trace` is set. |
 
 `migrate` loads the same configuration as `serve`, so the bind, public URL, and release variables must be
 set for it too. Secrets come from the environment at deploy time and never belong in the repository.
@@ -282,7 +284,7 @@ file only after validating its length and SHA-256.
 
     docker build -t flybase-mcp mcp
 
-The build stage uses `rust:1.90-bookworm`; the runtime stage is `debian:bookworm-slim` running as an
+The build stage uses `rust:1.92-bookworm`; the runtime stage is `debian:trixie-slim` with SHA-256-verified ONNX Runtime 1.32.0, running as an
 unprivileged `flybase` user (uid 10001). The image exposes 7200 and its `HEALTHCHECK` polls `/health`.
 `deploy/docker-compose.sample.yml` is a sample service; publish the port on loopback only.
 
@@ -349,7 +351,7 @@ sticky sessions are needed. Request bodies are capped at 1 MiB.
 
 ```json
 {"status": "ok", "server": "flybase-mcp", "server_version": "1.0.0", "release": "FB2026_03", "database": "ok", "migrations": "ok",
- "pool": {"size": 4, "available": 3}, "blast": "unconfigured", "wiki": "unconfigured",
+ "pool": {"size": 4, "available": 3}, "blast": "unconfigured", "wiki": "unconfigured", "discovery": "ok",
  "caches": {"response": {"entries": 12, "bytes": 48213}, "rnaseq_matrix": [{"dataset": "FlyAtlas2", "genes": 16608, "bytes": 3271000}], "blast_jobs": 0}}
 ```
 
@@ -361,8 +363,9 @@ sticky sessions are needed. Request bodies are capped at 1 MiB.
   answer success within 2 s).
 - `wiki` is `unconfigured` (no `WIKI_BASE_URL`), `ok`, or `unreachable` (the wiki's `siteinfo` request did not
   answer with JSON within 2 s).
-- `status` is `ok` only when `database` and `migrations` are both `ok`, and `degraded` otherwise. BLAST and
-  wiki reachability never change `status`, because every other tool keeps working without them.
+- `discovery` is `unconfigured` (no `FLYBASE_MCP_CAPABILITY_INDEX_DIR`), `ok` (sealed hybrid index with ONNX embeddings loaded), or `bm25_only` (sealed lexical-only index loaded).
+- `status` is `ok` only when `database` and `migrations` are both `ok`, and `degraded` otherwise. BLAST,
+  wiki, and discovery configuration never change `status`, because every other tool keeps working without them.
 - `pool` reports the open and idle connections.
 - `caches` reports the response cache's entries and weighted bytes (structured JSON is counted four times, so
   `bytes` is the figure the cache bound applies to, not the heap size), each loaded RNA-seq matrix, and the
@@ -380,6 +383,7 @@ error code), the `flybase_mcp_tool_duration_seconds` histogram (label `tool`),
 `bad_request`, and `internal_error` rejections), `flybase_mcp_client_initializations_total` (labels `client_family`,
 `client_version`, `protocol_version` — strictly allowlisted/coarse),
 `flybase_mcp_http_responses_total` (labels `route`, `status` with bounded route buckets),
+`flybase_mcp_discovery_calls_total` (labels `mode`, `status` — hybrid/lexical discovery outcomes),
 `flybase_mcp_cache_events_total` (labels `cache`, `event`, where event is `hit` or `miss`), and
 `flybase_mcp_rnaseq_matrix_loads_total` (label `dataset`). The miss counter counts callers, not computations:
 identical concurrent calls share one computation but each logs a miss.
@@ -395,8 +399,10 @@ Reloading chado under the same `FLYBASE_RELEASE` without a restart serves the ol
 Restart the container after any database reload.
 
 Plan container memory for the response cache bound plus roughly 200 MB: the five RNA-seq matrices (about
-12 MB together), the BLAST token table, and the JSON copies made when a cached result is served. Do not set a
-compose memory limit below that.
+12 MB together), the BLAST token table, and the JSON copies made when a cached result is served. When
+`FLYBASE_MCP_CAPABILITY_INDEX_DIR` is configured with a local ONNX embedding model (such as
+`BAAI/bge-base-en-v1.5`), budget at least 2 GiB of container memory to leave comfortable headroom for the
+in-process ONNX Runtime session alongside the response cache. Do not set a compose memory limit below that.
 
 BLAST job tokens live in process memory for 24 h. A restart, or a second replica without sticky routing, makes
 in-flight jobs read as `not_found` through the MCP tools, while their public result pages on flybase.org still
@@ -546,3 +552,31 @@ Exact DOI resolution uses the indexed `mcp.reference_doi` materialized view
 from migration `010_reference_doi`. The normal MCP release migration refreshes
 the view from Chado publication cross-references. It includes obsolete records
 and grants the service's read-only role access to the view.
+
+## Capability discovery
+
+`find_capabilities` searches a release-matched catalog of FlyBase MCP tools and fixed selectors in-process
+using BM25F plus local ONNX dense embeddings (`BAAI/bge-base-en-v1.5`) with zero external AI or search API
+calls. (If `SENTRY_DSN` is configured and an unexpected ONNX inference failure occurs, only a fixed scrubbed
+fault summary—never the caller's query text—is enqueued to the configured self-hosted error tracker.)
+Build the sealed index directory offline directly from the exact local ONNX model and tokenizer using
+`scripts/build_capability_index.py`:
+
+```sh
+python3 scripts/build_capability_index.py \
+  --release "$FLYBASE_RELEASE" \
+  --catalog /path/to/capability-catalog.json \
+  --out /path/to/capability-index \
+  --embed-onnx \
+  --model BAAI/bge-base-en-v1.5 \
+  --onnx-model /path/to/model_optimized.onnx \
+  --tokenizer /path/to/tokenizer.json
+```
+
+Mount the completed directory read-only and set `FLYBASE_MCP_CAPABILITY_INDEX_DIR`. At startup the server
+verifies the schema version, release match, SHA-256 digests of `catalog.json`, `vectors.f32`, the ONNX model,
+and `tokenizer.json`, runs a startup ONNX embedding self-check, and verifies that every cataloged tool exists
+in the server's registered tool list, every registered non-discovery tool has at least one capability card,
+and no card recommends `find_capabilities` itself. A configured directory with missing, corrupted, or
+mismatched files prevents startup. When unset, `find_capabilities` answers `backend_unavailable` and
+`/health` reports `discovery: unconfigured`, while every other tool keeps working normally.

@@ -33,7 +33,15 @@ pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_CLIENT_MAJOR: u16 = 5;
 const MAX_BAD_REQUEST_PEEK_BYTES: usize = 8192;
 
-const ALLOWED_UPSTREAMS: &[&str] = &["chado", "blast", "wiki", "website", "rmcp", "panic"];
+const ALLOWED_UPSTREAMS: &[&str] = &[
+    "chado",
+    "blast",
+    "wiki",
+    "website",
+    "rmcp",
+    "panic",
+    "discovery",
+];
 const ALLOWED_ERROR_CODES: &[&str] = &["backend_unavailable", "internal_error", "panic"];
 const ALLOWED_FAULT_SUMMARIES: &[&str] = &[
     "unhandled panic",
@@ -47,6 +55,7 @@ const ALLOWED_FAULT_SUMMARIES: &[&str] = &[
     "incomplete FlyBase website response",
     "FlyBase website transport error",
     "unexpected MCP protocol error during call_tool",
+    "capability embedding inference error",
 ];
 
 /// Set the static build-info gauge once at startup so dashboards can distinguish server and data releases.
@@ -192,6 +201,17 @@ pub fn record_report_section_error(report_type: &'static str, section: &str, err
         "report_type" => report_type,
         "section" => section.to_string(),
         "error" => error,
+    )
+    .increment(1);
+}
+
+/// Count capability discovery lookups by retrieval mode (`hybrid`, `bm25_only`, `bm25_fallback`,
+/// `unconfigured`) and outcome status (`matched`, `no_match`, `unconfigured`).
+pub fn record_discovery_call(mode: &'static str, status: &'static str) {
+    metrics::counter!(
+        "flybase_mcp_discovery_calls_total",
+        "mode" => mode,
+        "status" => status,
     )
     .increment(1);
 }

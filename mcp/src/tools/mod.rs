@@ -2,6 +2,7 @@ pub mod batch;
 pub mod blast;
 pub mod coordinates;
 pub mod cyto;
+pub mod discovery;
 pub mod disease;
 pub mod entities;
 pub mod expression_tools;

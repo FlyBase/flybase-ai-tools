@@ -1,9 +1,9 @@
 use crate::{
     backends::{
-        blast::BlastClient, cache::Caches, chado::Chado, interaction_network::InteractionIndex,
-        precomputed_files::PrecomputedFiles, record_xrefs::RecordXrefs,
-        reference_ris::ReferenceRis, release_images::ReleaseImages, release_terms::ReleaseTerms,
-        rnaseq_region::RegionSignals, wiki::WikiClient,
+        blast::BlastClient, cache::Caches, chado::Chado, discovery::DiscoveryIndex,
+        interaction_network::InteractionIndex, precomputed_files::PrecomputedFiles,
+        record_xrefs::RecordXrefs, reference_ris::ReferenceRis, release_images::ReleaseImages,
+        release_terms::ReleaseTerms, rnaseq_region::RegionSignals, wiki::WikiClient,
     },
     config::Config,
     limits::Limits,
@@ -42,7 +42,7 @@ fn prometheus() -> Option<metrics_exporter_prometheus::PrometheusHandle> {
     .clone()
 }
 
-pub const INSTRUCTIONS: &str = "FlyBase MCP server. Start with `resolve` to turn a gene, allele, or other symbol into a FlyBase ID (FBgn..., FBal...); use `validate_ids` for a batch of exact IDs or symbols and `search` for free text. For a list of record IDs, `convert_records` returns related IDs and `record_frequencies` counts field values or returns the members of a category. \
+pub const INSTRUCTIONS: &str = "FlyBase MCP server. If you are unsure which tool, report section, Batch Download file/field, or expression/genomic option fits a task, call `find_capabilities` with a short plain-language question (100% local); you can also call any direct tool immediately. Start with `resolve` to turn a gene, allele, or other symbol into a FlyBase ID (FBgn..., FBal...); use `validate_ids` for a batch of exact IDs or symbols and `search` for free text. For a list of record IDs, `convert_records` returns related IDs and `record_frequencies` counts field values or returns the members of a category. \
 Use `get_report` with an ID and request only the sections you need; `list_options=true` lists them. `batch_download` returns a table for many IDs. \
 Genome: `get_sequence` (FASTA), `map_features` (what lies in a range), `cytosearch` (cytological bands), `convert_coordinates` (positions between Dmel releases 5 and 6). \
 Vocabularies: `search_vocabulary`, `get_term`, `entities_for_term` with term IDs such as GO:0007219, FBbt:00004729, DOID:162. \
@@ -60,6 +60,7 @@ struct HealthState {
     caches: Arc<Caches>,
     blast: Option<Arc<BlastClient>>,
     wiki: Option<Arc<Wiki>>,
+    discovery: Option<Arc<DiscoveryIndex>>,
 }
 
 /// Database and migration checks (3 s, together) run concurrently with the BLAST and wiki probes (2 s each),
@@ -125,6 +126,11 @@ async fn health(state: HealthState) -> Json<serde_json::Value> {
         .collect();
     let st = state.chado.status();
     let ok = db && migrations == "ok";
+    let discovery = state
+        .discovery
+        .as_deref()
+        .map(DiscoveryIndex::health_status)
+        .unwrap_or("unconfigured");
     Json(json!({
         "status": if ok { "ok" } else { "degraded" },
         "server": telemetry::SERVER_NAME,
@@ -135,6 +141,7 @@ async fn health(state: HealthState) -> Json<serde_json::Value> {
         "pool": {"size": st.size, "available": st.available},
         "blast": blast,
         "wiki": wiki,
+        "discovery": discovery,
         "caches": {
             "response": {"entries": entries, "bytes": bytes},
             "rnaseq_matrix": matrices,
@@ -172,12 +179,14 @@ pub struct FlyBaseServer {
     pub(crate) release_terms: Option<Arc<ReleaseTerms>>,
     pub(crate) cyto_catalog: Option<Arc<crate::backends::cyto_catalog::CytoCatalog>>,
     pub(crate) rnaseq_region: Option<Arc<RegionSignals>>,
+    pub(crate) discovery: Option<Arc<DiscoveryIndex>>,
     tool_router: ToolRouter<Self>,
 }
 
 impl FlyBaseServer {
     pub fn all_tool_routers() -> ToolRouter<Self> {
-        Self::tool_router_species()
+        Self::tool_router_discovery()
+            + Self::tool_router_species()
             + Self::tool_router_resolve()
             + Self::tool_router_search()
             + Self::tool_router_sequence()
@@ -240,6 +249,7 @@ impl FlyBaseServer {
             release_terms: None,
             cyto_catalog: None,
             rnaseq_region: None,
+            discovery: None,
             tool_router: Self::all_tool_routers(),
         }
     }
@@ -478,12 +488,36 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         },
         None => None,
     };
+    let discovery = match cfg.capability_index_dir.as_deref() {
+        Some(dir) => {
+            let registered: std::collections::HashSet<String> = FlyBaseServer::all_tool_routers()
+                .list_all()
+                .into_iter()
+                .map(|t| t.name.into_owned())
+                .collect();
+            let index = DiscoveryIndex::load(
+                dir,
+                &cfg.release,
+                &registered,
+                cfg.ort_dylib_path.as_deref(),
+            )?;
+            tracing::info!(
+                records = index.record_count(),
+                model = index.model_name(),
+                mode = index.health_status(),
+                "capability discovery index loaded"
+            );
+            Some(Arc::new(index))
+        }
+        None => None,
+    };
     let health_state = HealthState {
         chado: chado.clone(),
         release: release.clone(),
         caches: caches.clone(),
         blast: blast.clone(),
         wiki: wiki.clone(),
+        discovery: discovery.clone(),
     };
     let factory = move || {
         let mut server = FlyBaseServer::new(
@@ -511,6 +545,7 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         server.release_terms = release_terms.clone();
         server.cyto_catalog = cyto_catalog.clone();
         server.rnaseq_region = rnaseq_region.clone();
+        server.discovery = discovery.clone();
         Ok(server)
     };
     let mcp_cfg = StreamableHttpServerConfig::default()

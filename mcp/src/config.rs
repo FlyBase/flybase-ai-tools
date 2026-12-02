@@ -63,6 +63,10 @@ pub struct Config {
     pub sentry_dsn: Option<String>,
     /// Environment label for error tracking (`SENTRY_ENVIRONMENT`, default `production`).
     pub sentry_environment: String,
+    /// Optional read-only capability discovery index directory (`FLYBASE_MCP_CAPABILITY_INDEX_DIR`).
+    pub capability_index_dir: Option<PathBuf>,
+    /// Optional path to `libonnxruntime.so` (`ORT_DYLIB_PATH`) for local capability embeddings.
+    pub ort_dylib_path: Option<PathBuf>,
 }
 
 impl Config {
@@ -175,6 +179,12 @@ impl Config {
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| "production".into()),
+            capability_index_dir: get("FLYBASE_MCP_CAPABILITY_INDEX_DIR")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
+            ort_dylib_path: get("ORT_DYLIB_PATH")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
         })
     }
 
@@ -247,6 +257,8 @@ impl std::fmt::Debug for Config {
             .field("response_cache_bytes", &self.response_cache_bytes)
             .field("sentry_dsn", &self.sentry_dsn.as_ref().map(|_| "***"))
             .field("sentry_environment", &self.sentry_environment)
+            .field("capability_index_dir", &self.capability_index_dir)
+            .field("ort_dylib_path", &self.ort_dylib_path)
             .finish()
     }
 }

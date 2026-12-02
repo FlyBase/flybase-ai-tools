@@ -210,6 +210,9 @@ API key, or login. It sets no cookies or client-side storage.
   release, tool name, error class, and stack frames. Request bodies, headers, IP addresses, query text,
   sequences, and BLAST job tokens are stripped before transmission. Expected validation errors are
   counted only in aggregate metrics.
+- **Local capability discovery:** `find_capabilities` runs 100% locally inside the FlyBase MCP server
+  using an embedded catalog and local ONNX text embeddings. Discovery queries are never sent to any external
+  AI provider or third-party search service, and are not logged or stored.
 - **Edge security logs:** FlyBase’s CDN, WAF, and edge proxy enforce rate limits and abuse protection
   using network metadata under standard FlyBase web operations and bounded retention.
 

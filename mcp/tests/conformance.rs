@@ -18,6 +18,7 @@ async fn health_reports_release_migrations_backends_and_caches() {
     assert_eq!(v["migrations"], "ok");
     assert_eq!(v["blast"], "unconfigured");
     assert_eq!(v["wiki"], "unconfigured");
+    assert_eq!(v["discovery"], "unconfigured");
     assert!(v["pool"]["size"].is_number());
     assert!(v["caches"]["response"]["entries"].is_number());
     assert!(v["caches"]["rnaseq_matrix"].is_array());
@@ -30,8 +31,9 @@ async fn lists_tools_and_calls_list_species() {
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
     names.sort_unstable();
-    assert_eq!(names.len(), 35, "tool count: {names:?}");
+    assert_eq!(names.len(), 36, "tool count: {names:?}");
     for t in [
+        "find_capabilities",
         "resolve",
         "search",
         "validate_ids",

@@ -29,6 +29,7 @@ pub struct Limits {
     wiki: Arc<Semaphore>,
     website: Arc<Semaphore>,
     interaction_network: Arc<Semaphore>,
+    discovery: Arc<Semaphore>,
 }
 
 impl Limits {
@@ -42,6 +43,9 @@ impl Limits {
             website: Arc::new(Semaphore::new(WEBSITE_PERMITS)),
             // Match the single read-only SQLite network connection.
             interaction_network: Arc::new(Semaphore::new(1)),
+            // Match the single in-process ONNX inference session mutex so concurrent
+            // find_capabilities calls cannot saturate Tokio's blocking thread pool.
+            discovery: Arc::new(Semaphore::new(1)),
         }
     }
     pub async fn light(&self, tool: &'static str) -> ToolResult<OwnedSemaphorePermit> {
@@ -67,6 +71,9 @@ impl Limits {
         tool: &'static str,
     ) -> ToolResult<OwnedSemaphorePermit> {
         acquire(&self.interaction_network, tool).await
+    }
+    pub async fn discovery(&self, tool: &'static str) -> ToolResult<OwnedSemaphorePermit> {
+        acquire(&self.discovery, tool).await
     }
     /// (light, heavy, blast, blast_poll, wiki) permits currently free.
     pub fn available(&self) -> (usize, usize, usize, usize, usize) {
