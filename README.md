@@ -2,9 +2,14 @@
 
 Connect your AI assistant directly to FlyBase. Ask plain-language questions about *Drosophila* genes, alleles, stocks, expression, orthologs, genomic regions, BLAST searches, and FlyBase help pages, and get answers backed by live FlyBase data.
 
-No FlyBase account, API key, or login is required.
+No account, API key, or login is required.
 
-**[Connect your assistant](#connect-your-ai-assistant)** · **[Featured use case: manuscript reagent IDs](#featured-use-case-checking-a-manuscript-for-flybase-ids-and-stock-numbers)** · **[More examples](docs/examples.md)** · **[All available tools](docs/tools.md)** · **[Getting help](#getting-help-and-feedback)** · **[Service status](https://status.flybase.org)**
+- **[Connect your assistant](#connect-your-ai-assistant)**
+- **[Featured use case: manuscript reagent IDs](#featured-use-case-checking-a-manuscript-for-flybase-ids-and-stock-numbers)**
+- **[More examples](docs/examples.md)**
+- **[All available tools](docs/tools.md)**
+- **[Getting help](#getting-help-and-feedback)**
+- **[Service status](https://status.flybase.org)**
 
 ---
 
