@@ -22,14 +22,11 @@ const MAX_QUERY_CHARS: usize = 512;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FindCapabilitiesParams {
-    /// Plain-language research task or FlyBase data question (1 to 512 characters), e.g.
-    /// "find human genes that experimentally rescue a fly mutant" or "list adult cell-type expression".
-    /// Describe the task rather than pasting raw DNA/protein sequences or long identifier lists.
+    /// Short plain-language FlyBase task question (1-512 chars; do not paste sequences or ID lists).
     pub query: String,
-    /// Optional exact category filter. Omit unless narrowing results to a known category returned
-    /// by a previous call.
+    /// Optional exact category filter from a previous call.
     pub category: Option<String>,
-    /// Maximum capability matches to return (1 to 5, default 5).
+    /// Max matches (1 to 5, default 3).
     #[schemars(range(min = 1, max = 5))]
     pub limit: Option<u32>,
 }
@@ -38,7 +35,7 @@ pub struct FindCapabilitiesParams {
 impl FlyBaseServer {
     #[tool(
         name = "find_capabilities",
-        description = "Find which FlyBase MCP tool, report section, Batch Download field/file, or expression/genomic option answers a research task. Pass a short plain-language question (1-512 chars) and get up to 5 matching capabilities with their exact tool names, fixed selector arguments, required caller inputs, and limits. Runs 100% locally inside FlyBase with no external AI calls. Use this to discover specialized options when you are unsure which tool or selector to call; use `resolve`, `search`, `validate_ids`, `get_report`, and other direct tools to fetch FlyBase biological records."
+        description = "Local search over FlyBase MCP tools, report sections, Batch Download fields/files, and genomic/expression options. Returns matching tools and fixed selector arguments. Call only when unsure which tool or selector applies."
     )]
     pub async fn find_capabilities(
         &self,
@@ -83,7 +80,7 @@ async fn run_find_capabilities_with(
         });
     }
     let limit = match p.limit {
-        None => 5usize,
+        None => 3usize,
         Some(n) if (1..=5).contains(&n) => n as usize,
         Some(_) => {
             return Err(ToolError::InvalidInput {
@@ -165,18 +162,13 @@ fn build_discovery_response(
 ) -> crate::error::ToolResult<CallToolResult> {
     let matches_json: Vec<serde_json::Value> = outcome.matches.iter().map(hit_to_json).collect();
     let summary = if outcome.status == "no_match" {
-        "No close FlyBase MCP capability matched this request. Rephrase the FlyBase biological task, omit any category filter, or inspect tools/list directly.".to_string()
+        "No close FlyBase MCP capability matched; rephrase or inspect tools/list directly."
+            .to_string()
     } else {
-        let names: Vec<String> = outcome
-            .matches
-            .iter()
-            .map(|h| format!("{} ({})", h.card.tool, h.card.title))
-            .collect();
         format!(
-            "Found {} matching FlyBase capabilities ({}): {}. Pass the listed fixed_selectors together with your record IDs or query values.",
+            "{} matching capability route(s) ({}); pass fixed_selectors with your query values.",
             matches_json.len(),
-            outcome.mode.as_str(),
-            names.join("; ")
+            outcome.mode.as_str()
         )
     };
 
@@ -198,16 +190,61 @@ fn build_discovery_response(
         })
 }
 
+fn concise_note(desc: &str) -> String {
+    let trimmed = desc.trim();
+    // Keep only the first sentence (up to ~180 chars) without splitting on scientific/Latin
+    // abbreviations like "D. melanogaster", "e.g.", "i.e.", "sp.", or "vs.".
+    let mut sentence_end = None;
+    for (idx, _) in trimmed.match_indices(". ") {
+        let before = &trimmed[..idx];
+        let token = before
+            .rsplit(|c: char| c.is_whitespace() || c == '(' || c == '[')
+            .next()
+            .unwrap_or("");
+        let lower = token.to_ascii_lowercase();
+        let is_abbrev = token.chars().count() == 1
+            || matches!(
+                lower.as_str(),
+                "e.g" | "i.e" | "sp" | "spp" | "vs" | "cf" | "etc" | "no" | "al"
+            );
+        if !is_abbrev {
+            sentence_end = Some(idx);
+            break;
+        }
+    }
+    let first_sentence = sentence_end.map(|i| &trimmed[..=i]).unwrap_or(trimmed);
+    if first_sentence.chars().count() <= 180 {
+        first_sentence.to_string()
+    } else {
+        let mut s: String = first_sentence.chars().take(177).collect();
+        s.push_str("...");
+        s
+    }
+}
+
 fn hit_to_json(hit: &crate::backends::discovery::SearchHit) -> serde_json::Value {
-    json!({
-        "capability_id": hit.card.key,
-        "title": hit.card.title,
-        "category": hit.card.category,
-        "tool": hit.card.tool,
-        "fixed_selectors": hit.card.selectors,
-        "input_scope": hit.card.input_scope,
-        "description": hit.card.description,
-    })
+    let mut obj = serde_json::Map::new();
+    obj.insert("tool".into(), json!(hit.card.tool));
+    obj.insert("title".into(), json!(hit.card.title));
+    if !hit.card.category.is_empty() {
+        obj.insert("category".into(), json!(hit.card.category));
+    }
+    if !hit
+        .card
+        .selectors
+        .as_object()
+        .is_some_and(serde_json::Map::is_empty)
+    {
+        obj.insert("fixed_selectors".into(), hit.card.selectors.clone());
+    }
+    if !hit.card.input_scope.is_empty() {
+        obj.insert("input_scope".into(), json!(hit.card.input_scope));
+    }
+    let note = concise_note(&hit.card.description);
+    if !note.is_empty() {
+        obj.insert("note".into(), json!(note));
+    }
+    serde_json::Value::Object(obj)
 }
 
 #[cfg(test)]
@@ -373,7 +410,7 @@ mod tests {
         )
         .await
         .expect("valid search");
-        let sc = ok.structured_content.expect("structured content");
+        let sc = crate::output::result_json(&ok).expect("json body");
         assert_eq!(sc["status"], "matched");
         assert_eq!(sc["matches"][0]["tool"], "get_orthologs");
 
@@ -390,7 +427,7 @@ mod tests {
         )
         .await
         .expect("no_match is still Ok envelope");
-        let sc = miss.structured_content.expect("structured content");
+        let sc = crate::output::result_json(&miss).expect("json body");
         assert_eq!(sc["status"], "no_match");
         assert!(sc["matches"].as_array().unwrap().is_empty());
 
@@ -422,18 +459,18 @@ mod tests {
     #[test]
     fn build_discovery_response_truncates_whole_matches_preserving_selectors() {
         use crate::backends::discovery::{RetrievalMode, SearchHit, SearchOutcome};
-        let huge_desc = "d".repeat(90_000);
+        let huge_title = "t".repeat(90_000);
         let selectors = json!({"mode": "precomputed_files", "files": ["a", "b", "c", "d"]});
         let hits: Vec<SearchHit> = (0..4)
             .map(|i| SearchHit {
                 card: CapabilityCard {
                     key: format!("card.{i}"),
-                    title: format!("Card {i}"),
+                    title: format!("Card {i} {huge_title}"),
                     category: "Reports".into(),
                     tool: "batch_download".into(),
                     selectors: selectors.clone(),
                     input_scope: "FBgn".into(),
-                    description: huge_desc.clone(),
+                    description: "Short note.".into(),
                     topics: vec![],
                     shape: "rows".into(),
                 },
@@ -446,7 +483,7 @@ mod tests {
             matches: hits,
         };
         let res = build_discovery_response("FB_TEST", &outcome).expect("response builds");
-        let sc = res.structured_content.expect("structured content");
+        let sc = crate::output::result_json(&res).expect("json body");
         assert_eq!(sc["truncated"], json!(true));
         let arr = sc["matches"].as_array().unwrap();
         assert!(
@@ -456,6 +493,19 @@ mod tests {
         );
         for item in arr {
             assert_eq!(item["fixed_selectors"], selectors);
+            assert_eq!(item["category"], "Reports");
         }
+    }
+
+    #[test]
+    fn concise_note_does_not_split_on_species_or_latin_abbreviations() {
+        assert_eq!(
+            concise_note("Find D. melanogaster genes matching RNA-seq criteria. Second sentence."),
+            "Find D. melanogaster genes matching RNA-seq criteria."
+        );
+        assert_eq!(
+            concise_note("Convert e.g. Release 5 to Release 6 coordinates. Extra details."),
+            "Convert e.g. Release 5 to Release 6 coordinates."
+        );
     }
 }

@@ -86,29 +86,44 @@ impl Span {
     }
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn is_zero_usize(n: &usize) -> bool {
+    *n == 0
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct MappedBlock {
     pub from: Span,
     pub to: Span,
+    #[serde(skip_serializing_if = "is_false")]
     pub strand_flipped: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Conversion {
     pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<Span>,
     /// Bases in the input range.
     pub from_length: u64,
     /// Bases in the converted range; differs from `from_length` when the range spans a region of change.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub to_length: Option<u64>,
     /// For `mapped`: the ends' blocks are on the minus strand of the target, so the range is reversed.
     /// For `partial`: any overlapping block is on the minus strand; read each block's own `strand_flipped`.
+    #[serde(skip_serializing_if = "is_false")]
     pub strand_flipped: bool,
+    #[serde(skip_serializing_if = "is_zero_usize")]
     pub regions_spanned: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<MappedBlock>,
     /// Resume this same input at the next overlapping block.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_block_offset: Option<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }
 

@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -16,11 +17,17 @@ async fn gene_default_sections() {
     assert_eq!(sec["location"]["strand"], 1);
     assert_eq!(sec["location"]["start"], 3134870);
     assert_eq!(sec["location"]["end"], 3172221);
-    assert!(
+    assert_eq!(
         sec["go_summary"]["biological_process"]
             .as_array()
             .unwrap()
-            .len()
+            .len(),
+        5
+    );
+    assert!(
+        sec["go_summary"]["totals"]["biological_process"]
+            .as_u64()
+            .unwrap()
             > 5
     );
     assert!(sec["stock_count"].as_u64().unwrap() > 0);
@@ -135,7 +142,7 @@ async fn unknown_section_is_invalid_input() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -237,7 +244,7 @@ async fn reference_pages_cover_the_database_list() {
             if item["id"] == "FBrf0056686" {
                 assert_eq!(item["is_obsolete"], true);
             } else if item["id"] == "FBrf0217757" {
-                assert_eq!(item["is_obsolete"], false);
+                assert!(!item["is_obsolete"].as_bool().unwrap_or(false));
             }
         }
         ids.extend(
@@ -296,10 +303,7 @@ async fn reference_pages_cover_the_database_list() {
 
     args["sections"] = json!(["references", "identity"]);
     let invalid = call_raw(&c, "get_report", args).await.unwrap();
-    assert_eq!(
-        invalid.structured_content.unwrap()["error"],
-        "invalid_input"
-    );
+    assert_eq!(invalid.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -311,7 +315,7 @@ async fn allele_pages_preserve_existing_order_and_finish() {
             .unwrap();
     tokio::spawn(connection);
     let id = "FBgn0004647";
-    let expected: Vec<(String, Option<bool>, Option<bool>)> = db
+    let expected: Vec<(String, bool, bool)> = db
         .query(
             "select a.fbal_id, a.is_alleleof, a.gene_is_regulatory_region
              from gene.allele a join feature g on g.feature_id = a.gene_id
@@ -321,7 +325,13 @@ async fn allele_pages_preserve_existing_order_and_finish() {
         .await
         .unwrap()
         .iter()
-        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .map(|row| {
+            (
+                row.get::<_, String>(0),
+                row.get::<_, Option<bool>>(1).unwrap_or(false),
+                row.get::<_, Option<bool>>(2).unwrap_or(false),
+            )
+        })
         .collect();
     assert!(expected.len() > 100);
 
@@ -336,8 +346,8 @@ async fn allele_pages_preserve_existing_order_and_finish() {
                 .map(|item| {
                     (
                         item["id"].as_str().unwrap().to_owned(),
-                        item["is_alleleof"].as_bool(),
-                        item["gene_is_regulatory_region"].as_bool(),
+                        item["is_alleleof"].as_bool().unwrap_or(false),
+                        item["gene_is_regulatory_region"].as_bool().unwrap_or(false),
                     )
                 })
                 .collect();
@@ -368,8 +378,8 @@ async fn allele_pages_preserve_existing_order_and_finish() {
             assert_eq!(row["id"], allele);
             assert_eq!(page["next_offset"], offset + 1);
             roles.push((
-                row["is_alleleof"].as_bool().unwrap(),
-                row["gene_is_regulatory_region"].as_bool().unwrap(),
+                row["is_alleleof"].as_bool().unwrap_or(false),
+                row["gene_is_regulatory_region"].as_bool().unwrap_or(false),
             ));
         }
         roles.sort_unstable();
@@ -438,11 +448,30 @@ async fn curated_expression_preserves_cited_rows_through_report_paging() {
     assert_eq!(first["id"], "FBgn0004647");
     assert_eq!(first["resolved_from"], "FBgn0000311");
     let page = &first["sections"]["expression"];
-    assert_eq!(page["items"], json!(rows[..2]));
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["category"], "transcript");
+    assert_eq!(items[0]["kind"], "description");
+    assert_eq!(items[0]["value"]["text"], "x".repeat(135_000));
+    assert_eq!(items[0]["references"], json!([source]));
+    assert_eq!(items[1]["category"], "polypeptide");
+    assert_eq!(items[1]["assay"], "immunolocalization");
+    assert_eq!(items[1]["stage"]["text"], "embryonic stage 16");
+    assert_eq!(items[1]["anatomy"]["text"], "hindgut boundary cell");
+    assert_eq!(items[1]["anatomy"]["ids"], json!(["FBbt:00047162"]));
+    assert_eq!(items[1]["references"], json!([source]));
     assert_eq!(page["next_offset"], 2);
     assert_eq!(page["has_more"], true);
     let last = call(&c, "get_report", args("FBgn0004647", 2)).await;
-    assert_eq!(last["sections"]["expression"]["items"], json!(rows[2..]));
+    let last_items = last["sections"]["expression"]["items"].as_array().unwrap();
+    assert_eq!(last_items.len(), 1);
+    assert_eq!(last_items[0]["category"], "reporter");
+    assert_eq!(
+        last_items[0]["reporters"],
+        json!([{"id":"FBti0143903","label":"reporter"}])
+    );
+    assert_eq!(last_items[0]["anatomy"]["text"], "y".repeat(135_000));
+    assert_eq!(last_items[0]["references"], json!([source]));
     assert_eq!(
         last["sections"]["expression"]["next_offset"],
         serde_json::Value::Null

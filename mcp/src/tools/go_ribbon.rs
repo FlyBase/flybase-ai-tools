@@ -4,6 +4,7 @@ use crate::{
     limits::{Limits, MAX_JSON_BYTES},
     output::{Envelope, complete},
     server::FlyBaseServer,
+    tools::resolve::{looks_like_fb_id, normalize_fb_prefix, resolve_symbols_batch},
 };
 use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
@@ -30,13 +31,13 @@ const ASPECTS: [(&str, &str); 3] = [
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoRibbonParams {
-    /// One to 100 exact FlyBase gene IDs (FBgn) indexed by the ribbon. Repeated IDs keep their first position.
+    /// 1–100 FlyBase gene IDs (FBgn) or unambiguous Dmel gene symbols.
     #[schemars(length(min = 1, max = 100))]
     pub ids: Vec<String>,
-    /// Number of unique genes to skip. Use the same ids and the returned next_offset to continue.
+    /// Unique genes to skip (follow next_offset with the same ids).
     #[schemars(range(max = 100))]
     pub offset: Option<usize>,
-    /// Maximum genes per page (default 10, min 1, max 100). Whole gene rows may use a smaller page to fit.
+    /// Max genes per page (default 10, max 100).
     #[schemars(range(min = 1, max = 100))]
     pub limit: Option<usize>,
 }
@@ -270,7 +271,7 @@ fn ribbon_page(ribbon: &Ribbon, offset: usize, limit: usize) -> ToolResult<&[Sub
 impl FlyBaseServer {
     #[tool(
         name = "go_ribbon",
-        description = "Compare selected genes using the FlyBase GO Ribbon Stack. Pass 1–100 exact FBgn gene IDs. Returns the native slim categories for molecular function, biological process and cellular component, with native annotation counts in nb_annotations and explicit zero-count cells. The parallel term ID and name arrays preserve native order and may include a leading count summary. If an ID is absent from the ribbon index, FlyBase cannot compute the requested stack. Use next_offset with the same IDs to page complete gene rows. For evidence on individual GO annotations, use get_report with sections=[go_full]."
+        description = "Compare 1–100 genes using the FlyBase GO Ribbon Stack (FBgn IDs or unambiguous Dmel gene symbols). Returns goslim_flybase categories (MF/BP/CC) and per-gene annotation counts; page with next_offset. For individual GO annotation evidence, use get_report(sections=[\"go_full\"])."
     )]
     pub async fn go_ribbon(
         &self,
@@ -278,7 +279,61 @@ impl FlyBaseServer {
     ) -> Result<CallToolResult, ErrorData> {
         let started = std::time::Instant::now();
         let result = async {
-            let ids = selection(p.ids)?;
+            if p.ids.is_empty() || p.ids.len() > MAX_IDS {
+                return Err(invalid("ids", "choose between 1 and 100 FlyBase gene IDs"));
+            }
+            let mut normalized = Vec::with_capacity(p.ids.len());
+            let mut to_resolve = Vec::new();
+            for raw in p.ids {
+                let trimmed = raw.trim();
+                let norm = normalize_fb_prefix(trimmed).into_owned();
+                let is_valid_fbgn = norm
+                    .strip_prefix("FBgn")
+                    .is_some_and(|d| d.len() == 7 && d.bytes().all(|b| b.is_ascii_digit()));
+                if is_valid_fbgn {
+                    normalized.push((norm, true));
+                } else if looks_like_fb_id(&norm) {
+                    return Err(invalid(
+                        "ids",
+                        "each ID must be FBgn followed by seven digits",
+                    ));
+                } else {
+                    to_resolve.push(trimmed.to_string());
+                    normalized.push((trimmed.to_string(), false));
+                }
+            }
+            let symbol_map = if to_resolve.is_empty() {
+                std::collections::HashMap::new()
+            } else {
+                let _db_permit = self.limits.light(TOOL).await?;
+                resolve_symbols_batch(
+                    &self.chado,
+                    TOOL,
+                    "ids",
+                    &to_resolve,
+                    Some("Dmel"),
+                    Some(&["gene"]),
+                    false,
+                )
+                .await?
+            };
+            let mut resolved_ids = Vec::with_capacity(normalized.len());
+            for (item, is_fbgn) in normalized {
+                if is_fbgn {
+                    resolved_ids.push(item);
+                } else {
+                    let fbgn = symbol_map.get(&item).cloned().ok_or_else(|| {
+                        ToolError::NotFound {
+                            tool: TOOL,
+                            message: format!(
+                                "no unique D. melanogaster gene matched '{item}'; pass an FBgn ID or resolve first"
+                            ),
+                        }
+                    })?;
+                    resolved_ids.push(fbgn);
+                }
+            }
+            let ids = selection(resolved_ids)?;
             let offset = p.offset.unwrap_or(0);
             if offset > ids.len() {
                 return Err(invalid(

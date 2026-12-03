@@ -4,7 +4,7 @@ use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{chado::Chado, species::normalize_species},
     error::{ToolError, ToolResult},
-    limits::{MAX_BATCH, MAX_JSON_BYTES},
+    limits::MAX_JSON_BYTES,
     output::{Envelope, complete},
     server::FlyBaseServer,
     tools::resolve::{
@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 use tokio_postgres::{Row, types::ToSql};
 
 const MAX_VALIDATE_IDS: usize = 50_000;
+const DEFAULT_PAGE_ROWS: usize = 50;
 const MAX_PAGE_ROWS: usize = 1_000;
 const MAX_CANDIDATE_ROWS: i64 = 25_000;
 
@@ -36,29 +37,26 @@ pub enum ValidationMode {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValidateParams {
-    /// Standard validation (default) or the FlyBase website ID Validator.
+    /// standard (default) or website (FlyBase website ID Validator).
     #[serde(default)]
     pub mode: ValidationMode,
-    /// Website mode only. Set the website’s synonyms and secondary IDs checkbox (default true).
+    /// Website mode: include synonyms and secondary IDs (default true).
     pub include_synonyms: Option<bool>,
-    /// Website mode only. Return non-melanogaster matches (default false).
+    /// Website mode: include non-Dmel matches (default false).
     pub include_non_dmel: Option<bool>,
-    /// Website mode only. Required with a positive offset. Copy report_id from the first page.
+    /// Website mode: report_id from page 1 (required when offset > 0).
     #[schemars(length(min = 32, max = 32))]
     pub report_id: Option<String>,
-    /// Up to 50,000 standard inputs or 1,000 website tokens in output order. Resend the same list for each page (the HTTP request limit is 1 MiB).
-    /// Standard mode supports FlyBase IDs, exact symbols or full names, and external IDs.
-    /// Website mode accepts single ID or symbol tokens of up to 200 UTF-8 bytes.
+    /// IDs, exact symbols/full names, or external IDs (up to 50,000 standard; 1,000 website).
     #[schemars(length(min = 1, max = 50000))]
     pub ids: Vec<String>,
-    /// Standard mode only. Keep only matches of this data class (for example gene when a UniProt accession also maps to polypeptides).
+    /// Standard mode: restrict matches to one data class (e.g. gene).
     pub target_class: Option<DataClass>,
-    /// Standard mode only. Species for symbol matching (default any).
+    /// Standard mode: species code for symbol matching (default any).
     pub species: Option<String>,
-    /// Zero-based index of the first input to return. In website mode, start at 0 then page within two minutes.
+    /// Zero-based index of first input to return.
     pub offset: Option<usize>,
-    /// Maximum results per page (1 to 1,000). Defaults to 1,000 in standard mode or 100 in website mode.
-    /// Large results can reduce the number that fit.
+    /// Max results per page (1-1,000; default 50 standard, 100 website).
     #[schemars(range(min = 1, max = 1000))]
     pub limit: Option<usize>,
 }
@@ -105,7 +103,7 @@ impl ValidateParams {
             });
         }
         let offset = self.offset.unwrap_or(0);
-        let limit = self.limit.unwrap_or(MAX_PAGE_ROWS);
+        let limit = self.limit.unwrap_or(DEFAULT_PAGE_ROWS);
         if offset >= total {
             return Err(ToolError::InvalidInput {
                 tool,
@@ -126,7 +124,7 @@ impl ValidateParams {
             species: self.species.as_deref(),
             offset,
             total,
-            paged: total > MAX_BATCH || self.offset.is_some() || self.limit.is_some(),
+            paged: total > limit || self.offset.is_some() || self.limit.is_some(),
         })
     }
 }
@@ -180,7 +178,7 @@ async fn lookup_candidates(
 impl FlyBaseServer {
     #[tool(
         name = "validate_ids",
-        description = "Validate and update up to 50,000 identifiers: FlyBase IDs (including 10-digit sequence feature IDs, secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 500 inputs are paged. Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use mode=website for the FlyBase ID Validator’s ordered report, with up to 1,000 ID or symbol tokens and its synonyms and non-melanogaster options. In website mode, begin at offset 0 and continue with report_id within two minutes. Use resolve for one fuzzy name."
+        description = "Validate and update up to 50,000 identifiers: FlyBase IDs (including 10-digit sequence feature IDs, secondary, split, and obsolete IDs), exact symbols or names, and external IDs (UniProt, GenBank, RefSeq, Entrez Gene, HGNC:n, PubMed). Secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh. Returns one result per input in order, including duplicates. Lists over 50 inputs are paged by default (up to 1,000 per page). Repeat with the same arguments and offset=next_offset until next_offset is null. Counts cover the returned page. Use mode=website for the FlyBase ID Validator’s ordered report, with up to 1,000 ID or symbol tokens and its synonyms and non-melanogaster options. In website mode, begin at offset 0 and continue with report_id within two minutes. Use resolve for one fuzzy name."
     )]
     pub async fn validate_ids(
         &self,
@@ -300,11 +298,24 @@ impl FlyBaseServer {
                     (h.status, h.note.clone())
                 };
                 let symbol = ids.first().and_then(|id| h.symbols.get(*id).cloned().flatten());
-                let row = json!({
-                    "input": input, "current_ids": ids, "symbol": symbol,
-                    "data_class": ids.first().map(|id| class_of(id)), "status": status, "matched_by": if ids.is_empty() { "none" } else { h.matched_by },
-                    "note": note,
-                });
+                let mut obj = serde_json::Map::new();
+                obj.insert("input".into(), json!(input));
+                obj.insert("current_ids".into(), json!(ids));
+                if let Some(sym) = symbol {
+                    obj.insert("symbol".into(), json!(sym));
+                }
+                if let Some(cls) = ids.first().map(|id| class_of(id)) {
+                    obj.insert("data_class".into(), json!(cls));
+                }
+                obj.insert("status".into(), json!(status));
+                obj.insert(
+                    "matched_by".into(),
+                    json!(if ids.is_empty() { "none" } else { h.matched_by }),
+                );
+                if let Some(n) = note {
+                    obj.insert("note".into(), json!(n));
+                }
+                let row = Value::Object(obj);
                 (status, row)
             });
         // Leave room for envelope and page metadata. A result always stays together with all its candidates.

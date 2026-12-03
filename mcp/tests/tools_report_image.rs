@@ -1,4 +1,5 @@
 mod support;
+use support::server::CallResultExt;
 
 use flybase_mcp::{backends::chado::Chado, server::app};
 use serde_json::{Value, json};
@@ -175,7 +176,7 @@ async fn image_report_distinguishes_missing_images_and_missing_projection() {
         ),
     ] {
         let report = call_raw(&client, "get_report", args).await.unwrap();
-        assert_eq!(report.structured_content.unwrap()["error"], code);
+        assert_eq!(report.json()["error"], code);
     }
     server.abort();
 
@@ -191,7 +192,7 @@ async fn image_report_distinguishes_missing_images_and_missing_projection() {
     let report = call_raw(&client, "get_report", json!({"id": "FBim0000001"}))
         .await
         .unwrap();
-    let body: Value = report.structured_content.unwrap();
+    let body: Value = report.json();
     assert_eq!(body["error"], "backend_unavailable");
     server.abort();
 }

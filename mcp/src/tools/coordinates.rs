@@ -198,7 +198,7 @@ fn unsupported_arg(species: &str, from: u8) -> &'static str {
 /// When the envelope dropped conversions to fit the size limit, say in the summary how many are shown.
 /// Conversions keep input order, so the caller can resubmit the rest.
 fn note_truncation(mut r: CallToolResult, requested: usize) -> CallToolResult {
-    let Some(body) = r.structured_content.as_ref() else {
+    let Some(body) = crate::output::result_json(&r) else {
         return r;
     };
     if body["truncated"] != json!(true) {

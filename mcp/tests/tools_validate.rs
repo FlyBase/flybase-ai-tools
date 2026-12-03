@@ -1,6 +1,7 @@
 mod support;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -137,11 +138,11 @@ async fn request_and_pagination_limits() {
     let r = call_raw(&c, "validate_ids", json!({"ids": ids}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "limit_exceeded");
+    assert_eq!(r.json()["error"], "limit_exceeded");
     let r = call_raw(&c, "validate_ids", json!({"ids": []}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     for options in [
         json!({"offset": 1}),
         json!({"limit": 0}),
@@ -150,7 +151,7 @@ async fn request_and_pagination_limits() {
         let mut args = options;
         args["ids"] = json!(["FBgn0004647"]);
         let r = call_raw(&c, "validate_ids", args).await.unwrap();
-        assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+        assert_eq!(r.json()["error"], "invalid_input");
     }
 }
 
@@ -182,7 +183,7 @@ async fn fifty_thousand_inputs_match_unpaged_results() {
     // Duplicate an ambiguous input across an exact page boundary.
     ids[999] = "P07207";
     ids[1000] = "P07207";
-    let mut args = json!({"ids": ids});
+    let mut args = json!({"ids": ids, "limit": 1000});
     let mut seen = 0;
     loop {
         let page = call(&c, "validate_ids", args.clone()).await;
@@ -233,12 +234,11 @@ async fn dense_symbol_lookup_preserves_all_ambiguous_candidates() {
             String::from_utf8(input).unwrap()
         })
         .collect();
-    let mut args = json!({"ids": ids, "species": "Dmel"});
+    let mut args = json!({"ids": ids, "species": "Dmel", "limit": 256});
     let error = call_raw(&c, "validate_ids", args.clone())
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert_eq!(error["error"], "limit_exceeded");
     assert!(error["message"].as_str().unwrap().contains("smaller limit"));
 
@@ -271,7 +271,7 @@ async fn wide_results_resume_at_the_first_unreturned_input() {
     // The pre-existing invalid row echoes the full input. Make 400 rows exceed the JSON envelope.
     let mut ids = vec!["x".repeat(1000); 400];
     ids[0] = "Notch".into();
-    let mut args = json!({"ids": ids});
+    let mut args = json!({"ids": ids, "limit": 400});
     let page = call(&c, "validate_ids", args.clone()).await;
     let rows = page["results"].as_array().unwrap();
     let count = rows.len();
@@ -397,6 +397,6 @@ async fn website_mode_rejects_unusable_requests_before_contacting_the_website() 
         ),
     ] {
         let result = call_raw(&c, "validate_ids", args).await.unwrap();
-        assert_eq!(result.structured_content.unwrap()["error"], code);
+        assert_eq!(result.json()["error"], code);
     }
 }

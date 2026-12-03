@@ -80,7 +80,22 @@ pub async fn client() -> RunningService<RoleClient, ()> {
     client_at(base()).await
 }
 
-/// Call a tool and return its structured content; panics if the tool reported an error.
+/// Parse the JSON payload out of a tool result's text (or structuredContent if present).
+pub fn json_body(r: &rmcp::model::CallToolResult) -> Value {
+    flybase_mcp::output::result_json(r).expect("tool JSON body")
+}
+
+pub trait CallResultExt {
+    fn json(&self) -> Value;
+}
+
+impl CallResultExt for rmcp::model::CallToolResult {
+    fn json(&self) -> Value {
+        json_body(self)
+    }
+}
+
+/// Call a tool and return its JSON body; panics if the tool reported an error.
 pub async fn call(c: &RunningService<RoleClient, ()>, tool: &str, args: Value) -> Value {
     let r = c
         .call_tool(
@@ -90,7 +105,7 @@ pub async fn call(c: &RunningService<RoleClient, ()>, tool: &str, args: Value) -
         .await
         .unwrap();
     assert_ne!(r.is_error, Some(true), "tool error: {:?}", r.content);
-    r.structured_content.unwrap()
+    json_body(&r)
 }
 
 /// Call a tool and return the raw result (for asserting on errors).

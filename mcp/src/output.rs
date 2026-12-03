@@ -37,6 +37,20 @@ pub fn record_call(tool: &'static str, outcome: &'static str, started: Instant) 
         .record(elapsed.as_secs_f64());
 }
 
+/// Extract the JSON body from a tool result (`structured_content` if present, else the JSON
+/// payload inside `content[0].text` after the summary separator `"\n\n"`, or the raw text).
+pub fn result_json(r: &CallToolResult) -> Option<Value> {
+    if let Some(sc) = r.structured_content.as_ref() {
+        return Some(sc.clone());
+    }
+    let text = r.content.first()?.as_text()?.text.as_str();
+    let json_str = match text.rsplit_once("\n\n") {
+        Some((_, rest)) if rest.starts_with('{') => rest,
+        _ => text,
+    };
+    serde_json::from_str(json_str).ok()
+}
+
 /// Turn a handler's outcome into the MCP result and record its metrics. Every tool handler ends here.
 pub fn complete(
     tool: &'static str,
@@ -46,7 +60,7 @@ pub fn complete(
     match res {
         Ok(r) => {
             record_call(tool, "ok", started);
-            if let Some(s) = r.structured_content.as_ref() {
+            if let Some(s) = result_json(&r) {
                 if s.get("truncated").and_then(Value::as_bool) == Some(true) {
                     crate::telemetry::record_response_flag(tool, "truncated");
                 }
@@ -135,7 +149,7 @@ impl Envelope {
         self.data.insert(name.into(), v);
         self
     }
-    /// Build the result. `structured_content` is the body; the text block is the summary, a blank line, and
+    /// Build a text-only MCP result containing the summary, a blank line, and the compact JSON body.
     /// the same body as compact JSON, so clients that read only `content` still get the data.
     /// Arrays are halved until the body JSON fits MAX_JSON_BYTES and the whole text fits twice that.
     pub fn finish(self) -> CallToolResult {
@@ -157,7 +171,9 @@ impl Envelope {
         let mut body = Value::Object(self.data);
         body["tool"] = json!(self.tool);
         body["release"] = json!(self.release);
-        body["links"] = Value::Object(self.links);
+        if !self.links.is_empty() {
+            body["links"] = Value::Object(self.links);
+        }
         body["truncated"] = json!(false);
         let mut summary = self.summary;
         let mut truncated = false;
@@ -177,10 +193,12 @@ impl Envelope {
             summary.push('\n');
             summary.push_str(TRUNCATION_NOTE);
         }
-        let text = format!("{summary}\n\n{compact}");
-        let mut r = CallToolResult::structured(body);
-        r.content = vec![ContentBlock::text(text)];
-        Ok(r)
+        let text = if summary.is_empty() {
+            compact
+        } else {
+            format!("{summary}\n\n{compact}")
+        };
+        Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
     }
 }
 
@@ -196,7 +214,8 @@ mod tests {
             .summary("s")
             .field("sections", json!({"alleles": {"items": big}}))
             .finish();
-        let s = r.structured_content.unwrap();
+        let s = result_json(&r).unwrap();
+        assert!(r.structured_content.is_none());
         assert_eq!(s["truncated"], true);
         assert!(serde_json::to_vec(&s).unwrap().len() <= MAX_JSON_BYTES);
         assert_eq!(s["release"], "FB2026_05");
@@ -208,19 +227,14 @@ mod tests {
             .summary("ok")
             .link("report", report_link("FBgn0004647"))
             .finish();
-        let s = r.structured_content.unwrap();
+        let s = result_json(&r).unwrap();
+        assert!(r.structured_content.is_none());
         assert_eq!(s["truncated"], false);
         assert_eq!(
             s["links"]["report"],
             "https://flybase.org/reports/FBgn0004647"
         );
         assert_eq!(r.content.len(), 1);
-    }
-    /// The text after the first blank line is the structured content, so content-only clients get the data.
-    fn text_json(r: &CallToolResult) -> Value {
-        let text = r.content[0].as_text().unwrap().text.clone();
-        let (_, json) = text.split_once("\n\n").expect("blank line");
-        serde_json::from_str(json).unwrap()
     }
     #[test]
     fn text_block_carries_summary_and_body() {
@@ -230,18 +244,19 @@ mod tests {
             .finish();
         let text = r.content[0].as_text().unwrap().text.clone();
         assert!(text.starts_with("two lines\nof summary\n\n{"));
-        assert_eq!(text_json(&r), *r.structured_content.as_ref().unwrap());
+        let s = result_json(&r).unwrap();
+        assert_eq!(s["n"], 1);
+        assert!(s.get("links").is_none());
     }
     #[test]
-    fn truncated_text_block_matches_structured_content_and_fits() {
+    fn truncated_text_block_fits() {
         let big: Vec<Value> = (0..200_000).map(|i| json!({"i": i})).collect();
         let r = Envelope::new("t", "r")
             .summary("s")
             .field("items", json!(big))
             .finish();
-        let s = r.structured_content.clone().unwrap();
+        let s = result_json(&r).unwrap();
         assert_eq!(s["truncated"], true);
-        assert_eq!(text_json(&r), s);
         let text = &r.content[0].as_text().unwrap().text;
         assert!(text.starts_with("s\n(Result truncated"), "{}", &text[..80]);
         assert!(text.len() <= 2 * MAX_JSON_BYTES);
@@ -253,5 +268,15 @@ mod tests {
             cv_term_link("GO:0008150"),
             "https://flybase.org/cgi-bin/cvreport.pl?id=GO:0008150"
         );
+    }
+
+    #[test]
+    fn result_json_survives_blank_line_in_summary() {
+        let r = Envelope::new("search", "FB_TEST")
+            .summary("No matches for \"alpha\n\nbeta\".")
+            .field("hits", json!([]))
+            .finish();
+        let body = result_json(&r).expect("parses JSON after final separator");
+        assert_eq!(body["hits"], json!([]));
     }
 }

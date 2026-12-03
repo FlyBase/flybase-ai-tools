@@ -16,13 +16,13 @@ const TOOL: &str = "get_term";
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum AnnotationView {
-    /// Named exact-term posting fields with record counts by FlyBase record class.
+    // Named exact-term posting fields with record counts by FlyBase record class.
     DirectFields,
-    /// Exact-term statement groups, including compound and qualified annotation headings.
+    // Exact-term statement groups, including compound and qualified annotation headings.
     Statements,
-    /// Page report IDs from one annotation_key and record_class returned by the other views.
+    // Page report IDs from one annotation_key and record_class returned by the other views.
     Records,
-    /// Chado GO gene annotation rows, including publications, evidence, qualifiers and NOT polarity.
+    // Chado GO gene annotation rows, including publications, evidence, qualifiers and NOT polarity.
     GoEvidence,
 }
 

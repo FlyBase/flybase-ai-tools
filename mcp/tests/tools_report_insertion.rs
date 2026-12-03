@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -122,7 +123,7 @@ async fn unknown_prefix_is_invalid_input() {
     let r = call_raw(&c, "get_report", json!({"id": "FBxx0000001"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]

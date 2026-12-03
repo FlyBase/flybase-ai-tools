@@ -22,10 +22,12 @@ for b in "$TMP"/batch.*; do
     '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "convert_coordinates", arguments: {coordinates: $coords[0]}}}' > "$TMP/req.json"
   curl -fsS --max-time 120 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
     --data-binary @"$TMP/req.json" "$BASE/mcp" > "$TMP/resp.json"
+  # Extract the JSON body from the text block (or structuredContent for older servers).
   # A truncated response would leave got.txt short and misalign every later line.
-  jq -e '.result.structuredContent.truncated == false' "$TMP/resp.json" > /dev/null \
+  BODY_JQ='(.result.structuredContent // (.result.content[0].text | split("\n\n") | last | fromjson))'
+  jq -e "$BODY_JQ | .truncated == false" "$TMP/resp.json" > /dev/null \
     || { echo "response for $(basename "$b") is truncated or malformed; lower the batch size" >&2; exit 1; }
-  jq -r '.result.structuredContent.conversions[] | if .status == "mapped" then "\(.to.chromosome):\(.to.start)" else "?" end' "$TMP/resp.json" >> "$TMP/got.txt"
+  jq -r "$BODY_JQ | .conversions[] | if .status == \"mapped\" then \"\(.to.chromosome):\(.to.start)\" else \"?\" end" "$TMP/resp.json" >> "$TMP/got.txt"
 done
 paste "$TMP/in.txt" "$TMP/expected.txt" "$TMP/got.txt" > "$TMP/all.tsv"
 agree=$(awk -F'\t' '$2 == $3' "$TMP/all.tsv" | wc -l)

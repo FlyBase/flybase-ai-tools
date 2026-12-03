@@ -28,4 +28,4 @@ with pairs as (
 select ortholog_id, symbol, species, detail, hgnc, score, omim_phenotypes
 from pairs
 where ($3::int is null or score >= $3::int) and (not $4::bool or best)
-order by score desc nulls last, species, symbol limit 1001
+order by score desc nulls last, species, symbol, ortholog_id limit 1001

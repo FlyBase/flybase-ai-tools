@@ -68,17 +68,21 @@ homolog_species! {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomologParams {
-    /// One gene symbol or identifier accepted by the selected FlyBase Homologs input species.
+    /// Gene symbol or identifier in `input_species`.
     query: String,
-    /// Species in which to look up the input gene.
+    /// Input gene species.
     input_species: Species,
-    /// Distinct target species to search. Omit to use the website's default species selection.
+    /// Target species (omit for website defaults).
     output_species: Option<Vec<Species>>,
-    /// Exclude DIOPT scores below 3 using the website's weak-score control.
+    /// Exclude DIOPT scores below 3 (default true).
     exclude_weak: Option<bool>,
-    /// Number of result rows to skip. Resend the same search settings to continue.
+    /// Include DIOPT algorithm names per row (default false).
+    include_methods: Option<bool>,
+    /// Include external alignment/reverse/report URLs per row (default false).
+    include_links: Option<bool>,
+    /// Rows to skip (resend same settings to continue).
     offset: Option<u32>,
-    /// Maximum rows on this page. Defaults to 25 and accepts up to 100.
+    /// Max rows per page (default 25, max 100).
     limit: Option<u32>,
 }
 
@@ -118,7 +122,7 @@ impl HomologForm {
             query: query.into(),
             input_species: params.input_species,
             output_species,
-            exclude_weak: params.exclude_weak.unwrap_or(false),
+            exclude_weak: params.exclude_weak.unwrap_or(true),
         })
     }
 
@@ -176,7 +180,7 @@ static CACHE: LazyLock<HomologCache> = LazyLock::new(|| {
 impl FlyBaseServer {
     #[tool(
         name = "search_homologs",
-        description = "Search the FlyBase Homologs tab by gene symbol or identifier in one of its twelve input species. Select output species and optionally exclude DIOPT scores below 3. Returns paged pair rows in website order with scores, best-match flags, algorithm sources, report links, reverse searches, alignments, transgene links and a native TSV download link."
+        description = "Search FlyBase DIOPT Homologs across 12 species (default exclude_weak=true). Returns scores, max_score fractions, and best-match flags; pass include_methods=true or include_links=true for algorithm lists and external alignment URLs."
     )]
     pub async fn search_homologs(
         &self,
@@ -204,14 +208,53 @@ impl FlyBaseServer {
                 })?
             };
             let limit = clamp_limit(params.limit) as usize;
+            let include_methods = params.include_methods.unwrap_or(false);
+            let include_links = params.include_links.unwrap_or(false);
             let mut bytes = 0;
             let mut matches = Vec::new();
+            let mut shared_query_gene: Option<Value> = None;
+            let mut all_same_query = true;
             for pair in results.matches.iter().skip(offset).take(limit) {
-                bytes += pair.len() + 1;
+                let mut row = serde_json::from_str::<Value>(pair).map_err(|_| unavailable())?;
+                if let Some(obj) = row.as_object_mut() {
+                    if !include_methods {
+                        obj.remove("methods");
+                    }
+                    if !include_links {
+                        obj.remove("alignment");
+                        obj.remove("reverse_search");
+                        obj.remove("transgene_in_fly");
+                        obj.remove("gene_reports");
+                        if let Some(target) =
+                            obj.get_mut("target_gene").and_then(Value::as_object_mut)
+                        {
+                            target.remove("gene_reports");
+                        }
+                        if let Some(qg) = obj.get_mut("query_gene").and_then(Value::as_object_mut) {
+                            qg.remove("gene_reports");
+                        }
+                    }
+                    if let Some(qg) = obj.get("query_gene") {
+                        match &shared_query_gene {
+                            None => shared_query_gene = Some(qg.clone()),
+                            Some(prev) if prev != qg => all_same_query = false,
+                            _ => {}
+                        }
+                    }
+                }
+                let row_len = row.to_string().len() + 1;
+                bytes += row_len;
                 if bytes > PAGE_BYTES {
                     break;
                 }
-                matches.push(serde_json::from_str::<Value>(pair).map_err(|_| unavailable())?);
+                matches.push(row);
+            }
+            if all_same_query && shared_query_gene.is_some() {
+                for row in &mut matches {
+                    if let Some(obj) = row.as_object_mut() {
+                        obj.remove("query_gene");
+                    }
+                }
             }
             let total = results.matches.len();
             let end = offset + matches.len();
@@ -226,6 +269,9 @@ impl FlyBaseServer {
                 .field("offset", json!(offset))
                 .field("next_offset", json!((end < total).then_some(end)))
                 .field("matches", json!(matches));
+            if all_same_query && let Some(qg) = shared_query_gene {
+                envelope = envelope.field("query_gene", qg);
+            }
             if let Some(url) = website::tsv_link(&form, &results.output_species) {
                 envelope = envelope.link("native_tsv", url);
             }

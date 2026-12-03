@@ -6,7 +6,7 @@ use crate::{
     report::{ReportType, SectionCtx, group::Group, strip_markup},
     server::FlyBaseServer,
     tools::{
-        resolve::{normalize_fb_prefix, resolve_ids},
+        resolve::{looks_like_fb_id, normalize_fb_prefix, resolve_ids, resolve_symbol_to_id},
         search::MAX_OFFSET,
     },
 };
@@ -20,11 +20,11 @@ use serde_json::{Map, Value, json};
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GroupsParams {
-    /// A gene (FBgn) for its groups and pathways, or a gene group or pathway (FBgg) for its members and hierarchy.
+    /// Gene (FBgn or unambiguous Dmel symbol) or gene group/pathway ID (FBgg).
     pub id: String,
-    /// Max members to list for a group (default 25, max 100).
+    /// Max members for a group (default 25, max 100).
     pub limit: Option<u32>,
-    /// Group members to skip; offset + limit may not exceed 10,000.
+    /// Group members to skip (offset + limit <= 10,000).
     pub offset: Option<u32>,
 }
 
@@ -32,7 +32,7 @@ pub struct GroupsParams {
 impl FlyBaseServer {
     #[tool(
         name = "get_gene_groups_and_pathways",
-        description = "For a gene: the FlyBase gene groups and signaling pathways it belongs to. For a gene group or pathway ID (FBgg): its description, members, and parent and child groups. Use when a question is about families, complexes, or pathways; use get_report with an FBgg for references and GO terms too."
+        description = "For a gene (FBgn or unambiguous Dmel symbol): its gene groups and signaling pathways. For an FBgg group/pathway: description, members, and hierarchy."
     )]
     pub async fn get_gene_groups_and_pathways(
         &self,
@@ -56,14 +56,40 @@ impl FlyBaseServer {
 
     async fn groups_impl(&self, p: GroupsParams) -> ToolResult<CallToolResult> {
         const T: &str = "get_gene_groups_and_pathways";
-        let input = normalize_fb_prefix(p.id.trim()).into_owned();
-        if !(input.starts_with("FBgn") || input.starts_with("FBgg")) || input.len() != 11 {
-            return Err(ToolError::InvalidInput {
-                tool: T,
-                arg: "id",
-                message: format!("'{input}' must be a gene (FBgn) or gene group (FBgg) ID"),
-            });
-        }
+        let raw = normalize_fb_prefix(p.id.trim()).into_owned();
+        let input = if looks_like_fb_id(&raw) {
+            if !(raw.starts_with("FBgn") || raw.starts_with("FBgg")) || raw.len() != 11 {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "id",
+                    message: format!("'{raw}' must be a gene (FBgn) or gene group (FBgg) ID"),
+                });
+            }
+            raw
+        } else {
+            match resolve_symbol_to_id(
+                &self.chado,
+                T,
+                "id",
+                &raw,
+                Some("Dmel"),
+                Some(&["gene", "gene_group"]),
+                false,
+            )
+            .await?
+            {
+                Some(resolved) => resolved,
+                None => {
+                    return Err(ToolError::InvalidInput {
+                        tool: T,
+                        arg: "id",
+                        message: format!(
+                            "'{raw}' must be a gene (FBgn), gene group (FBgg), or unambiguous Dmel symbol"
+                        ),
+                    });
+                }
+            }
+        };
         let st = resolve_ids(&self.chado, T, std::slice::from_ref(&input))
             .await?
             .remove(0);
@@ -97,6 +123,7 @@ impl FlyBaseServer {
             limit,
             fetch: limit + 1,
             offset,
+            default_overview: false,
         };
         if id.starts_with("FBgg") {
             let rt = Group;
@@ -138,7 +165,7 @@ impl FlyBaseServer {
                 json!({
                     "id": gid, "symbol": r.get::<_, Option<String>>("symbol"), "name": r.get::<_, Option<String>>("name"),
                     "is_pathway": r.get::<_, Option<bool>>("is_pathway").unwrap_or(false),
-                    "membership": r.get::<_, String>("membership"), "link": report_link(&gid),
+                    "membership": r.get::<_, String>("membership"),
                 })
             })
             .collect();

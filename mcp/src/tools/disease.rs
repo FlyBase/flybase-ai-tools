@@ -13,7 +13,7 @@ use crate::{
     server::FlyBaseServer,
     tools::{
         entities::MAX_HITS,
-        resolve::{normalize_fb_prefix, resolve_ids},
+        resolve::{looks_like_fb_id, normalize_fb_prefix, resolve_ids, resolve_symbol_to_id},
         search::MAX_OFFSET,
     },
 };
@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiseaseParams {
-    /// A gene (FBgn), allele (FBal), human disease model entry (FBhh), or Disease Ontology term (DOID:162).
+    /// Gene (FBgn), allele (FBal), disease model (FBhh), DOID term (DOID:162), or unambiguous Dmel gene/allele symbol.
     pub id: String,
     /// Items per paged list (default 25, max 100).
     pub limit: Option<u32>,
@@ -35,8 +35,6 @@ pub struct DiseaseParams {
     pub offset: Option<u32>,
 }
 
-/// One annotation (disease/allele_annotations.sql) in the shape shared with the DOID branch: one item per
-/// annotation, so `reference` is set and `reference_count` is 1; a negated annotation's qualifiers start with `NOT`.
 fn annotation_row(r: &tokio_postgres::Row) -> Value {
     let id: String = r.get("allele_id");
     let qualifiers = match (
@@ -47,19 +45,28 @@ fn annotation_row(r: &tokio_postgres::Row) -> Value {
         (true, None) => Some("NOT".to_string()),
         (false, q) => q,
     };
-    json!({
-        "allele_id": id, "allele_symbol": r.get::<_, Option<String>>("allele_symbol").map(|s| strip_markup(&s)),
-        "term_id": r.get::<_, String>("term_id"), "disease": r.get::<_, String>("disease"), "qualifiers": qualifiers,
-        "evidence": r.get::<_, Option<String>>("evidence").map(|s| strip_markup(&s)),
-        "reference": r.get::<_, String>("reference"), "reference_count": 1, "link": report_link(&id),
-    })
+    let mut obj = Map::new();
+    obj.insert("allele_id".into(), json!(id));
+    if let Some(s) = r.get::<_, Option<String>>("allele_symbol") {
+        obj.insert("allele_symbol".into(), json!(strip_markup(&s)));
+    }
+    obj.insert("term_id".into(), json!(r.get::<_, String>("term_id")));
+    obj.insert("disease".into(), json!(r.get::<_, String>("disease")));
+    if let Some(q) = qualifiers {
+        obj.insert("qualifiers".into(), json!(q));
+    }
+    if let Some(ev) = r.get::<_, Option<String>>("evidence") {
+        obj.insert("evidence".into(), json!(strip_markup(&ev)));
+    }
+    obj.insert("reference".into(), json!(r.get::<_, String>("reference")));
+    Value::Object(obj)
 }
 
 #[tool_router(router = tool_router_disease, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
         name = "get_disease_models",
-        description = "Human disease models: for a gene or allele, its Disease Ontology annotations with qualifiers (model of, ameliorates, exacerbates), evidence, and references, plus disease-variant alleles (first page only) and the FlyBase disease model entries (FBhh) that cite it; for an FBhh entry, its human gene, DO terms, fly models, and variants; for a DOID term, the entries and alleles annotated to it or its descendants. Use for disease questions; use get_orthologs for the human gene itself."
+        description = "Human disease models for a gene, allele (ID or unambiguous Dmel symbol), FBhh entry, or DOID term: Disease Ontology annotations, qualifiers, evidence, references, disease-variant alleles, and FBhh entries. Use get_orthologs for human orthologs."
     )]
     pub async fn get_disease_models(
         &self,
@@ -112,15 +119,43 @@ impl FlyBaseServer {
             }
             return self.disease_term(T, db, acc, limit, fetch, offset).await;
         }
-        if !(input.starts_with("FBgn") || input.starts_with("FBal") || input.starts_with("FBhh"))
-            || input.len() != 11
-        {
-            return Err(ToolError::InvalidInput {
-                tool: T,
-                arg: "id",
-                message: format!("'{input}' must be an FBgn, FBal, FBhh, or DOID:n"),
-            });
-        }
+        let input = if looks_like_fb_id(&input) {
+            if !(input.starts_with("FBgn")
+                || input.starts_with("FBal")
+                || input.starts_with("FBhh"))
+                || input.len() != 11
+            {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "id",
+                    message: format!("'{input}' must be an FBgn, FBal, FBhh, or DOID:n"),
+                });
+            }
+            input
+        } else {
+            match resolve_symbol_to_id(
+                &self.chado,
+                T,
+                "id",
+                &input,
+                Some("Dmel"),
+                Some(&["gene", "allele", "disease_model"]),
+                false,
+            )
+            .await?
+            {
+                Some(resolved) => resolved,
+                None => {
+                    return Err(ToolError::InvalidInput {
+                        tool: T,
+                        arg: "id",
+                        message: format!(
+                            "'{input}' must be an FBgn, FBal, FBhh, DOID:n, or unambiguous Dmel symbol"
+                        ),
+                    });
+                }
+            }
+        };
         let st = resolve_ids(&self.chado, T, std::slice::from_ref(&input))
             .await?
             .remove(0);
@@ -145,6 +180,7 @@ impl FlyBaseServer {
             limit,
             fetch,
             offset: 0,
+            default_overview: false,
         };
         let symbol = st
             .symbol
@@ -230,7 +266,7 @@ impl FlyBaseServer {
         let r = ctx.query("disease/gene_fbhh", &[&id]).await?;
         let entries = rows_to_json(&r, |r| {
             let hid: String = r.get("id");
-            json!({"id": hid, "name": r.get::<_, Option<String>>("name"), "role": r.get::<_, Option<String>>("role"), "link": report_link(&hid)})
+            json!({"id": hid, "name": r.get::<_, Option<String>>("name"), "role": r.get::<_, Option<String>>("role")})
         });
         parts.push(format!("{} disease model entr(ies)", entries.len()));
         env = env.field("disease_model_entries", json!(entries));
@@ -304,20 +340,29 @@ impl FlyBaseServer {
         let entries_json = paged(
             rows_to_json(&entries, |r| {
                 let id: String = r.get("id");
-                json!({"id": id, "name": r.get::<_, Option<String>>("name"), "link": report_link(&id)})
+                json!({"id": id, "name": r.get::<_, Option<String>>("name")})
             }),
             limit,
         );
         let alleles_json = paged(
             rows_to_json(&alleles, |r| {
                 let id: String = r.get("id");
-                json!({
-                    "allele_id": id, "allele_symbol": r.get::<_, Option<String>>("symbol").map(|s| strip_markup(&s)),
-                    "term_id": term_json["id"], "disease": term_json["name"],
-                    "qualifiers": r.get::<_, Option<String>>("qualifiers"),
-                    "evidence": r.get::<_, Option<String>>("evidence").map(|s| strip_markup(&s)),
-                    "reference": Value::Null, "reference_count": r.get::<_, i64>("reference_count"), "link": report_link(&id),
-                })
+                let mut obj = Map::new();
+                obj.insert("allele_id".into(), json!(id));
+                if let Some(s) = r.get::<_, Option<String>>("symbol") {
+                    obj.insert("allele_symbol".into(), json!(strip_markup(&s)));
+                }
+                if let Some(q) = r.get::<_, Option<String>>("qualifiers") {
+                    obj.insert("qualifiers".into(), json!(q));
+                }
+                if let Some(ev) = r.get::<_, Option<String>>("evidence") {
+                    obj.insert("evidence".into(), json!(strip_markup(&ev)));
+                }
+                obj.insert(
+                    "reference_count".into(),
+                    json!(r.get::<_, i64>("reference_count")),
+                );
+                Value::Object(obj)
             }),
             limit,
         );

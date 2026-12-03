@@ -42,15 +42,7 @@ fn prometheus() -> Option<metrics_exporter_prometheus::PrometheusHandle> {
     .clone()
 }
 
-pub const INSTRUCTIONS: &str = "FlyBase MCP server. If you are unsure which tool, report section, Batch Download file/field, or expression/genomic option fits a task, call `find_capabilities` with a short plain-language question (100% local); you can also call any direct tool immediately. Start with `resolve` to turn a gene, allele, or other symbol into a FlyBase ID (FBgn..., FBal...); use `validate_ids` for a batch of exact IDs or symbols and `search` for free text. For a list of record IDs, `convert_records` returns related IDs and `record_frequencies` counts field values or returns the members of a category. \
-Use `get_report` with an ID and request only the sections you need; `list_options=true` lists them. `batch_download` returns a table for many IDs. \
-Genome: `get_sequence` (FASTA), `map_features` (what lies in a range), `cytosearch` (cytological bands), `convert_coordinates` (positions between Dmel releases 5 and 6). \
-Vocabularies: `search_vocabulary`, `get_term`, `entities_for_term` with term IDs such as GO:0007219, FBbt:00004729, DOID:162. \
-Homepage data: `get_orthologs`, `search_homologs`, `get_gene_groups_and_pathways`, `get_disease_models`, `get_stocks`, `get_interactions`. \
-Expression: use `find_expression_tools` for same-pattern expression criteria and cited observations. The gene report’s `expression` section returns curated observations and their publications. Gene report options also include FlyAtlas2 and modENCODE RNA-seq profiles, developmental proteome, expression ribbons and testis specificity. `rnaseq_by_region` returns RNA-seq signal for a Dmel interval. Use `rnaseq_profile_search` for RPKM conditions and `rnaseq_similar_genes` for co-expression. Both gene-expression tools accept `list_options=true` to show datasets and samples. \
-BLAST: `blast_submit` returns a job_id and job_token; poll `blast_status`, then `blast_results`. \
-Documentation: `search_wiki` finds FlyBase wiki help pages (what report fields mean, how tools and downloads work); `get_wiki_page` reads one. \
-IDs in results link to https://flybase.org/reports/<id>; cite them. Species are FlyBase abbreviations such as Dmel; call `list_species` for the list. Paged results carry `has_more`; pass `offset` to continue. When a tool has a `list_options` argument, call it with list_options=true before guessing names. If a FlyBase MCP tool appears broken, returns unexpected errors, or the user is stuck or asks how to contact FlyBase for help or new tools, call `get_help` (do not call it proactively after normal successful queries).";
+pub const INSTRUCTIONS: &str = "FlyBase MCP server. Call direct tools immediately when the task is clear; call `find_capabilities` (100% local) only when unsure which specialized tool, report section, Batch Download file/field, or genomic/expression option applies. Most single-entity tools (`get_report`, `get_orthologs`, `get_disease_models`, `get_stocks`, `get_interactions`, `get_gene_groups_and_pathways`, `get_sequence`, `rnaseq_similar_genes`, `go_ribbon`) accept unambiguous Dmel symbols directly or FlyBase IDs; use `resolve` for disambiguation/DOIs/VFB IDs, `validate_ids` for exact ID/symbol batches, and `search` for free text. Conventions: (1) use `list_options=true` to inspect unfamiliar sections, fields, files, tracks, or datasets; (2) follow each tool's continuation fields (`next_offset`, or `offset + limit` while `has_more` is true) with identical inputs; (3) species use FlyBase codes such as `Dmel` (see `list_species`); (4) cite FlyBase IDs as https://flybase.org/reports/<id> and CV terms as https://flybase.org/cgi-bin/cvreport.pl?id=<id>; (5) call `get_help` only on errors, stuck tasks, or user help requests.";
 
 /// What `/health` reads; built in `app` before the MCP factory takes its clones.
 #[derive(Clone)]
@@ -185,7 +177,7 @@ pub struct FlyBaseServer {
 
 impl FlyBaseServer {
     pub fn all_tool_routers() -> ToolRouter<Self> {
-        Self::tool_router_discovery()
+        let mut router = Self::tool_router_discovery()
             + Self::tool_router_species()
             + Self::tool_router_resolve()
             + Self::tool_router_search()
@@ -215,7 +207,9 @@ impl FlyBaseServer {
             + Self::tool_router_rnaseq_region()
             + Self::tool_router_blast()
             + Self::tool_router_wiki()
-            + Self::tool_router_help()
+            + Self::tool_router_help();
+        compact_tool_schemas(&mut router);
+        router
     }
 
     pub fn new(
@@ -293,8 +287,8 @@ impl ServerHandler for FlyBaseServer {
             .get(request.name.as_ref())
             .map(|t| t.name.to_string());
         let tcc = ToolCallContext::new(self, request, context);
-        let result = self.tool_router.call(tcc).await;
-        match (&known_tool, &result) {
+        let mut result = self.tool_router.call(tcc).await;
+        match (&known_tool, &mut result) {
             (None, _) => telemetry::record_protocol_error("unknown_tool", "unknown"),
             (Some(tool), Err(err)) if err.code == ErrorCode::INVALID_PARAMS => {
                 telemetry::record_protocol_error("invalid_params", tool);
@@ -311,10 +305,24 @@ impl ServerHandler for FlyBaseServer {
                 );
             }
             (Some(tool), Ok(CallToolResponse::Complete(res)))
-                if res.is_error == Some(true) && res.structured_content.is_none() =>
+                if res.is_error == Some(true) && !crate::error::is_tool_error(res) =>
             {
                 // rmcp reports tool argument deserialization errors as an unstructured error result.
                 telemetry::record_protocol_error("invalid_params", tool);
+                if tool == "rnaseq_profile_search"
+                    && let Some(orig) = res
+                        .content
+                        .first()
+                        .and_then(|b| b.as_text())
+                        .map(|t| t.text.clone())
+                    && (orig.contains("unknown field `gene`")
+                        || orig.contains("unknown field `id`"))
+                {
+                    let hint = format!(
+                        "{orig} (rnaseq_profile_search finds genes matching expression conditions; for one gene's RNA-seq profile, call get_report with sections=[\"flyatlas2\",\"modencode_development\",\"modencode_tissues\"].)"
+                    );
+                    res.content[0] = rmcp::model::ContentBlock::text(hint);
+                }
             }
             _ => {}
         }
@@ -520,35 +528,33 @@ pub fn app(cfg: &Config, chado: Chado) -> anyhow::Result<Router> {
         wiki: wiki.clone(),
         discovery: discovery.clone(),
     };
-    let factory = move || {
-        let mut server = FlyBaseServer::new(
-            chado.clone(),
-            limits.clone(),
-            release.clone(),
-            caches.clone(),
-            blast.clone(),
-            wiki.clone(),
-        );
-        server.expression = expression.clone();
-        server.blast_catalogue = blast_catalogue.clone();
-        server.bulk_sequence = bulk_sequence.clone();
-        server.variant_consequences = variant_consequences.clone();
-        server.jbrowse_features = jbrowse_features.clone();
-        server.precomputed_files = precomputed_files.clone();
-        server.record_xrefs = record_xrefs.clone();
-        server.reference_ris = reference_ris.clone();
-        server.interaction_network = interaction_network.clone();
-        server.representative_publications = representative_publications.clone();
-        server.expression_tools = expression_tools.clone();
-        server.expression_bins = expression_bins.clone();
-        server.term_memberships = term_memberships.clone();
-        server.release_images = release_images.clone();
-        server.release_terms = release_terms.clone();
-        server.cyto_catalog = cyto_catalog.clone();
-        server.rnaseq_region = rnaseq_region.clone();
-        server.discovery = discovery.clone();
-        Ok(server)
-    };
+    let mut base_server = FlyBaseServer::new(
+        chado.clone(),
+        limits.clone(),
+        release.clone(),
+        caches.clone(),
+        blast.clone(),
+        wiki.clone(),
+    );
+    base_server.expression = expression;
+    base_server.blast_catalogue = blast_catalogue;
+    base_server.bulk_sequence = bulk_sequence;
+    base_server.variant_consequences = variant_consequences;
+    base_server.jbrowse_features = jbrowse_features;
+    base_server.precomputed_files = precomputed_files;
+    base_server.record_xrefs = record_xrefs;
+    base_server.reference_ris = reference_ris;
+    base_server.interaction_network = interaction_network;
+    base_server.representative_publications = representative_publications;
+    base_server.expression_tools = expression_tools;
+    base_server.expression_bins = expression_bins;
+    base_server.term_memberships = term_memberships;
+    base_server.release_images = release_images;
+    base_server.release_terms = release_terms;
+    base_server.cyto_catalog = cyto_catalog;
+    base_server.rnaseq_region = rnaseq_region;
+    base_server.discovery = discovery;
+    let factory = move || Ok(base_server.clone());
     let mcp_cfg = StreamableHttpServerConfig::default()
         .with_allowed_hosts(cfg.allowed_hosts())
         .with_allowed_origins(cfg.allowed_origins())
@@ -604,5 +610,174 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => tracing::info!("received Ctrl-C, shutting down"),
         _ = terminate => tracing::info!("received SIGTERM, shutting down"),
+    }
+}
+
+/// Strip redundant schemars/draft-2020-12 metadata and inline single-use `$defs` across every
+/// registered tool schema once at router construction time.
+fn compact_tool_schemas(router: &mut ToolRouter<FlyBaseServer>) {
+    for route in router.map.values_mut() {
+        let mut obj = (*route.attr.input_schema).clone();
+        compact_schema_root(&mut obj);
+        route.attr.input_schema = Arc::new(obj);
+    }
+}
+
+fn compact_schema_root(root: &mut serde_json::Map<String, serde_json::Value>) {
+    use serde_json::Value;
+    root.remove("$schema");
+    let mut val = Value::Object(std::mem::take(root));
+    strip_schema_noise(&mut val);
+
+    // Inline any `$defs` entry referenced only once so callers do not pay `$ref`/`$defs` overhead.
+    if let Value::Object(map) = &mut val
+        && let Some(Value::Object(mut defs)) = map.remove("$defs")
+    {
+        let mut ref_counts: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        count_refs(&Value::Object(map.clone()), &mut ref_counts);
+        for v in defs.values() {
+            count_refs(v, &mut ref_counts);
+        }
+        let mut single_use = serde_json::Map::new();
+        defs.retain(|k, v| {
+            let key = format!("#/$defs/{k}");
+            if ref_counts.get(&key).copied().unwrap_or(0) <= 1 {
+                single_use.insert(key, v.clone());
+                false
+            } else {
+                true
+            }
+        });
+        if !single_use.is_empty() {
+            let mut body = Value::Object(std::mem::take(map));
+            inline_refs(&mut body, &single_use);
+            if let Value::Object(m) = body {
+                *map = m;
+            }
+            for v in defs.values_mut() {
+                inline_refs(v, &single_use);
+            }
+        }
+        if !defs.is_empty() {
+            map.insert("$defs".into(), Value::Object(defs));
+        }
+    }
+
+    if let Value::Object(m) = val {
+        *root = m;
+    }
+}
+
+fn strip_schema_noise(v: &mut serde_json::Value) {
+    use serde_json::Value;
+    match v {
+        Value::Object(map) => {
+            // Keep validation keywords (`additionalProperties: false`, `minimum`, `maximum`)
+            // aligned with Serde, and strip only non-validating numeric `format` hints.
+            if let Some(Value::String(fmt)) = map.get("format")
+                && matches!(
+                    fmt.as_str(),
+                    "uint"
+                        | "uint8"
+                        | "uint16"
+                        | "uint32"
+                        | "uint64"
+                        | "int8"
+                        | "int16"
+                        | "int32"
+                        | "int64"
+                        | "float"
+                        | "double"
+                )
+            {
+                map.remove("format");
+            }
+            for child in map.values_mut() {
+                strip_schema_noise(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                strip_schema_noise(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn count_refs(v: &serde_json::Value, counts: &mut std::collections::HashMap<String, usize>) {
+    use serde_json::Value;
+    match v {
+        Value::Object(map) => {
+            if let Some(Value::String(r)) = map.get("$ref") {
+                *counts.entry(r.clone()).or_insert(0) += 1;
+            }
+            for child in map.values() {
+                count_refs(child, counts);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                count_refs(item, counts);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn inline_refs(v: &mut serde_json::Value, defs: &serde_json::Map<String, serde_json::Value>) {
+    use serde_json::Value;
+    match v {
+        Value::Object(map) => {
+            if let Some(Value::String(r)) = map.get("$ref").cloned()
+                && let Some(target) = defs.get(&r)
+            {
+                map.remove("$ref");
+                if let Value::Object(target_map) = target {
+                    for (tk, tv) in target_map {
+                        map.entry(tk.clone()).or_insert_with(|| tv.clone());
+                    }
+                }
+                // Recursively inline nested single-use refs inside the just-inlined target.
+                inline_refs(v, defs);
+                return;
+            }
+            for child in map.values_mut() {
+                inline_refs(child, defs);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                inline_refs(item, defs);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_tool_schemas_strips_noise_and_preserves_valid_refs() {
+        let router = FlyBaseServer::all_tool_routers();
+        let tools = router.list_all();
+        assert_eq!(tools.len(), 37);
+        for t in &tools {
+            let s = serde_json::to_string(&t.input_schema).unwrap();
+            assert!(!s.contains("\"$schema\""), "{} kept $schema", t.name);
+            assert!(
+                !s.contains("\"format\":\"uint"),
+                "{} kept numeric format",
+                t.name
+            );
+            assert!(
+                s.contains("\"additionalProperties\":false"),
+                "{} must preserve additionalProperties:false to match Serde deny_unknown_fields",
+                t.name
+            );
+        }
     }
 }

@@ -1,4 +1,6 @@
-use super::{BatchParams, Format, MAX_DOWNLOAD_IDS, MAX_PAGE_ROWS, Mode, TOOL, tsv_line};
+use super::{
+    BatchParams, DEFAULT_PAGE_ROWS, Format, MAX_DOWNLOAD_IDS, MAX_PAGE_ROWS, Mode, TOOL, tsv_line,
+};
 use crate::{
     backends::record_xrefs::{MAX_SCAN_BYTES, RecordXrefs},
     error::{ToolError, ToolResult},
@@ -168,7 +170,7 @@ impl FlyBaseServer {
             });
         }
         let offset = p.offset.unwrap_or(0);
-        let limit = p.limit.unwrap_or(MAX_PAGE_ROWS);
+        let limit = p.limit.unwrap_or(DEFAULT_PAGE_ROWS);
         if offset >= total {
             return Err(invalid("offset", "must identify a row in the input list"));
         }

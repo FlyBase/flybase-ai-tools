@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 /// Review focus 5.
@@ -9,7 +10,7 @@ async fn human_orthologs_carry_scores() {
     let s = call(
         &c,
         "get_orthologs",
-        json!({"id": "FBgn0004647", "species": ["Hsap"], "min_score": 9}),
+        json!({"id": "FBgn0004647", "species": ["Hsap"], "min_score": 9, "include_methods": true}),
     )
     .await;
     assert_eq!(s["query"]["symbol"], "N");
@@ -35,13 +36,7 @@ async fn human_orthologs_carry_scores() {
             .iter()
             .any(|m| m == "OrthoDB")
     );
-    assert_eq!(o[0]["link"], "https://flybase.org/reports/FBog0000245780");
-    let basis = s["score_basis"].as_str().unwrap();
-    assert!(
-        basis.contains("search_homologs")
-            && basis.contains("max_score")
-            && basis.contains("query direction")
-    );
+    assert!(o[0].get("link").is_none());
     assert!(s["diopt_file_loaded"].is_boolean());
 }
 
@@ -79,7 +74,7 @@ async fn all_species_and_best_only() {
     )
     .await;
     assert_eq!(s["count"], s["orthologs"].as_array().unwrap().len());
-    assert_eq!(s["capped"], false);
+    assert_eq!(s["has_more"], false);
     let o = s["orthologs"].as_array().unwrap();
     assert!(o.iter().any(|x| x["species"] == "Mmus"));
     assert!(
@@ -182,17 +177,17 @@ async fn bad_species_and_unknown_gene() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(&c, "get_orthologs", json!({"id": "NO_SUCH_HUMAN_GENE_XYZ"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
     // Non-ASCII input must give a structured error, never a byte-index panic.
     for q in ["HGNCé1", "é", "hgnc:é", "Hsap\\é"] {
         let r = call_raw(&c, "get_orthologs", json!({"id": q}))
             .await
             .unwrap();
-        let e = r.structured_content.unwrap()["error"].clone();
+        let e = r.json()["error"].clone();
         assert!(e == "invalid_input" || e == "not_found", "{q}: {e}");
     }
 }

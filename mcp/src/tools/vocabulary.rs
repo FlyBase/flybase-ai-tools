@@ -4,7 +4,6 @@ mod go_evidence;
 use crate::backends::{cache::ResponseCache, release_terms::ReleaseTerms};
 use crate::{
     error::{ToolError, ToolResult},
-    limits::clamp_limit,
     output::{Envelope, complete, cv_term_link},
     report::{
         ReportType,
@@ -25,25 +24,25 @@ use serde_json::{Map, Value, json};
 #[derive(Deserialize, Serialize, JsonSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Vocabulary {
-    /// Gene Ontology: biological process, molecular function, cellular component.
+    // Gene Ontology: biological process, molecular function, cellular component.
     Go,
-    /// FlyBase anatomy (FBbt).
+    // FlyBase anatomy (FBbt).
     Anatomy,
-    /// FlyBase developmental stages (FBdv).
+    // FlyBase developmental stages (FBdv).
     Development,
-    /// Disease Ontology (DOID).
+    // Disease Ontology (DOID).
     Disease,
-    /// Sequence Ontology (SO).
+    // Sequence Ontology (SO).
     Sequence,
-    /// FlyBase miscellaneous CV (FBcv): phenotypic classes, experimental assays, and so on.
+    // FlyBase miscellaneous CV (FBcv): phenotypic classes, experimental assays, and so on.
     Misc,
-    /// PSI-MI interaction detection methods and roles.
+    // PSI-MI interaction detection methods and roles.
     PsiMi,
-    /// FlyBase stock vocabulary (FBsv).
+    // FlyBase stock vocabulary (FBsv).
     Stock,
-    /// FlyBase release slice of ChEBI Application and Biological Role terms.
+    // FlyBase release slice of ChEBI Application and Biological Role terms.
     Chebi,
-    /// Imaging Methods (FBbi) terms in this FlyBase release.
+    // Imaging Methods (FBbi) terms in this FlyBase release.
     Fbbi,
 }
 
@@ -108,38 +107,37 @@ impl Vocabulary {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchVocabularyParams {
-    /// Free text, at least 2 characters; matches term names and synonyms.
+    /// Free text (>=2 chars; matches term names and synonyms).
     #[serde(default)]
     pub query: String,
-    /// Vocabularies to search (default all). Pass list_options=true to see them.
+    /// Vocabularies to search (default all; use list_options=true to see choices).
     pub vocabularies: Option<Vec<Vocabulary>>,
-    /// Terms to return (default 25, max 100).
+    /// Terms to return (default 10, max 100).
     pub limit: Option<u32>,
-    /// If true, return only the vocabulary names and nothing else.
+    /// List available vocabulary names.
     pub list_options: Option<bool>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetTermParams {
-    /// A vocabulary term ID: GO:0007219, FBbt:00004729, FBcv:0000013, FBdv:00005289, FBsv:0000002, DOID:1289, SO:0000704, FBbi:00000009, CHEBI:50906.
+    /// Vocabulary term ID (e.g. GO:0007219, FBbt:00004729, FBcv:0000013, DOID:1289, SO:0000704, CHEBI:50906).
     pub term_id: String,
-    /// Rows to skip. In a term report this pages children 100 at a time and offset + 100 may not exceed 10,000.
-    /// In an annotation_view follow the returned next_offset.
+    /// Rows to skip (pages children in term report, or rows in annotation_view).
     pub offset: Option<u32>,
-    /// Optional exact-term data: direct_fields, statements, records, or go_evidence. Omit for the term report.
+    /// Exact-term view: direct_fields, statements, records, or go_evidence. Omit for term report.
     annotation_view: Option<AnnotationView>,
-    /// Exact annotation_key from direct_fields or statements. Required in the records view.
+    /// Exact annotation_key from direct_fields/statements (required for records view).
     annotation_key: Option<String>,
-    /// FlyBase class code from a group's record_counts (such as FBgn, FBal, FBig or FBst). Required in the records view.
+    /// FlyBase class code (e.g. FBgn, FBal, FBig, FBst; required for records view).
     record_class: Option<String>,
-    /// Page size for annotation_view (default 25, max 100).
+    /// Page size (default 20 children in term report; default 25 in annotation_view; max 100).
     limit: Option<u32>,
-    /// Optional exact FBgn primary ID for the go_evidence view.
+    /// Optional FBgn primary ID filter for go_evidence view.
     gene_id: Option<String>,
-    /// Optional exact Chado GO qualifier such as involved_in or enables for the go_evidence view.
+    /// Optional Chado GO qualifier (e.g. involved_in, enables) for go_evidence view.
     go_qualifier: Option<String>,
-    /// Optional NOT filter for go_evidence. Omit to return both positive and negated annotations.
+    /// Optional NOT filter for go_evidence view.
     negated: Option<bool>,
 }
 
@@ -148,10 +146,11 @@ struct TermHit {
     id: String,
     name: String,
     vocabulary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     definition: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     synonyms: Option<String>,
     match_kind: String,
-    link: String,
 }
 
 impl TermHit {
@@ -207,7 +206,6 @@ fn release_hits(catalog: &ReleaseTerms, selected: &[Vocabulary], query: &str) ->
                 definition: term.definition.clone(),
                 synonyms,
                 match_kind: kind.into(),
-                link: cv_term_link(id),
             })
         })
         .collect()
@@ -217,7 +215,7 @@ fn release_hits(catalog: &ReleaseTerms, selected: &[Vocabulary], query: &str) ->
 impl FlyBaseServer {
     #[tool(
         name = "search_vocabulary",
-        description = "Search FlyBase controlled vocabularies (GO, anatomy FBbt, development FBdv, disease DOID, sequence SO, miscellaneous FBcv, PSI-MI, stock FBsv, and release-backed ChEBI role and FBbi imaging terms) by term name or synonym. Returns term IDs for get_term. Use when you need the ID of a biological concept rather than a gene or allele."
+        description = "Search FlyBase controlled vocabularies (GO, FBbt, FBdv, DOID, SO, FBcv, PSI-MI, FBsv, ChEBI, FBbi) by name or synonym to get term IDs for get_term or entities_for_term."
     )]
     pub async fn search_vocabulary(
         &self,
@@ -263,7 +261,7 @@ impl FlyBaseServer {
                 message: "must be 2 to 200 characters".into(),
             });
         }
-        let limit = clamp_limit(p.limit);
+        let limit = i64::from(p.limit.unwrap_or(10).clamp(1, 100));
         let filter = p.vocabularies.as_deref().filter(|v| !v.is_empty());
         let selected = filter.unwrap_or(Vocabulary::ALL);
         let use_release = selected.iter().any(|v| v.projected());
@@ -303,7 +301,6 @@ impl FlyBaseServer {
                 terms.extend(rows.iter().map(|r| {
                     let id: String = r.get("term_id");
                     TermHit {
-                        link: cv_term_link(&id),
                         id,
                         name: r.get("name"),
                         vocabulary: r.get("vocabulary"),
@@ -339,14 +336,14 @@ impl FlyBaseServer {
             .field("terms", json!(terms))
             .field("has_more", json!(has_more));
         if let Some(t) = terms.first() {
-            env = env.link("first_term", t.link.clone());
+            env = env.link("first_term", cv_term_link(&t.id));
         }
         Ok(env.finish())
     }
 
     #[tool(
         name = "get_term",
-        description = "Full report for one vocabulary term ID (GO:..., FBbt:..., FBcv:..., FBdv:..., FBsv:..., DOID:..., SO:..., MI:..., FBbi:..., CHEBI:...): definition, synonyms, parents, children (100 per page; page with offset), and annotation counts by data class for Chado vocabularies. When release ontology history is available, exact primary IDs in the published OBO take precedence over alternate IDs. A uniquely owned alternate ID resolves to the primary ID with resolved_from. The ontology_history section lists alternate IDs, obsolete status, explicit replaced_by targets and unranked consider suggestions. A consider suggestion requires checking the original evidence before substitution. The external_references section contains released OBO cross-references, definition and synonym citations, and separate links to term viewers such as QuickGO and the Alliance. Use annotation_view=direct_fields for named exact-term field counts or annotation_view=statements for exact-term groups, including compound or qualified heads. Use annotation_view=records with a returned annotation_key and record_class to list the linked FlyBase reports, including stocks and interaction groups. Use annotation_view=go_evidence for per-annotation GO publications and evidence, with optional gene_id, go_qualifier or negated filters. Follow next_offset to continue. Use search_vocabulary to find term IDs. Use entities_for_term for descendant membership."
+        description = "Full report for a vocabulary term ID (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI): definition, synonyms, parents, paged children (default 20; pass limit/offset), annotation counts, ontology history, and external references. Use annotation_view (direct_fields, statements, records, go_evidence) for exact-term postings and GO evidence; use entities_for_term for descendant membership."
     )]
     pub async fn get_term(
         &self,
@@ -434,22 +431,23 @@ impl FlyBaseServer {
             return annotations::view(self, p, term, resolved_from, view, permit).await;
         }
         let _permit = permit;
-        if p.annotation_key.is_some() || p.record_class.is_some() || p.limit.is_some() {
+        if p.annotation_key.is_some() || p.record_class.is_some() {
             return Err(annotations::invalid(
                 "annotation_view",
-                "annotation_key, record_class and limit require an annotation_view",
+                "annotation_key and record_class require an annotation_view",
             ));
         }
+        let child_limit = i64::from(p.limit.unwrap_or(20).clamp(1, 100));
         let offset = i64::from(p.offset.unwrap_or(0));
-        if offset + 100 > MAX_OFFSET {
+        if offset + child_limit > MAX_OFFSET {
             return Err(ToolError::InvalidInput {
                 tool: T,
                 arg: "offset",
-                message: format!("offset + 100 may not exceed {MAX_OFFSET}"),
+                message: format!("offset + limit may not exceed {MAX_OFFSET}"),
             });
         }
         let ctx = self
-            .report_context(T, lookup_id.clone(), 100, offset)
+            .report_context(T, lookup_id.clone(), child_limit, offset)
             .await?;
         let rt = CvTerm::for_id(&ctx.id);
         let names: Vec<&str> = rt

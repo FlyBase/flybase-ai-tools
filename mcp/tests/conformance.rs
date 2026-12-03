@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{base, call, call_raw, client};
 
 #[tokio::test]
@@ -124,7 +125,7 @@ async fn homologs_continuation_requires_an_existing_result() {
     )
     .await
     .unwrap();
-    let result = result.structured_content.unwrap();
+    let result = result.json();
     assert_eq!(result["error"], "invalid_input");
     assert!(
         result["message"]

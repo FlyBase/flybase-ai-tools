@@ -692,9 +692,28 @@ impl DiscoveryIndex {
             b.1.total_cmp(&a.1)
                 .then_with(|| self.cards[a.0].key.cmp(&self.cards[b.0].key))
         });
-        ranked.truncate(limit);
+        // Diversify top-k: cap at most 2 cards per tool when other matching tools exist,
+        // then backfill if needed so `limit` is still honored.
+        let mut selected: Vec<(usize, f32)> = Vec::with_capacity(limit);
+        let mut overflow: Vec<(usize, f32)> = Vec::new();
+        let mut per_tool: HashMap<&str, usize> = HashMap::new();
+        for (i, score) in ranked {
+            let cnt = per_tool.entry(self.cards[i].tool.as_str()).or_insert(0);
+            if *cnt < 2 && selected.len() < limit {
+                *cnt += 1;
+                selected.push((i, score));
+            } else {
+                overflow.push((i, score));
+            }
+        }
+        for item in overflow {
+            if selected.len() >= limit {
+                break;
+            }
+            selected.push(item);
+        }
 
-        let matches = ranked
+        let matches = selected
             .into_iter()
             .map(|(i, score)| SearchHit {
                 card: self.cards[i].clone(),

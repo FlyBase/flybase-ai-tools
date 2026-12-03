@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -8,7 +9,7 @@ async fn symbol_resolves_to_notch_first() {
     let s = call(&c, "resolve", json!({"query": "N", "species": "Dmel"})).await;
     let hits = s["matches"].as_array().unwrap();
     assert_eq!(hits[0]["id"], "FBgn0004647");
-    assert_eq!(hits[0]["status"], "current");
+    assert!(hits[0]["status"].is_null());
     assert_eq!(hits[0]["data_class"], "gene");
     let ids: Vec<&str> = hits.iter().map(|h| h["id"].as_str().unwrap()).collect();
     let mut dedup = ids.clone();
@@ -66,13 +67,9 @@ async fn like_wildcards_are_literal() {
             "query {q:?} was slow"
         );
         if r.is_error == Some(true) {
-            assert_eq!(
-                r.structured_content.unwrap()["error"],
-                "not_found",
-                "query {q:?}"
-            );
+            assert_eq!(r.json()["error"], "not_found", "query {q:?}");
         } else {
-            let s = r.structured_content.unwrap();
+            let s = r.json();
             for m in s["matches"].as_array().unwrap() {
                 let matched = m["matched"].as_str().unwrap();
                 assert!(
@@ -91,7 +88,7 @@ async fn unknown_id_is_not_found() {
         .await
         .unwrap();
     assert_eq!(r.is_error, Some(true));
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
 }
 
 #[tokio::test]
@@ -115,10 +112,7 @@ async fn non_ascii_id_is_invalid_input() {
     for q in ["é", "", "   "] {
         let r = call_raw(&c, "resolve", json!({"query": q})).await.unwrap();
         assert_eq!(r.is_error, Some(true), "query {q:?}");
-        let code = r.structured_content.unwrap()["error"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        let code = r.json()["error"].as_str().unwrap().to_string();
         assert!(
             code == "invalid_input" || code == "not_found",
             "query {q:?} gave {code}"
@@ -149,7 +143,7 @@ async fn species_is_case_insensitive_and_validated() {
     .await
     .unwrap();
     assert_eq!(r.is_error, Some(true));
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["error"], "invalid_input");
     assert!(
         s["message"].as_str().unwrap().contains("list_species"),
@@ -205,15 +199,19 @@ async fn cell_line_name_resolves_via_index() {
 }
 
 #[tokio::test]
-async fn text_content_repeats_structured_body() {
+async fn text_content_carries_json_without_duplicate_structured_content() {
     let c = client().await;
     let r = call_raw(&c, "resolve", json!({"query": "FBgn0004647"}))
         .await
         .unwrap();
+    assert!(
+        r.structured_content.is_none(),
+        "tool results must not duplicate payload in structuredContent"
+    );
     let text = r.content[0].as_text().unwrap().text.clone();
     let (_, json) = text.split_once("\n\n").expect("summary, blank line, JSON");
     let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
-    assert_eq!(parsed, r.structured_content.unwrap());
+    assert_eq!(parsed["matches"][0]["id"], "FBgn0004647");
 }
 
 #[tokio::test]
@@ -272,7 +270,7 @@ async fn doi_lookup_preserves_punctuation_and_historical_records() {
     let r = call_raw(&c, "resolve", json!({"query":"10.1016/no_such%doi"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
 }
 
 #[tokio::test]
@@ -313,6 +311,6 @@ async fn vfb_expression_images_return_shared_constructs_and_honor_filters() {
         ),
     ] {
         let error = call_raw(&c, "resolve", args).await.unwrap();
-        assert_eq!(error.structured_content.unwrap()["error"], expected);
+        assert_eq!(error.json()["error"], expected);
     }
 }

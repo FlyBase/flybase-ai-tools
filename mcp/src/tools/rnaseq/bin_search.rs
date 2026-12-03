@@ -3,7 +3,7 @@ use crate::{
     backends::expression_bins::ExpressionBins,
     error::{ToolError, ToolResult},
     limits::clamp_limit,
-    output::{Envelope, report_link},
+    output::Envelope,
 };
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
@@ -155,7 +155,7 @@ impl FlyBaseServer {
             .iter()
             .skip(offset)
             .take(limit)
-            .map(|id| json!({"id":id,"link":report_link(id)}))
+            .map(|id| json!({"id": id}))
             .collect();
         let next = offset + genes.len();
         Ok(Envelope::new(TOOL, &self.release)

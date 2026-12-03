@@ -1,6 +1,7 @@
 mod support;
 use rusqlite::Connection;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw};
 
 #[tokio::test]
@@ -112,6 +113,6 @@ async fn expression_tools_preserve_pattern_and_owner_through_evidence_and_combin
         json!({"anatomy_qualifier":"FBcv:0000059"}),
     ] {
         let e = call_raw(&c, "find_expression_tools", bad).await.unwrap();
-        assert_eq!(e.structured_content.unwrap()["error"], "invalid_input");
+        assert_eq!(e.json()["error"], "invalid_input");
     }
 }

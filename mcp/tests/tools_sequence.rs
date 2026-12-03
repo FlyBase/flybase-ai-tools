@@ -1,6 +1,7 @@
 mod support;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -62,7 +63,7 @@ async fn region_over_cap_is_limit_exceeded() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "limit_exceeded");
+    assert_eq!(r.json()["error"], "limit_exceeded");
 }
 
 #[tokio::test]
@@ -98,11 +99,18 @@ async fn transcript_and_protein_match_website_fasta() {
         let s = call(&c, "get_sequence", json!({"id": id})).await;
         assert_eq!(s["id"], id);
         assert_eq!(s["length"], length, "{id}");
-        let sequence = s["sequence"].as_str().unwrap();
         let mut fasta = s["fasta"].as_str().unwrap().lines();
         assert!(fasta.next().unwrap().starts_with(&format!(">{id}")));
-        assert_eq!(fasta.collect::<String>(), sequence, "{id}");
-        assert_eq!(format!("{:x}", Sha256::digest(sequence)), sha256, "{id}");
+        let sequence: String = fasta.collect();
+        if length <= flybase_mcp::tools::sequence::INLINE_SEQ_MAX {
+            assert_eq!(s["sequence"].as_str().unwrap(), sequence, "{id}");
+        } else {
+            assert!(
+                s.get("sequence").is_none(),
+                "large sequence should not be duplicated inline"
+            );
+        }
+        assert_eq!(format!("{:x}", Sha256::digest(&sequence)), sha256, "{id}");
     }
 }
 
@@ -119,7 +127,7 @@ async fn direct_transcript_kind_cannot_silently_return_the_wrong_sequence() {
             .await
             .unwrap();
         assert_eq!(result.is_error, Some(true));
-        let data = result.structured_content.unwrap();
+        let data = result.json();
         assert_eq!(data["error"], "invalid_input");
         assert!(data["message"].as_str().unwrap().contains("transcript_id"));
         assert!(data.get("sequence").is_none());
@@ -142,7 +150,7 @@ async fn direct_transcript_kind_cannot_silently_return_the_wrong_sequence() {
     .await
     .unwrap();
     assert_eq!(noncoding.is_error, Some(true));
-    let data = noncoding.structured_content.unwrap();
+    let data = noncoding.json();
     assert_eq!(data["error"], "not_found");
     assert!(
         data["message"]
@@ -164,7 +172,7 @@ async fn gene_cds_per_isoform() {
     let recs = s["records"].as_array().unwrap();
     assert!(recs.len() >= 2);
     for r in recs {
-        let seq = r["sequence"].as_str().unwrap();
+        let seq: String = r["fasta"].as_str().unwrap().lines().skip(1).collect();
         assert_eq!(seq.len() % 3, 0, "CDS length must be a multiple of 3");
         assert!(seq.starts_with("ATG"));
         assert_eq!(r["kind"], "cds");
@@ -177,7 +185,7 @@ async fn fbte_is_invalid_input_and_upstream_needs_padding() {
     let r = call_raw(&c, "get_sequence", json!({"id": "FBte0000001"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(
         &c,
         "get_sequence",
@@ -185,7 +193,7 @@ async fn fbte_is_invalid_input_and_upstream_needs_padding() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -200,7 +208,7 @@ async fn unsequenced_scaffold_is_not_found_not_a_crash() {
     .await
     .unwrap();
     assert_eq!(r.is_error, Some(true));
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["error"], "not_found");
     assert!(
         s["message"]
@@ -228,7 +236,7 @@ async fn unstranded_feature_returns_forward_strand() {
     )
     .await
     .unwrap();
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["error"], "invalid_input");
     assert!(
         s["message"].as_str().unwrap().contains("invalid kind"),
@@ -249,7 +257,7 @@ async fn oversized_gene_kind_is_limit_exceeded_naming_transcript_id() {
     )
     .await
     .unwrap();
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["error"], "limit_exceeded", "{s}");
     let msg = s["message"].as_str().unwrap();
     assert!(msg.contains("transcript_id"), "{msg}");
@@ -299,7 +307,7 @@ async fn minus_strand_cds_translates_to_stored_protein() {
     .await;
     let recs = s["records"].as_array().unwrap();
     assert_eq!(recs.len(), 1);
-    let cds = recs[0]["sequence"].as_str().unwrap();
+    let cds: String = recs[0]["fasta"].as_str().unwrap().lines().skip(1).collect();
     assert_eq!(recs[0]["length"], 2064);
     assert_eq!(cds.len(), 2064);
     assert!(cds.starts_with("ATG"));
@@ -312,7 +320,7 @@ async fn minus_strand_cds_translates_to_stored_protein() {
     )
     .await;
     let protein = p["records"][0]["sequence"].as_str().unwrap();
-    let translated = translate(cds);
+    let translated = translate(&cds);
     assert!(translated.ends_with('*'));
     assert_eq!(translated.trim_end_matches('*'), protein);
 }
@@ -332,7 +340,7 @@ async fn bulk_sequence_validates_batches_before_requiring_the_release_index() {
     ] {
         let result = call_raw(&c, "get_sequence", args).await.unwrap();
         assert_eq!(result.is_error, Some(true));
-        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+        assert_eq!(result.json()["error"], "invalid_input");
     }
     for args in [
         json!({"ids": vec!["FBgn0000017"; 51]}),
@@ -340,19 +348,13 @@ async fn bulk_sequence_validates_batches_before_requiring_the_release_index() {
     ] {
         let result = call_raw(&c, "get_sequence", args).await.unwrap();
         assert_eq!(result.is_error, Some(true));
-        assert_eq!(
-            result.structured_content.unwrap()["error"],
-            "limit_exceeded"
-        );
+        assert_eq!(result.json()["error"], "limit_exceeded");
     }
     let result = call_raw(&c, "get_sequence", json!({"ids": ["FBgn0000017"]}))
         .await
         .unwrap();
     assert_eq!(result.is_error, Some(true));
-    assert_eq!(
-        result.structured_content.unwrap()["error"],
-        "backend_unavailable"
-    );
+    assert_eq!(result.json()["error"], "backend_unavailable");
 }
 
 fn bulk_index_fixture(path: &std::path::Path) {
@@ -491,9 +493,6 @@ async fn bulk_sequence_serves_exact_fasta_from_a_release_matched_index() {
         .await
         .unwrap();
     assert_eq!(oversized.is_error, Some(true));
-    assert_eq!(
-        oversized.structured_content.unwrap()["error"],
-        "limit_exceeded"
-    );
+    assert_eq!(oversized.json()["error"], "limit_exceeded");
     std::fs::remove_file(path).unwrap();
 }

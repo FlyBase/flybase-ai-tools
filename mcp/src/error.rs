@@ -30,10 +30,8 @@ impl ToolError {
 
     pub fn into_result(self) -> CallToolResult {
         let msg = self.to_string();
-        let mut r =
-            CallToolResult::structured_error(json!({ "error": self.code(), "message": msg }));
-        r.content = vec![ContentBlock::text(msg)];
-        r
+        let body = json!({ "error": self.code(), "message": msg }).to_string();
+        CallToolResult::error(vec![ContentBlock::text(body)])
     }
 
     /// Wrap a database error without leaking SQL text to the client.
@@ -92,6 +90,17 @@ impl ToolError {
 
 pub type ToolResult<T> = Result<T, ToolError>;
 
+/// True when `r` was produced by `ToolError::into_result` rather than an rmcp parameter
+/// deserialization failure.
+pub fn is_tool_error(r: &CallToolResult) -> bool {
+    r.is_error == Some(true)
+        && (r.structured_content.is_some()
+            || r.content
+                .first()
+                .and_then(|c| c.as_text())
+                .is_some_and(|t| t.text.starts_with("{\"error\":")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,7 +113,8 @@ mod tests {
         };
         let r = e.into_result();
         assert_eq!(r.is_error, Some(true));
-        let s = r.structured_content.unwrap();
+        let s = crate::output::result_json(&r).unwrap();
+        assert!(r.structured_content.is_none());
         assert_eq!(s["error"], "invalid_input");
         assert!(
             s["message"]

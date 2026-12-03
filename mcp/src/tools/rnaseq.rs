@@ -44,30 +44,30 @@ impl Operator {
 #[derive(Deserialize, Serialize, JsonSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Condition {
-    /// Dataset name from list_options (FlyAtlas2, modENCODE_development, modENCODE_tissues, modENCODE_treatments, modENCODE_cell_lines).
+    /// Dataset (FlyAtlas2, modENCODE_development, modENCODE_tissues, modENCODE_treatments, modENCODE_cell_lines).
     pub dataset: String,
-    /// Sample name within the dataset, from list_options (for example Adult_Male_Testis).
+    /// Sample name from list_options=true (e.g. Adult_Male_Testis).
     pub sample: String,
-    /// Comparison of the gene's value in that sample.
+    /// Comparison operator.
     pub operator: Operator,
-    /// RPKM threshold. Stored RPKM values are whole numbers, so `eq` with a fraction never matches; prefer gte/lte for ranges.
+    /// RPKM threshold (stored as whole numbers; prefer gte/lte for ranges).
     pub value: f32,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileSearchParams {
-    /// One to ten conditions, all in the same dataset; a gene must satisfy every one.
+    /// 1–10 RPKM conditions in the same dataset (all must match).
     pub conditions: Option<Vec<Condition>>,
-    /// Published modENCODE bin thresholds. Use instead of conditions. Each must match, including across datasets.
+    /// Published modENCODE bin thresholds (1–8); use instead of conditions.
     pub bin_conditions: Option<Vec<BinCondition>>,
-    /// Only Dmel has RNA-seq profiles (default Dmel).
+    /// Species (Dmel only).
     pub species: Option<String>,
-    /// Genes per page (default 25, max 100).
+    /// Page size (default 25, max 100).
     pub limit: Option<u32>,
-    /// Genes to skip. The RPKM search limits offset + limit to 10,000. Binned searches can page through all matches.
+    /// Pagination offset (offset + limit <= 10,000 for RPKM search).
     pub offset: Option<u32>,
-    /// If true, return only the datasets with their sample names.
+    /// List datasets, samples, and expression bin groups.
     pub list_options: Option<bool>,
 }
 
@@ -157,19 +157,19 @@ pub enum SimilarityMethod {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimilarGenesParams {
-    /// log_rpkm (default) uses log2(RPKM + 1). expression_bins uses the FlyBase website's published levels 1–8 for a modENCODE series or the selected sample_indices.
+    /// log_rpkm (default) or expression_bins (modENCODE levels 1–8).
     pub method: Option<SimilarityMethod>,
-    /// For expression_bins, choose at least two distinct one-based positions in expression_bin_samples. Omit to compare the full series.
+    /// expression_bins: >=2 distinct 1-based positions in expression_bin_samples.
     pub sample_indices: Option<Vec<usize>>,
-    /// A gene ID (FBgn...). Required unless list_options is true.
+    /// Gene ID (FBgn) or unambiguous Dmel gene symbol (required unless list_options=true).
     pub id: Option<String>,
-    /// Dataset name from list_options (FlyAtlas2, modENCODE_development, modENCODE_tissues, modENCODE_treatments, modENCODE_cell_lines). Required unless list_options is true.
+    /// Dataset from list_options=true (required unless list_options=true).
     pub dataset: Option<String>,
     /// Genes to return (default 25, max 100).
     pub limit: Option<u32>,
-    /// Drop genes whose Pearson correlation is below this (for example 0.9).
+    /// Minimum Pearson correlation (e.g. 0.9).
     pub min_correlation: Option<f64>,
-    /// If true, return only the datasets with their sample names.
+    /// List datasets and samples.
     pub list_options: Option<bool>,
 }
 
@@ -177,7 +177,7 @@ pub struct SimilarGenesParams {
 impl FlyBaseServer {
     #[tool(
         name = "rnaseq_profile_search",
-        description = "Find D. melanogaster genes whose RNA-seq expression (RPKM) meets every condition you give, such as high in adult testis and low in ovary, over the FlyAtlas2 tissue atlas or the modENCODE developmental, tissue, treatment, and cell-line series. Results are ordered by the first condition's value, descending, so put the 'high in' condition first. Use bin_conditions for published modENCODE levels 1–8. At least one sample in a group must meet an at_least threshold, and every sample must meet an at_most threshold. Use list_options=true for datasets, sample names and group ranges. Use rnaseq_similar_genes to rank genes by profile similarity instead."
+        description = "Find D. melanogaster genes matching RNA-seq RPKM conditions (FlyAtlas2 or modENCODE) or published modENCODE bin_conditions (1–8). Ordered by first condition descending. Use list_options=true for datasets and samples. For one gene's RPKM expression values, use get_report(sections=[\"flyatlas2\"]) or modencode_* sections."
     )]
     pub async fn rnaseq_profile_search(
         &self,
@@ -309,8 +309,11 @@ impl FlyBaseServer {
             .take(limit as usize)
             .map(|r| {
                 let id: String = r.get("gene_id");
-                let values: Value = r.get::<_, Option<String>>("values").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-                json!({"id": id, "symbol": r.get::<_, Option<String>>("symbol"), "values": values, "link": report_link(&id)})
+                let values: Value = r
+                    .get::<_, Option<String>>("values")
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or(Value::Null);
+                json!({"id": id, "symbol": r.get::<_, Option<String>>("symbol"), "values": values})
             })
             .collect();
         let echo: Vec<Value> = conds.iter().zip(&samples).map(|(c, s)| json!({"dataset": &dataset, "sample": s, "operator": c.operator.as_str(), "value": echo_value(c.value)})).collect();
@@ -374,8 +377,10 @@ impl FlyBaseServer {
         const T: &str = "rnaseq_similar_genes";
         use crate::backends::cache::{Matrix, MatrixRow};
         use crate::tools::resolve::normalize_fb_prefix;
-        let conn = self.chado.get(T).await?;
-        let all = datasets(&conn, T).await?;
+        let all = {
+            let conn = self.chado.get(T).await?;
+            datasets(&conn, T).await?
+        };
         if p.list_options.unwrap_or(false) {
             return Ok(Envelope::new(T, &self.release)
                 .summary(format!("{} RNA-seq datasets.", all.len()))
@@ -404,18 +409,38 @@ impl FlyBaseServer {
                 .finish());
         }
         let raw_id = p.id.as_deref().unwrap_or("").trim();
-        let id = normalize_fb_prefix(raw_id).into_owned();
-        if !id.starts_with("FBgn") || id.len() != 11 || !id[4..].bytes().all(|b| b.is_ascii_digit())
+        let norm = normalize_fb_prefix(raw_id).into_owned();
+        let id = if norm.starts_with("FBgn")
+            && norm.len() == 11
+            && norm[4..].bytes().all(|b| b.is_ascii_digit())
         {
-            return Err(ToolError::InvalidInput {
-                tool: T,
-                arg: "id",
-                message: format!(
-                    "'{raw_id}' is not a gene ID (FBgn + 7 digits); use resolve first"
-                ),
-            });
-        }
+            norm
+        } else {
+            match crate::tools::resolve::resolve_symbol_to_id(
+                &self.chado,
+                T,
+                "id",
+                &norm,
+                Some("Dmel"),
+                Some(&["gene"]),
+                false,
+            )
+            .await?
+            {
+                Some(resolved) => resolved,
+                None => {
+                    return Err(ToolError::InvalidInput {
+                        tool: T,
+                        arg: "id",
+                        message: format!(
+                            "'{raw_id}' is not a gene ID (FBgn + 7 digits) or unambiguous Dmel symbol; use resolve first"
+                        ),
+                    });
+                }
+            }
+        };
         let ds = find_dataset(&all, p.dataset.as_deref().unwrap_or(""), T)?;
+        let conn = self.chado.get(T).await?;
         let dataset = ds.dataset.clone();
         let limit = clamp_limit(p.limit) as usize;
         let min_r = p.min_correlation.unwrap_or(-1.0);
@@ -544,7 +569,7 @@ impl FlyBaseServer {
         let similar: Vec<Value> = scored
             .iter()
             .map(|(g, r)| {
-                json!({"id": g, "symbol": symbols.get(g).cloned().flatten(), "correlation": (*r * 10_000.0).round() / 10_000.0, "link": report_link(g)})
+                json!({"id": g, "symbol": symbols.get(g).cloned().flatten(), "correlation": (*r * 10_000.0).round() / 10_000.0})
             })
             .collect();
         let query_symbol = symbols.get(&id).cloned().flatten();

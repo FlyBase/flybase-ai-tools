@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -12,7 +13,7 @@ async fn stock_terms_direct_users_to_stock_reports() {
     )
     .await
     .unwrap();
-    let error = r.structured_content.unwrap();
+    let error = r.json();
     assert_eq!(error["error"], "invalid_input");
     assert!(error["message"].as_str().unwrap().contains("Use get_term"));
 }
@@ -123,7 +124,7 @@ async fn broad_term_is_refused() {
     )
     .await
     .unwrap();
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["error"], "limit_exceeded");
     assert!(
         s["message"]
@@ -156,7 +157,7 @@ async fn annotation_cap_is_refused() {
         )
         .await
         .unwrap();
-        let s = r.structured_content.unwrap();
+        let s = r.json();
         if support::full_db() {
             assert_eq!(s["error"], "limit_exceeded", "{term}");
             assert!(
@@ -216,7 +217,7 @@ async fn bad_term_ids() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
     let r = call_raw(
         &c,
         "entities_for_term",
@@ -224,7 +225,7 @@ async fn bad_term_ids() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     // species is a feature filter; it has no meaning for disease models or gene groups.
     let r = call_raw(
         &c,
@@ -233,7 +234,7 @@ async fn bad_term_ids() {
     )
     .await
     .unwrap();
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["error"], "invalid_input");
     assert!(
         s["message"]

@@ -163,9 +163,9 @@ pub struct BlastResultsParams {
     pub job_id: String,
     /// The job_token from blast_submit.
     pub job_token: String,
-    /// Hit summaries to return (default 25, max 100). Set to 0 for the count without hit rows.
+    /// Hit summaries to return (default 10, max 100). Set to 0 for the count without hit rows.
     pub max_hits: Option<u32>,
-    /// HSPs per hit (default 3, max 20). Set to 0 for hit summaries without alignment segments.
+    /// HSPs per hit (default 1, max 20). Set to 0 for hit summaries without alignment segments.
     pub max_hsps_per_hit: Option<u32>,
 }
 
@@ -612,7 +612,7 @@ impl FlyBaseServer {
 
     #[tool(
         name = "blast_results",
-        description = "Fetch the hits of a completed BLAST job: subject IDs with FlyBase IDs where present, e-values, bit scores, identities, and alignment segments. max_hits and max_hsps_per_hit bound the structured result. There is no offset for additional hits. The hosted worker supplies no raw TSV, XML or text download URL. A null downloads field means there are no file links for this job. Use after blast_status reports complete."
+        description = "Fetch hits of a completed BLAST job (default 10 hits, 1 HSP/hit; configurable via max_hits and max_hsps_per_hit). Call after blast_status reports complete."
     )]
     pub async fn blast_results(
         &self,
@@ -632,8 +632,8 @@ impl FlyBaseServer {
         const T: &str = "blast_results";
         let client = self.blast.clone().ok_or_else(|| unconfigured(T))?;
         job_access(&self.caches, T, &p.job_id, &p.job_token)?;
-        let max_hits = p.max_hits.unwrap_or(25).min(MAX_HITS) as usize;
-        let max_hsps = p.max_hsps_per_hit.unwrap_or(3).min(MAX_HSPS) as usize;
+        let max_hits = p.max_hits.unwrap_or(10).min(MAX_HITS) as usize;
+        let max_hsps = p.max_hsps_per_hit.unwrap_or(1).min(MAX_HSPS) as usize;
         let status = client.status(&p.job_id).await.map_err(|e| e.into_tool(T))?;
         if status.state != "complete" {
             return Err(ToolError::InvalidInput {
@@ -652,11 +652,7 @@ impl FlyBaseServer {
         let (hits, total) = parse_results(&tsv, max_hits, max_hsps);
         let hits_json: Vec<Value> = hits
             .iter()
-            .map(|h| {
-                let mut v = serde_json::to_value(h).unwrap_or_default();
-                v["link"] = json!(h.flybase_id.as_deref().map(report_link));
-                v
-            })
+            .map(|h| serde_json::to_value(h).unwrap_or_default())
             .collect();
         let mut summary = if let Some(top) = hits.first() {
             format!(

@@ -81,19 +81,24 @@ impl Facet {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HitListFilterParams {
-    /// Submit 1–5,000 exact FlyBase record or ontology IDs, including repeats. The first occurrence of each ID is kept.
+    /// 1-5,000 exact FlyBase record or ontology IDs (deduped in input order).
     #[schemars(length(min = 1, max = 5000))]
     pub ids: Option<Vec<String>>,
-    /// Optional class prefixes or ontology namespaces from list_options. Multiple classes are alternatives.
+    /// Class prefixes or ontology namespaces from list_options (OR-combined).
     #[schemars(length(max = 35))]
     pub classes: Option<Vec<String>>,
-    /// Optional website species facets. Use dros for all non-melanogaster Drosophila facets.
+    /// Website species facets (use dros for all non-Dmel Drosophila).
     #[schemars(length(max = 16))]
     species: Option<Vec<Facet>>,
-    /// Text to match using the FlyBase reference index. Requires exact FBrf IDs. Omit classes and species.
+    /// Free-text search over exact FBrf IDs only (omit classes and species).
     #[schemars(length(min = 1, max = 256))]
     pub reference_query: Option<String>,
-    /// List the current record classes and species facets without using any other arguments.
+    /// Max matching IDs per page (default 100, max 5000).
+    #[schemars(range(min = 1, max = 5000))]
+    pub limit: Option<usize>,
+    /// Matching IDs to skip for pagination.
+    pub offset: Option<usize>,
+    /// List available record classes and species facets.
     pub list_options: Option<bool>,
 }
 
@@ -280,7 +285,7 @@ fn filter(organisms: Vec<Organism>, classes: &[String], species: &[Facet]) -> Fi
 impl FlyBaseServer {
     #[tool(
         name = "filter_hitlist",
-        description = "Filter an explicit list of up to 5,000 FlyBase record or ontology IDs. Use list_options=true for choices. For a bibliography of exact FBrf IDs, use reference_query to match text in the FlyBase reference index across only the supplied publications. This mode returns matching IDs in first input order, with total and matched counts, and takes no class or species facets. For record class and species filtering, use classes, species, or both. Class counts apply your species filter, and species counts apply your class filter. The website groups records without an organism and synthetic constructs with dmel. The without_organism count identifies how many returned IDs have no organism assignment. IDs are ready for hitlist_table, convert_records, Batch Download, or citation export."
+        description = "Filter up to 5,000 FlyBase record/ontology IDs by record class and/or species facets (or search text over FBrf IDs with reference_query). Pass list_options=true for valid facets; page large matches with limit/offset."
     )]
     pub async fn filter_hitlist(
         &self,
@@ -290,6 +295,8 @@ impl FlyBaseServer {
         let result = async {
             let envelope = Envelope::new(TOOL, &self.release);
             let list_options = p.list_options.unwrap_or(false);
+            let limit = p.limit.unwrap_or(100).clamp(1, MAX_SELECTION);
+            let offset = p.offset.unwrap_or(0);
             if let Some(query) = p.reference_query.as_deref() {
                 if list_options || p.classes.is_some() || p.species.is_some() {
                     return Err(invalid(
@@ -304,16 +311,29 @@ impl FlyBaseServer {
                     let _permit = self.limits.website(TOOL).await?;
                     reference_query::lookup(&self.release, &ids, query).await?
                 };
-                return Ok(envelope
+                let page_ids: Vec<String> =
+                    matching.iter().skip(offset).take(limit).cloned().collect();
+                let has_more = offset + page_ids.len() < matching.len();
+                let mut env = envelope
                     .summary(format!(
-                        "{} of {} selected references match.",
+                        "{} of {} selected references match (showing {}).",
                         matching.len(),
-                        ids.len()
+                        ids.len(),
+                        page_ids.len()
                     ))
                     .field("total", json!(ids.len()))
                     .field("matched", json!(matching.len()))
-                    .field("ids", json!(matching))
-                    .finish());
+                    .field("ids", json!(page_ids));
+                if has_more || offset > 0 {
+                    env = env
+                        .field("offset", json!(offset))
+                        .field("has_more", json!(has_more))
+                        .field(
+                            "next_offset",
+                            json!(has_more.then_some(offset + page_ids.len())),
+                        );
+                }
+                return Ok(env.finish());
             }
             if self.release != CATALOG_RELEASE {
                 return Err(unavailable(
@@ -369,24 +389,53 @@ impl FlyBaseServer {
                 lookup(&self.release, &ids).await?
             };
             let result = filter(organisms, &classes, &species);
-            envelope
+            let page_ids: Vec<String> = result
+                .ids
+                .iter()
+                .skip(offset)
+                .take(limit)
+                .cloned()
+                .collect();
+            let has_more = offset + page_ids.len() < result.ids.len();
+            // Omit zero-count facets (~50 empty keys per response) to keep responses compact.
+            let nonzero_classes: BTreeMap<&str, usize> = result
+                .class_counts
+                .into_iter()
+                .filter(|(_, n)| *n > 0)
+                .collect();
+            let nonzero_species: BTreeMap<Facet, usize> = result
+                .species_counts
+                .into_iter()
+                .filter(|(_, n)| *n > 0)
+                .collect();
+            let mut env = envelope
                 .summary(format!(
-                    "{} of {} records match the HitList filters.",
+                    "{} of {} records match the HitList filters (showing {}).",
                     result.ids.len(),
-                    ids.len()
+                    ids.len(),
+                    page_ids.len()
                 ))
                 .field("total", json!(ids.len()))
                 .field("matched", json!(result.ids.len()))
-                .field("ids", json!(result.ids))
-                .field("class_counts", json!(result.class_counts))
-                .field("species_counts", json!(result.species_counts))
-                .field("without_organism", json!(result.without_organism))
-                .finish_with_truncation(|_| {
-                    Err(limit_error(
-                        TOOL,
-                        "select fewer records for the HitList filters",
-                    ))
-                })
+                .field("ids", json!(page_ids))
+                .field("class_counts", json!(nonzero_classes))
+                .field("species_counts", json!(nonzero_species))
+                .field("without_organism", json!(result.without_organism));
+            if has_more || offset > 0 {
+                env = env
+                    .field("offset", json!(offset))
+                    .field("has_more", json!(has_more))
+                    .field(
+                        "next_offset",
+                        json!(has_more.then_some(offset + page_ids.len())),
+                    );
+            }
+            env.finish_with_truncation(|_| {
+                Err(limit_error(
+                    TOOL,
+                    "select fewer records for the HitList filters",
+                ))
+            })
         }
         .await;
         Ok(complete(TOOL, started, result))

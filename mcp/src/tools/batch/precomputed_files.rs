@@ -1,4 +1,4 @@
-use super::{BatchParams, Format, MAX_DOWNLOAD_IDS, MAX_PAGE_ROWS, Mode, TOOL};
+use super::{BatchParams, DEFAULT_PAGE_ROWS, Format, MAX_DOWNLOAD_IDS, MAX_PAGE_ROWS, Mode, TOOL};
 use crate::{
     backends::precomputed_files::{BulkFile, PrecomputedFiles, direct_id},
     error::{ToolError, ToolResult},
@@ -108,7 +108,7 @@ impl FlyBaseServer {
                 format!("choose between 1 and {MAX_FILES} file keys; use list_options=true"),
             ));
         }
-        let limit = p.limit.unwrap_or(MAX_PAGE_ROWS);
+        let limit = p.limit.unwrap_or(DEFAULT_PAGE_ROWS);
         if !(1..=MAX_PAGE_ROWS).contains(&limit) {
             return Err(invalid(
                 "limit",

@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -8,7 +9,7 @@ async fn notch_physical_and_genetic() {
     let s = call(
         &c,
         "get_interactions",
-        json!({"id": "FBgn0004647", "limit": 5}),
+        json!({"id": "FBgn0004647", "limit": 5, "detail": "full"}),
     )
     .await;
     assert_eq!(s["gene"]["id"], "FBgn0004647");
@@ -48,14 +49,14 @@ async fn kind_filter_and_paging() {
     let a = call(
         &c,
         "get_interactions",
-        json!({"id": "FBgn0004647", "kind": "physical", "limit": 3}),
+        json!({"id": "FBgn0004647", "kind": "physical", "limit": 3, "detail": "full"}),
     )
     .await;
     assert!(a.get("genetic").is_none() || a["genetic"].is_null());
     let b = call(
         &c,
         "get_interactions",
-        json!({"id": "FBgn0004647", "kind": "physical", "limit": 3, "offset": 3}),
+        json!({"id": "FBgn0004647", "kind": "physical", "limit": 3, "offset": 3, "detail": "full"}),
     )
     .await;
     assert_ne!(
@@ -107,11 +108,11 @@ async fn rejects_other_ids() {
     let r = call_raw(&c, "get_interactions", json!({"id": "FBrf0227604"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(&c, "get_interactions", json!({"id": "FBgn9999999"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
 }
 
 fn physical_keys(s: &serde_json::Value) -> Vec<(String, String)> {
@@ -134,13 +135,13 @@ async fn physical_partners_are_current_and_unique() {
     let s = call(
         &c,
         "get_interactions",
-        json!({"id": "FBgn0004647", "kind": "physical", "limit": 100}),
+        json!({"id": "FBgn0004647", "kind": "physical", "limit": 100, "detail": "full"}),
     )
     .await;
     let s2 = call(
         &c,
         "get_interactions",
-        json!({"id": "FBgn0004647", "kind": "physical", "limit": 100, "offset": 100}),
+        json!({"id": "FBgn0004647", "kind": "physical", "limit": 100, "offset": 100, "detail": "full"}),
     )
     .await;
     let mut keys = physical_keys(&s);
@@ -165,13 +166,13 @@ async fn physical_pages_do_not_overlap() {
     let a = call(
         &c,
         "get_interactions",
-        json!({"id": "FBgn0004647", "kind": "physical", "limit": 50}),
+        json!({"id": "FBgn0004647", "kind": "physical", "limit": 50, "detail": "full"}),
     )
     .await;
     let b = call(
         &c,
         "get_interactions",
-        json!({"id": "FBgn0004647", "kind": "physical", "limit": 50, "offset": 50}),
+        json!({"id": "FBgn0004647", "kind": "physical", "limit": 50, "offset": 50, "detail": "full"}),
     )
     .await;
     let ka: std::collections::HashSet<_> = physical_keys(&a).into_iter().collect();

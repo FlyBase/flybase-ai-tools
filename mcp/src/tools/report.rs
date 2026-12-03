@@ -8,7 +8,7 @@ use crate::{
         for_id, jbrowse_link, section_error,
     },
     server::FlyBaseServer,
-    tools::resolve::{normalize_fb_prefix, resolve_ids},
+    tools::resolve::{normalize_fb_prefix, resolve_ids, resolve_symbol_to_id},
 };
 use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
@@ -20,17 +20,17 @@ use serde_json::{Map, Value, json};
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportParams {
-    /// A FlyBase ID of a supported report type (see the tool description). Secondary and obsolete IDs are resolved first.
+    /// FlyBase ID (incl. secondary/obsolete) or unambiguous Dmel symbol (e.g. dpp, Notch). With list_options=true, also accepts a type name like "gene".
     pub id: String,
-    /// Reference graphical_abstract returns image links from the release. Reference community_curation reads live public Fast-Track Your Paper picker status. Sections to return. Disease summaries on gene reports use disease_ribbon_all, disease_ribbon_infection, disease_ribbon_anatomical_entity, disease_ribbon_proliferation and disease_ribbon_other for native bin assignments, distinct term counts and descendant terms. For genes, representative_publications returns release-designated references in report order with one-based ranks. For genes, protein_domains pages every current transcript/product association and its protein-domain hits, including products with no hits. Gene and allele variant_consequences pairs each published VEP call with its transcript. Allele phenotypes link genotype and evidence. Library features, strains and cell_lines list directly associated records. Library relationships and deposited_files give related studies and directly attached files. Aberration named_breakpoints group Chado locations by breakpoint. On aberrations and constructs, associated_datasets gives each directly linked library and its roles. Gene-group members identify roles and supporting references. Omit for the type's default summary set. Pass list_options=true to see valid names.
+    /// Section names to return (omit or pass ["summary"] for default overview). Call list_options=true or find_capabilities for valid names.
     pub sections: Option<Vec<String>>,
     /// Max items per list section (default 25, max 100).
     pub limit_per_section: Option<u32>,
-    /// Rows to skip when requesting one pageable section. Use the returned next_offset to continue.
+    /// Rows to skip when paging one pageable section (pass returned next_offset).
     pub offset: Option<u32>,
-    /// For a library (FBlc) features section, restrict members by their four-character FlyBase ID prefix, such as FBgn or FBsf. Applies before counting and paging.
+    /// For library (FBlc) features section: restrict by 4-char FlyBase ID prefix (e.g. FBgn, FBsf).
     pub library_feature_class: Option<String>,
-    /// If true, list the default, optional and pageable sections for this ID's type.
+    /// List default, optional, and pageable sections for this ID's type.
     pub list_options: Option<bool>,
 }
 
@@ -38,7 +38,7 @@ pub struct ReportParams {
 impl FlyBaseServer {
     #[tool(
         name = "get_report",
-        description = "Return the data shown on a FlyBase report page for an ID. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Aberrations provide cited genes_affected relationships including explicit negative findings, and a separate genes_inferred_by_location section. Construct expression_images list linked Virtual Fly Brain images. Allele references list direct citations. For the website bibliography, including publications cited on allele properties, use batch_download in website_fields mode (FBal, PUBLICATIONS). A transcript can link to multiple proteins. Gene protein_domains lists every current pair, including products without matches. Domain positions belong to the FBpp on that row. The transcripts section shows one representative protein. Gene genetic_toolkit lists ranked alleles by category. Gene reports include curated expression with citations, classic FlyAtlas microarray and FlyAtlas2, Knoblich and modENCODE RNA-seq profiles, Fly Cell Atlas mean expression and percent expressing, and FlyAtlas2 and Lai microRNA expression, developmental proteome, expression and disease summary ribbons and the testis-specificity index. Use list_options=true to discover the default, optional and pageable sections. To retrieve a complete pageable list, request that section alone and pass the returned next_offset as offset until next_offset is null. For experimental tools, use the FBto ID. For other supported types, use resolve first if you only have a symbol."
+        description = "Return FlyBase report page data for an ID or unambiguous Dmel symbol. Supported: genes, alleles, insertions, constructs, experimental tools (FBto), transcripts, polypeptides, aberrations, balancers, stocks, references, gene groups, disease models, cell lines, strains, libraries, vocabulary terms (GO, FBbt, FBcv, FBdv, FBsv, DOID, SO, MI, FBbi, CHEBI), clones, sequence features, natural transposons, chemicals, ortholog genes, split system combinations, plasmids, molecular segments, images, physical interactions. Includes gene expression/RNA-seq/proteome/ribbons, protein_domains, genetic_toolkit, variant_consequences, and aberration breakpoints. Pass list_options=true to see default, optional, and pageable sections; request one pageable section with next_offset to page."
     )]
     pub async fn get_report(
         &self,
@@ -67,7 +67,31 @@ impl FlyBaseServer {
     /// Chado-backed report sections run concurrently on a single pooled connection.
     async fn report_impl(&self, p: ReportParams) -> ToolResult<CallToolResult> {
         const T: &str = "get_report";
-        let input = normalize_fb_prefix(p.id.trim()).into_owned();
+        let raw_input = normalize_fb_prefix(p.id.trim()).into_owned();
+        let mut database_permit = None;
+        let (input, symbol_resolved_from) = if for_id(&raw_input).is_some() {
+            (raw_input, None)
+        } else if p.list_options.unwrap_or(false)
+            && let Some(sample_id) = sample_id_for_type_name(&raw_input)
+        {
+            (sample_id.to_string(), None)
+        } else {
+            database_permit = Some(self.limits.light(T).await?);
+            if let Some(resolved) =
+                resolve_symbol_to_id(&self.chado, T, "id", &raw_input, Some("Dmel"), None, false)
+                    .await?
+            {
+                (resolved, Some(raw_input))
+            } else {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "id",
+                    message: format!(
+                        "'{raw_input}' is not a known FlyBase ID or unambiguous Dmel symbol; use resolve or search"
+                    ),
+                });
+            }
+        };
         let rt = for_id(&input).ok_or_else(|| ToolError::InvalidInput {
             tool: T,
             arg: "id",
@@ -88,27 +112,45 @@ impl FlyBaseServer {
             .chain(rt.optional_sections())
             .copied()
             .collect();
+        let default_overview = match &p.sections {
+            None => p.limit_per_section.is_none(),
+            Some(s) if s.is_empty() || (s.len() == 1 && s[0] == "summary") => {
+                p.limit_per_section.is_none()
+            }
+            _ => false,
+        };
         let wanted: Vec<String> = match &p.sections {
-            Some(s) if !s.is_empty() => s.clone(),
+            Some(s) if !s.is_empty() => {
+                let mut expanded = Vec::new();
+                for name in s {
+                    if name == "summary" && !valid.contains(&"summary") {
+                        for d in rt.default_sections() {
+                            if !expanded.iter().any(|x: &String| x == d) {
+                                expanded.push((*d).to_string());
+                            }
+                        }
+                    } else if !valid.contains(&name.as_str()) {
+                        return Err(ToolError::InvalidInput {
+                            tool: T,
+                            arg: "sections",
+                            message: format!(
+                                "unknown section '{name}' for {}; valid: {}",
+                                rt.name(),
+                                valid.join(", ")
+                            ),
+                        });
+                    } else if !expanded.contains(name) {
+                        expanded.push(name.clone());
+                    }
+                }
+                expanded
+            }
             _ => rt
                 .default_sections()
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
         };
-        for w in &wanted {
-            if !valid.contains(&w.as_str()) {
-                return Err(ToolError::InvalidInput {
-                    tool: T,
-                    arg: "sections",
-                    message: format!(
-                        "unknown section '{w}' for {}; valid: {}",
-                        rt.name(),
-                        valid.join(", ")
-                    ),
-                });
-            }
-        }
         if let Some(class) = &p.library_feature_class
             && (rt.name() != "library"
                 || !wanted.iter().any(|s| s == "features")
@@ -139,7 +181,10 @@ impl FlyBaseServer {
                 },
             });
         }
-        let database_permit = self.limits.light(T).await?;
+        let database_permit = match database_permit {
+            Some(permit) => permit,
+            None => self.limits.light(T).await?,
+        };
         let (id, resolved_from) = if rt.resolves_feature_id() {
             // resolve_ids checks out and returns its own connection before ours is taken.
             let st = resolve_ids(&self.chado, T, std::slice::from_ref(&input))
@@ -166,15 +211,22 @@ impl FlyBaseServer {
                 _ => {
                     return Err(ToolError::NotFound {
                         tool: T,
-                        message: format!("{input} is not a FlyBase ID; use resolve or search"),
+                        message: format!(
+                            "{input} not found in this FlyBase release; use resolve or search"
+                        ),
                     });
                 }
             };
-            (id, (st.status == "updated").then(|| input.clone()))
+            (
+                id,
+                (st.status == "updated")
+                    .then(|| input.clone())
+                    .or(symbol_resolved_from),
+            )
         } else {
             (
                 canonical_term_id(&input).unwrap_or_else(|| input.clone()),
-                None,
+                symbol_resolved_from,
             )
         };
         let limit = clamp_limit(p.limit_per_section);
@@ -182,6 +234,7 @@ impl FlyBaseServer {
             .report_context(T, id.clone(), limit, i64::from(p.offset.unwrap_or(0)))
             .await?;
         ctx.library_feature_class = p.library_feature_class;
+        ctx.default_overview = default_overview;
         let resolved_from = resolved_from.or_else(|| (id != ctx.id).then_some(id));
         let id = ctx.id.clone();
         let live_status =
@@ -268,17 +321,6 @@ impl FlyBaseServer {
                 section_errors.join(", ")
             )
         };
-        if id.starts_with("FBal")
-            && (sections.contains_key("identity") || sections.contains_key("references"))
-        {
-            env = env.field("reference_scope", json!({
-                "paper_count": "Direct citations classified as papers.",
-                "references": "Directly linked publications of all types.",
-                "website_bibliography": {"tool": "batch_download", "arguments": {
-                    "mode": "website_fields", "record_class": "FBal", "fields": ["PUBLICATIONS"], "ids": [id]
-                }}
-            }));
-        }
         env = env
             .summary(summary)
             .field("id", json!(id))
@@ -293,6 +335,26 @@ impl FlyBaseServer {
         env.finish_with_truncation(|body| {
             shrink_report(body, pageable, rt.offset_sections(), section_offset)
         })
+    }
+}
+
+fn sample_id_for_type_name(name: &str) -> Option<&'static str> {
+    match name.to_ascii_lowercase().as_str() {
+        "gene" | "genes" => Some("FBgn0000001"),
+        "allele" | "alleles" => Some("FBal0000001"),
+        "insertion" | "insertions" => Some("FBti0000001"),
+        "construct" | "constructs" => Some("FBtp0000001"),
+        "aberration" | "aberrations" => Some("FBab0000001"),
+        "balancer" | "balancers" => Some("FBba0000001"),
+        "stock" | "stocks" => Some("FBst0000001"),
+        "reference" | "references" => Some("FBrf0000001"),
+        "transcript" | "transcripts" => Some("FBtr0000001"),
+        "polypeptide" | "polypeptides" | "protein" => Some("FBpp0000001"),
+        "gene_group" | "gene group" => Some("FBgg0000001"),
+        "disease_model" | "disease model" => Some("FBhh0000001"),
+        "library" | "libraries" => Some("FBlc0000001"),
+        "experimental_tool" | "tool" => Some("FBto0000001"),
+        _ => None,
     }
 }
 
@@ -384,7 +446,7 @@ mod tests {
         let result = crate::output::Envelope::new("get_report", "test")
             .field("sections", json!({"references":{"items":items,"count_shown":10,"has_more":false,"next_offset":null}}))
             .finish_with_truncation(|body| super::shrink_report(body, Some("references"), &["references"], 20)).unwrap();
-        let body = result.structured_content.unwrap();
+        let body = crate::output::result_json(&result).unwrap();
         let page = &body["sections"]["references"];
         let shown = page["items"].as_array().unwrap().len();
         assert!(shown > 0 && shown < 10);
@@ -406,14 +468,14 @@ mod tests {
                 .field("sections", json!({"constructs":{"items":rows,"count_shown":rows.len(),"has_more":false,"next_offset":null},"jbrowse":{"error":"backend_unavailable"}}))
                 .finish_with_truncation(|body| super::shrink_report(body, Some("constructs"), &["constructs"], offset))
         };
-        let first = page(&rows, 0).unwrap().structured_content.unwrap();
+        let first = crate::output::result_json(&page(&rows, 0).unwrap()).unwrap();
         assert!(serde_json::to_vec(&first).unwrap().len() <= MAX_JSON_BYTES);
         assert_eq!(first["sections"]["constructs"]["items"], json!(rows[..2]));
         assert_eq!(first["sections"]["constructs"]["next_offset"], 2);
         assert_eq!(first["sections"]["constructs"]["count_shown"], 2);
         assert_eq!(first["sections"]["constructs"]["has_more"], true);
         assert_eq!(first["truncated"], true);
-        let last = page(&rows[2..], 2).unwrap().structured_content.unwrap();
+        let last = crate::output::result_json(&page(&rows[2..], 2).unwrap()).unwrap();
         assert_eq!(last["sections"]["constructs"]["items"], json!(rows[2..]));
         assert!(last["sections"]["constructs"]["next_offset"].is_null());
         let oversized = json!({"reference_ids": vec!["x".repeat(10_000); 30]});
@@ -439,7 +501,7 @@ mod tests {
             )
             .finish_with_truncation(|body| super::shrink_report(body, None, &["expression"], 0))
             .unwrap();
-        let body = result.structured_content.unwrap();
+        let body = crate::output::result_json(&result).unwrap();
         assert_eq!(body["sections"]["identity"]["symbol"], "N");
         assert_eq!(body["sections"]["expression"]["items"], json!(rows[..1]));
         assert_eq!(body["sections"]["expression"]["next_offset"], 1);
@@ -468,7 +530,7 @@ mod tests {
             )
             .finish_with_truncation(|body| super::shrink_report(body, None, &["references"], 0))
             .unwrap();
-        let body = result.structured_content.unwrap();
+        let body = crate::output::result_json(&result).unwrap();
         let page = &body["sections"]["related_tools"];
         let shown = page["items"].as_array().unwrap().len();
         assert!(shown > 0 && shown < 10);

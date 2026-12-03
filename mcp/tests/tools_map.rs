@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -64,7 +65,7 @@ async fn map_rejects_bad_input_and_lists_types() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "limit_exceeded");
+    assert_eq!(r.json()["error"], "limit_exceeded");
     let r = call_raw(
         &c,
         "map_features",
@@ -72,11 +73,11 @@ async fn map_rejects_bad_input_and_lists_types() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(&c, "map_features", json!({"id": "FBrf0227604"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let o = call(&c, "map_features", json!({"list_options": true})).await;
     assert!(
         o["feature_types"]
@@ -175,14 +176,14 @@ async fn band_range_must_share_an_arm() {
             .await
             .unwrap();
         assert_eq!(r.is_error, Some(true), "{bad}");
-        let s = r.structured_content.unwrap();
+        let s = r.json();
         assert_eq!(s["error"], "invalid_input", "{bad}");
         assert!(s["message"].as_str().unwrap().contains("location"), "{bad}");
     }
     let r = call_raw(&c, "cytosearch", json!({"location": "999A1"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
 }
 
 /// Insertion sites are zero-length in chado (fmin == fmax); they are reported as points, never start > end.
@@ -239,7 +240,7 @@ async fn map_rejects_unknown_chromosome() {
         .await
         .unwrap();
         assert_eq!(r.is_error, Some(true), "{chrom}");
-        let s = r.structured_content.unwrap();
+        let s = r.json();
         assert_eq!(s["error"], "invalid_input", "{chrom}");
         let msg = s["message"].as_str().unwrap();
         assert!(msg.contains("region.chromosome"), "{chrom}: {msg}");
@@ -267,7 +268,7 @@ async fn native_feature_mapper_lists_coordinate_arms_and_rejects_conflicting_inp
         json!({"source":"feature_mapper","region":region,"feature_types":["gene"]}),
     ] {
         let result = call_raw(&c, "map_features", args).await.unwrap();
-        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+        assert_eq!(result.json()["error"], "invalid_input");
     }
 }
 
@@ -317,8 +318,7 @@ async fn whole_arm_catalog_pages_preserve_reversed_rows_and_standard_limits() {
     let y = call_raw(&c, "cytosearch", json!({"location":"Y:1..2000001"}))
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert_eq!(y["error"], "limit_exceeded");
     assert!(
         !y["message"]
@@ -333,11 +333,7 @@ async fn whole_arm_catalog_pages_preserve_reversed_rows_and_standard_limits() {
             "invalid_input",
         ),
     ] {
-        let r = call_raw(&c, "cytosearch", args)
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let r = call_raw(&c, "cytosearch", args).await.unwrap().json();
         assert_eq!(r["error"], code);
         if code == "limit_exceeded" {
             let message = r["message"].as_str().unwrap();

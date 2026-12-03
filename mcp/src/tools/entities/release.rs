@@ -2,7 +2,7 @@ use super::{EntitiesParams, EntityClass};
 use crate::{
     error::{ToolError, ToolResult},
     limits::clamp_limit,
-    output::{Envelope, report_link},
+    output::Envelope,
     report::cvterm::canonical_term_id,
     server::FlyBaseServer,
 };
@@ -96,7 +96,7 @@ pub(super) async fn list(
         }
     })??;
     let entities: Vec<_> = page.members.into_iter().map(|m| json!({
-        "id": m.id, "link": report_link(&m.id), "matching_terms": m.matching_terms, "example_matching_term": m.example_term
+        "id": m.id, "matching_terms": m.matching_terms, "example_matching_term": m.example_term
     })).collect();
     let next = offset + entities.len() as i64;
     let more = next < page.total;

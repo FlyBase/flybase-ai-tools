@@ -3,7 +3,7 @@ use crate::{
     backends::chado::Chado,
     error::{ToolError, ToolResult},
     limits::clamp_limit,
-    output::{Envelope, cv_term_link, report_link},
+    output::{Envelope, cv_term_link},
     server::FlyBaseServer,
 };
 use rmcp::model::CallToolResult;
@@ -70,17 +70,28 @@ pub(super) async fn view(
         .map(|row| {
             let gene_id: &str = row.get("gene_id");
             let publication: &str = row.get("publication");
-            json!({
-                "gene_id": gene_id,
-                "symbol": row.get::<_, Option<&str>>("symbol"),
-                "gene_link": report_link(gene_id),
-                "annotation_id": row.get::<_, i32>("feature_cvterm_id"),
-                "negated": row.get::<_, bool>("is_not"),
-                "publication": publication,
-                "publication_link": publication.starts_with("FBrf").then(|| report_link(publication)),
-                "properties": row.get::<_, Value>("properties"),
-                "cross_references": row.get::<_, Value>("cross_references"),
-            })
+            let mut obj = serde_json::Map::new();
+            obj.insert("gene_id".into(), json!(gene_id));
+            if let Some(sym) = row.get::<_, Option<&str>>("symbol") {
+                obj.insert("symbol".into(), json!(sym));
+            }
+            obj.insert(
+                "annotation_id".into(),
+                json!(row.get::<_, i32>("feature_cvterm_id")),
+            );
+            if row.get::<_, bool>("is_not") {
+                obj.insert("negated".into(), json!(true));
+            }
+            obj.insert("publication".into(), json!(publication));
+            let props: Value = row.get("properties");
+            if !props.as_array().is_some_and(Vec::is_empty) {
+                obj.insert("properties".into(), props);
+            }
+            let xrefs: Value = row.get("cross_references");
+            if !xrefs.as_array().is_some_and(Vec::is_empty) {
+                obj.insert("cross_references".into(), xrefs);
+            }
+            Value::Object(obj)
         })
         .collect();
     let next = offset + annotations.len() as i64;
