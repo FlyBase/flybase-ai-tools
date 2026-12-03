@@ -225,16 +225,12 @@ mod tests {
         let call = |args| Parameters(serde_json::from_value(args).unwrap());
         let unavailable = server.map_features(call(options.clone())).await.unwrap();
         assert_eq!(
-            unavailable.structured_content.unwrap()["error"],
+            crate::output::result_json(&unavailable).unwrap()["error"],
             "backend_unavailable"
         );
         server.jbrowse_features = Some(Arc::new(backend));
-        let catalog = server
-            .map_features(call(options))
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let catalog =
+            crate::output::result_json(&server.map_features(call(options)).await.unwrap()).unwrap();
         assert_eq!(catalog["tracks"][0]["id"], "chromatin_domains_kc");
         assert_eq!(catalog["tracks"][1]["id"], "repeat_region");
         assert_eq!(
@@ -242,15 +238,16 @@ mod tests {
             "https://flybase.org/jbrowse2/dmel/config.json"
         );
         for (base, count) in [(10, 0), (11, 1), (22, 1), (23, 0)] {
-            let result = server
-                .map_features(call(json!({
-                    "source":"jbrowse","track":"chromatin_domains_kc",
-                    "region":{"chromosome":"2L","start":base,"end":base}
-                })))
-                .await
-                .unwrap()
-                .structured_content
-                .unwrap();
+            let result = crate::output::result_json(
+                &server
+                    .map_features(call(json!({
+                        "source":"jbrowse","track":"chromatin_domains_kc",
+                        "region":{"chromosome":"2L","start":base,"end":base}
+                    })))
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
             assert_eq!(result["records"].as_array().unwrap().len(), count);
             if count == 1 {
                 assert_eq!(result["records"][0]["state"], "BLACK");
@@ -270,12 +267,9 @@ mod tests {
 
         // The first record starts outside the request and ends exactly at the query base.
         // Both rows overlap, but the complete native lines together exceed the byte budget.
-        let first = server
-            .map_features(call(query(509, 0)))
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let first =
+            crate::output::result_json(&server.map_features(call(query(509, 0))).await.unwrap())
+                .unwrap();
         assert!(serde_json::to_vec(&first).unwrap().len() <= MAX_JSON_BYTES);
         assert_eq!(
             first["records"][0],
@@ -283,28 +277,19 @@ mod tests {
         );
         assert_eq!(first["has_more"], true);
         assert_eq!(first["next_offset"], 1);
-        let second = server
-            .map_features(call(query(509, 1)))
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let second =
+            crate::output::result_json(&server.map_features(call(query(509, 1))).await.unwrap())
+                .unwrap();
         assert_eq!(second["records"].as_array().unwrap().len(), 1);
         assert_eq!(second["records"][0]["start"], 509);
         assert!(second["next_offset"].is_null());
-        let after = server
-            .map_features(call(query(510, 0)))
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let after =
+            crate::output::result_json(&server.map_features(call(query(510, 0))).await.unwrap())
+                .unwrap();
         assert_eq!(after["records"], second["records"]);
-        let invalid = server
-            .map_features(call(query(0, 0)))
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let invalid =
+            crate::output::result_json(&server.map_features(call(query(0, 0))).await.unwrap())
+                .unwrap();
         assert_eq!(invalid["error"], "invalid_input");
     }
 }

@@ -21,4 +21,4 @@ with hgnc as (
 select gene_id, symbol, detail, score, omim_phenotypes
 from pairs
 where ($2::int is null or score >= $2::int) and (not $3::bool or best)
-order by score desc nulls last, symbol limit 1001
+order by score desc nulls last, symbol, gene_id limit 1001

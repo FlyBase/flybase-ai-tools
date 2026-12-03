@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -44,12 +45,7 @@ async fn testis_high_ovary_low() {
     for g in genes {
         assert!(g["values"]["Adult_Male_Testis"].as_f64().unwrap() >= 500.0);
         assert!(g["values"]["Adult_Female_Ovary"].as_f64().unwrap() <= 1.0);
-        assert!(
-            g["link"]
-                .as_str()
-                .unwrap()
-                .starts_with("https://flybase.org/reports/FBgn")
-        );
+        assert!(g.get("link").is_none());
     }
     if support::full_db() {
         assert_eq!(s["total"], 194);
@@ -87,7 +83,7 @@ async fn notch_is_found_by_its_own_values() {
 async fn condition_validation() {
     let c = client().await;
     let r = call_raw(&c, "rnaseq_profile_search", json!({"conditions": [{"dataset": "FlyAtlas2", "sample": "Nope", "operator": "gt", "value": 1}]})).await.unwrap();
-    let e = r.structured_content.unwrap();
+    let e = r.json();
     assert_eq!(e["error"], "invalid_input");
     assert!(e["message"].as_str().unwrap().contains("list_options"));
     let r = call_raw(
@@ -97,7 +93,7 @@ async fn condition_validation() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(
         &c,
         "rnaseq_profile_search",
@@ -107,14 +103,14 @@ async fn condition_validation() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let many: Vec<_> = (0..11)
         .map(|_| json!({"dataset": "FlyAtlas2", "sample": "L3_CNS", "operator": "gt", "value": 1}))
         .collect();
     let r = call_raw(&c, "rnaseq_profile_search", json!({"conditions": many}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "limit_exceeded");
+    assert_eq!(r.json()["error"], "limit_exceeded");
     let r = call_raw(
         &c,
         "rnaseq_profile_search",
@@ -122,11 +118,11 @@ async fn condition_validation() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(&c, "rnaseq_profile_search", json!({}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -162,7 +158,7 @@ async fn page_past_the_end_keeps_the_total() {
     .unwrap();
     let text = r.content[0].as_text().unwrap().text.clone();
     assert!(text.starts_with(&format!("{total} FlyAtlas2 gene(s) meet all 2 condition(s); this page is empty (offset {offset})")), "{text}");
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["total"], total);
     assert_eq!(s["genes"].as_array().unwrap().len(), 0);
     assert_eq!(s["has_more"], false);
@@ -269,7 +265,7 @@ async fn flat_profile_is_rejected() {
     )
     .await
     .unwrap();
-    let e = r.structured_content.unwrap();
+    let e = r.json();
     assert_eq!(e["error"], "invalid_input");
     assert!(e["message"].as_str().unwrap().contains("no variation"));
 }
@@ -284,7 +280,7 @@ async fn similar_genes_validation() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
     let r = call_raw(
         &c,
         "rnaseq_similar_genes",
@@ -292,7 +288,7 @@ async fn similar_genes_validation() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(
         &c,
         "rnaseq_similar_genes",
@@ -300,13 +296,13 @@ async fn similar_genes_validation() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let o = call(&c, "rnaseq_similar_genes", json!({"list_options": true})).await;
     assert_eq!(o["datasets"].as_array().unwrap().len(), 5);
     let r = call_raw(&c, "rnaseq_similar_genes", json!({"dataset": "FlyAtlas2"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -393,7 +389,6 @@ async fn selected_samples_and_cross_dataset_bin_conditions() {
     )
     .await
     .unwrap()
-    .structured_content
-    .unwrap();
+    .json();
     assert_eq!(error["error"], "invalid_input");
 }

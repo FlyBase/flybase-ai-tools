@@ -5,6 +5,7 @@ mod support;
 use flybase_mcp::backends::wiki::html_to_text;
 use flybase_mcp::limits::MAX_JSON_BYTES;
 use serde_json::{Value, json};
+use support::server::CallResultExt;
 use support::server::{base, call, call_raw, client, client_at, start};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -71,8 +72,8 @@ fn parse_body(title: &str, html: &str) -> Value {
 async fn error_of(base: &str, tool: &str, args: Value) -> Value {
     let c = client_at(base).await;
     let r = call_raw(&c, tool, args).await.unwrap();
-    assert_eq!(r.is_error, Some(true), "{:?}", r.structured_content);
-    r.structured_content.unwrap()
+    assert_eq!(r.is_error, Some(true), "{:?}", r.content);
+    r.json()
 }
 
 fn titles(v: &Value) -> Vec<&str> {
@@ -125,7 +126,7 @@ async fn search_resolves_redirects_and_cleans_snippets() {
     assert_eq!(s["has_more"], false);
     assert_eq!(s["matched_with_wildcards"], false);
     assert_eq!(s["truncated"], false);
-    assert!(s["links"].as_object().unwrap().is_empty(), "{}", s["links"]);
+    assert!(s.get("links").is_none(), "{}", s["links"]);
     mock.verify().await;
 }
 
@@ -661,7 +662,7 @@ async fn unconfigured_wiki_is_backend_unavailable() {
         ("get_wiki_page", json!({"title": "FlyBase:About"})),
     ] {
         let r = call_raw(&c, tool, args).await.unwrap();
-        let e = r.structured_content.unwrap();
+        let e = r.json();
         assert_eq!(e["error"], "backend_unavailable", "{tool}");
         assert!(
             e["message"]

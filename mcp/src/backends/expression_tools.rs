@@ -20,12 +20,12 @@ pub(crate) const TOOL: &str = "find_expression_tools";
 )]
 #[serde(rename_all = "snake_case")]
 pub enum View {
-    /// Distinct associated alleles.
+    // Distinct associated alleles.
     #[default]
     Alleles,
-    /// Cited observations on the original insertion or construct.
+    // Cited observations on the original insertion or construct.
     Observations,
-    /// Curated split-system combinations and the particular component alleles that matched.
+    // Curated split-system combinations and the particular component alleles that matched.
     SplitSystemCombinations,
 }
 

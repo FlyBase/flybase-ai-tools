@@ -351,7 +351,18 @@ fn project_rows(
             .to_owned();
         let projected = fields
             .iter()
-            .map(|&field| (field.to_owned(), row.remove(field).unwrap_or_default()))
+            .filter(|&&field| field != "id")
+            .filter_map(|&field| {
+                let v = row.remove(field)?;
+                if v.is_null()
+                    || v.as_str().is_some_and(str::is_empty)
+                    || v.as_array().is_some_and(Vec::is_empty)
+                {
+                    None
+                } else {
+                    Some((field.to_owned(), v))
+                }
+            })
             .collect();
         if rows.insert(id, projected).is_some() {
             return Err(bad());
@@ -398,7 +409,7 @@ fn table_page(
 impl FlyBaseServer {
     #[tool(
         name = "hitlist_table",
-        description = "Read native FlyBase HitList values for selected record or ontology IDs. Use list_options=true, view=table or expanded, and optionally record_class to find exact class-specific fields. The table view includes supported native sort columns. The expanded view exposes additional related records, annotations and counts by class. FBxx uses generic fields for mixed selections. Pass selected current IDs and optionally fields. Table results keep input order unless you specify a supported sort_field, with unavailable IDs last when sorted. A null values object identifies a missing ID. Found records preserve native numbers, strings, arrays and maps, including their empty values. Page with next_offset and use returned IDs in Batch Download or reference citation export."
+        description = "Read native FlyBase HitList values for selected record or ontology IDs. Use list_options=true, view=table or expanded, and optionally record_class to find exact class-specific fields. Table view includes supported sort columns; expanded view exposes related records, annotations, and counts; FBxx uses generic fields for mixed selections. Keeps input order unless sort_field is set (unavailable IDs last). A null values object identifies a missing ID; empty/null cells are omitted from found records. Page with next_offset."
     )]
     pub async fn hitlist_table(
         &self,
@@ -537,7 +548,7 @@ mod tests {
         assert_eq!(
             page,
             json!([
-                {"id":"FBgn0004647","values":{"location":"","num_stocks":172,"cytology":null}},
+                {"id":"FBgn0004647","values":{"num_stocks":172}},
                 {"id":"FBgn9999999","values":null}
             ])
             .as_array()

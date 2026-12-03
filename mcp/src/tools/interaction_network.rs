@@ -18,28 +18,27 @@ const MAX_PAGE: usize = 500;
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InteractionNetworkParams {
-    /// Submit 1 to 100 exact FBgn gene or FBal allele IDs of one class, including repeats.
+    /// 1-100 exact FBgn gene or FBal allele IDs of one class.
     #[schemars(length(min = 1, max = 100))]
     pub ids: Option<Vec<String>>,
-    /// physical is for genes. enhancement, suppression, and enhancement_suppression support genes or alleles.
+    /// physical (FBgn only) or enhancement / suppression / enhancement_suppression (FBgn or FBal).
     pub mode: Option<NetworkMode>,
-    /// Website graph depth, 0 to 2. Omit for automatic expansion.
-    /// For one record, explicit 1 and 2 both scan additional neighbors. Use 0 to skip that scan.
-    /// Multiple selected records use depth 0.
+    /// Graph depth 0-2 (omit for automatic; multiple IDs use depth 0).
     #[schemars(range(max = 2))]
     pub depth: Option<u8>,
-    /// Exact phenotype feature label from the features map of an unfiltered single-record network.
-    /// Expands through statements with that feature at every depth. Omit for an unrestricted network.
+    /// Exact phenotype feature label from features map to filter expansion.
     #[schemars(length(min = 1, max = 512))]
     pub feature: Option<String>,
-    /// Zero-based edge offset from next_offset. Resend the same selection, mode, depth, feature and expected_release.
+    /// Include full phenotype features map (default false; omitted on offset > 0).
+    pub include_features: Option<bool>,
+    /// Edge offset from next_offset (requires expected_release from page 1).
     pub offset: Option<usize>,
-    /// The release returned with the first page. Required for a positive offset.
+    /// Release returned on page 1 (required when offset > 0).
     pub expected_release: Option<String>,
-    /// Whole edges per page, from 1 to 500 (default 100).
+    /// Edges per page (1-500, default 25).
     #[schemars(range(min = 1, max = 500))]
     pub limit: Option<usize>,
-    /// Return the native graph modes and eligible classes without looking up records.
+    /// List available modes and eligible classes.
     pub list_options: Option<bool>,
 }
 
@@ -87,12 +86,14 @@ fn selected(ids: Vec<String>, mode: NetworkMode) -> ToolResult<Vec<String>> {
         .collect())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn page(
     envelope: Envelope,
     graph: Graph,
     ids: Vec<String>,
     mode: NetworkMode,
     feature: Option<String>,
+    include_features: bool,
     offset: usize,
     limit: usize,
 ) -> ToolResult<CallToolResult> {
@@ -123,12 +124,7 @@ fn page(
         .collect();
     let next = offset + edges.len();
     let has_more = next < total;
-    let envelope = if let Some(feature) = feature {
-        envelope.field("feature", json!(feature))
-    } else {
-        envelope
-    };
-    envelope
+    let mut envelope = envelope
         .summary(format!(
             "{total} FlyBase interaction edges across {} network nodes.",
             graph.nodes.len()
@@ -146,24 +142,41 @@ fn page(
         .field("offset", json!(offset))
         .field("edges", json!(edges))
         .field("nodes", json!(nodes))
-        .field("features", json!(graph.features))
         .field("has_more", json!(has_more))
-        .field("next_offset", json!(has_more.then_some(next)))
-        .finish_with_truncation(|_| {
-            Err(ToolError::LimitExceeded {
-                tool: TOOL,
-                message:
-                    "the interaction network page exceeds the response limit; request fewer edges"
-                        .into(),
-            })
+        .field("next_offset", json!(has_more.then_some(next)));
+    if let Some(feature) = feature {
+        envelope = envelope.field("feature", json!(feature));
+    }
+    if include_features {
+        envelope = envelope.field("features", json!(graph.features));
+    } else if offset == 0 && !graph.features.is_empty() {
+        let feature_total = graph.features.len();
+        let mut ranked: Vec<(String, usize)> = graph.features.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let top: serde_json::Map<String, serde_json::Value> = ranked
+            .into_iter()
+            .take(15)
+            .map(|(k, v)| (k, json!(v)))
+            .collect();
+        envelope = envelope.field("features", serde_json::Value::Object(top));
+        if feature_total > 15 {
+            envelope = envelope.field("features_total", json!(feature_total));
+        }
+    }
+    envelope.finish_with_truncation(|_| {
+        Err(ToolError::LimitExceeded {
+            tool: TOOL,
+            message: "the interaction network page exceeds the response limit; request fewer edges"
+                .into(),
         })
+    })
 }
 
 #[tool_router(router = tool_router_interaction_network, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
         name = "interaction_network",
-        description = "Build a FlyBase Interaction Browser network from selected genes or alleles. Use list_options=true for eligible classes, modes and phenotype feature filter availability. Physical protein-protein networks use genes. Enhancement, suppression, and combined genetic networks use either genes or alleles. Use exact IDs of one class. Omit depth for the website's automatic depth. Multiple selected records use depth zero. Each edge has from, to, and effect (ppi, enh, or sup). Protein edges are undirected. Genetic edges point from the enhancer or suppressor to the affected record. The response includes a full edge count, effective depth, and query or neighbor roles for nodes on the returned edge page. For a single record, features gives unfiltered phenotype term counts in the initial interaction statements. To restrict graph expansion, copy one exact label from features to feature. Both the initial and additional neighbor scans use statements annotated with that label. Follow next_offset for more edges and pass the first page release as expected_release. For supporting observations and references, use get_interactions."
+        description = "Build a FlyBase Interaction Browser graph from FBgn genes or FBal alleles (physical PPI for genes; enhancement/suppression for genes or alleles). Edges carry from, to, effect (ppi/enh/sup). Use feature to restrict expansion to one phenotype label (pass include_features=true for the full label map). Use get_interactions for assay evidence and citations."
     )]
     pub async fn interaction_network(
         &self,
@@ -246,7 +259,8 @@ impl FlyBaseServer {
                 }
                 _ => {}
             }
-            let limit = p.limit.unwrap_or(100);
+            let limit = p.limit.unwrap_or(25);
+            let include_features = p.include_features.unwrap_or(false);
             if !(1..=MAX_PAGE).contains(&limit) {
                 return Err(invalid("limit", "request between 1 and 500 edges per page"));
             }
@@ -258,7 +272,16 @@ impl FlyBaseServer {
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 let graph = index.graph(&ids, mode, depth, feature.as_deref())?;
-                page(envelope, graph, ids, mode, feature, offset, limit)
+                page(
+                    envelope,
+                    graph,
+                    ids,
+                    mode,
+                    feature,
+                    include_features,
+                    offset,
+                    limit,
+                )
             })
             .await
             .map_err(|e| {
@@ -330,11 +353,12 @@ mod tests {
             ids,
             NetworkMode::Physical,
             None,
+            true,
             0,
             MAX_PAGE,
         )
         .unwrap();
-        let body = result.structured_content.unwrap();
+        let body = crate::output::result_json(&result).unwrap();
         assert_eq!(body["edges"].as_array().unwrap().len(), MAX_PAGE);
         assert_eq!(body["nodes"].as_array().unwrap().len(), 2 * MAX_PAGE);
         assert_eq!(body["next_offset"], MAX_PAGE);

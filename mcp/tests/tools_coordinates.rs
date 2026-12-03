@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -59,7 +60,7 @@ async fn reverse_uses_the_published_map() {
         rows[1]["to"],
         json!({"chromosome":"U","start":7104806,"end":7104806})
     );
-    assert_eq!(rows[1]["strand_flipped"], false);
+    assert!(!rows[1]["strand_flipped"].as_bool().unwrap_or(false));
     assert_eq!(
         rows[2]["to"],
         json!({"chromosome":"2LHet","start":236934,"end":236944})
@@ -103,7 +104,7 @@ async fn list_options_and_unsupported_pair() {
     )
     .await
     .unwrap();
-    let e = r.structured_content.unwrap();
+    let e = r.json();
     assert_eq!(e["error"], "invalid_input");
     assert!(e["message"].as_str().unwrap().contains("Dmel 5 -> 6"));
     assert!(e["message"].as_str().unwrap().contains("from_release"));
@@ -114,7 +115,7 @@ async fn list_options_and_unsupported_pair() {
     )
     .await
     .unwrap();
-    let e = r.structured_content.unwrap();
+    let e = r.json();
     assert_eq!(e["error"], "invalid_input");
     assert!(e["message"].as_str().unwrap().contains("to_release"), "{e}");
     for species in [
@@ -125,7 +126,7 @@ async fn list_options_and_unsupported_pair() {
         "pseudoobscura",
     ] {
         let r = call_raw(&c, "convert_coordinates", json!({"species": species, "from_release": 2, "to_release": 3, "coordinates": ["XL_group1a:1"]})).await.unwrap();
-        let e = r.structured_content.unwrap();
+        let e = r.json();
         assert_eq!(e["error"], "invalid_input");
         let message = e["message"].as_str().unwrap();
         assert!(message.contains("does not support D. pseudoobscura"));
@@ -140,12 +141,12 @@ async fn batch_limits() {
     let r = call_raw(&c, "convert_coordinates", json!({"coordinates": []}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let many: Vec<String> = (0..501).map(|i| format!("X:{}", i + 1)).collect();
     let r = call_raw(&c, "convert_coordinates", json!({"coordinates": many}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "limit_exceeded");
+    assert_eq!(r.json()["error"], "limit_exceeded");
 }
 
 #[tokio::test]
@@ -157,7 +158,7 @@ async fn truncated_batch_says_how_many_are_shown() {
     let r = call_raw(&c, "convert_coordinates", json!({"coordinates": wide}))
         .await
         .unwrap();
-    let s = r.structured_content.clone().unwrap();
+    let s = r.json();
     assert_eq!(s["truncated"], true);
     let shown = s["conversions"].as_array().unwrap().len();
     assert!(shown < 500);
@@ -229,10 +230,7 @@ async fn pages_all_blocks_of_one_range_after_a_batch() {
         }),
     )
     .await;
-    assert_eq!(
-        invalid.unwrap().structured_content.unwrap()["error"],
-        "invalid_input"
-    );
+    assert_eq!(invalid.unwrap().json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -277,7 +275,7 @@ async fn oversized_inputs_only_trim_whole_conversions() {
     )
     .await
     .unwrap();
-    assert_eq!(error.structured_content.unwrap()["error"], "limit_exceeded");
+    assert_eq!(error.json()["error"], "limit_exceeded");
 }
 
 #[tokio::test]
@@ -293,7 +291,13 @@ async fn block_offsets_slice_short_ranges_without_changing_their_geometry() {
         args["block_offset"] = json!(offset);
         let b = call(&c, "convert_coordinates", args).await;
         let row = &b["conversions"][0];
-        assert_eq!(row["blocks"], json!(&full[offset.min(full.len())..]));
+        let empty_blocks: &[serde_json::Value] = &[];
+        let got_blocks = row
+            .get("blocks")
+            .and_then(|v| v.as_array())
+            .map(Vec::as_slice)
+            .unwrap_or(empty_blocks);
+        assert_eq!(got_blocks, &full[offset.min(full.len())..]);
         assert!(row.get("next_block_offset").is_none());
         for key in [
             "status",
@@ -322,6 +326,6 @@ async fn block_offsets_slice_short_ranges_without_changing_their_geometry() {
         json!({"block_offset":0}),
     ] {
         let result = call_raw(&c, "convert_coordinates", args).await.unwrap();
-        assert_eq!(result.structured_content.unwrap()["error"], "invalid_input");
+        assert_eq!(result.json()["error"], "invalid_input");
     }
 }

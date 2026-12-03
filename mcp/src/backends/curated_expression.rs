@@ -110,11 +110,57 @@ fn read_page(db: &Connection, id: &str, limit: i64, offset: i64) -> ToolResult<V
         if !record.is_object() {
             return Err(backend_error("expected an expression row object"));
         }
-        items.push(record);
+        items.push(compact_expression_row(record));
     }
     let count = items.len();
     Ok(
         json!({ "items":items, "count_shown": count, "has_more":has_more,
         "next_offset":has_more.then_some(offset+count as i64) }),
     )
+}
+
+/// Remove duplicated ontology labels and default placeholders from curated expression rows
+/// while preserving all biological text, term IDs, and citations.
+fn compact_expression_row(mut row: Value) -> Value {
+    let Some(obj) = row.as_object_mut() else {
+        return row;
+    };
+    if obj.get("kind").and_then(Value::as_str) == Some("observation") {
+        obj.remove("kind");
+    }
+    if obj.get("assay").and_then(Value::as_str) == Some("No Assay Recorded") {
+        obj.remove("assay");
+    }
+    for key in ["anatomy", "stage"] {
+        if let Some(slot) = obj.get_mut(key) {
+            compact_linked_field(slot);
+        }
+    }
+    row
+}
+
+fn compact_linked_field(slot: &mut Value) {
+    let Some(obj) = slot.as_object_mut() else {
+        return;
+    };
+    let text = obj.get("text").and_then(Value::as_str).unwrap_or("");
+    let Some(links) = obj.get("links").and_then(Value::as_array) else {
+        return;
+    };
+    if links.is_empty() {
+        obj.remove("links");
+        return;
+    }
+    // When a single linked ontology term has the exact same label as `text`, keep just its ID
+    // (preserve explicit `links: [{id, label}]` when multiple terms appear so id<->label stays clear).
+    if links.len() == 1
+        && links[0]
+            .get("label")
+            .and_then(Value::as_str)
+            .is_some_and(|lbl| lbl == text)
+        && let Some(id) = links[0].get("id").cloned()
+    {
+        obj.remove("links");
+        obj.insert("ids".into(), Value::Array(vec![id]));
+    }
 }

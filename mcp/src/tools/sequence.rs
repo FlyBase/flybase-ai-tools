@@ -12,7 +12,7 @@ use crate::{
     limits::{Limits, MAX_JSON_BYTES},
     output::{Envelope, complete, report_link},
     server::FlyBaseServer,
-    tools::resolve::class_of,
+    tools::resolve::{class_of, looks_like_fb_id, normalize_fb_prefix, resolve_symbol_to_id},
 };
 use deadpool_postgres::Object;
 use rmcp::{
@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 pub const MAX_REGION: u64 = 500_000;
 const MAX_SEQUENCE_BATCH: usize = 50;
 /// Above this length the inline `sequence` field is omitted and only `fasta` is returned.
-pub const INLINE_SEQ_MAX: usize = 100_000;
+pub const INLINE_SEQ_MAX: usize = 2_000;
 /// Bytes of record payload a gene-kind result may carry; the rest of MAX_JSON_BYTES is envelope headroom.
 const RECORDS_BUDGET: usize = MAX_JSON_BYTES - 8 * 1024;
 
@@ -90,25 +90,25 @@ pub enum SequenceSource {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SequenceParams {
-    /// Optional sequence_downloader source for native FASTA headers, published accessions, and per-ID availability. Use only id or ids with this source.
+    /// Set `sequence_downloader` for native FASTA headers/accessions (id or ids only, up to 8 of one class).
     pub source: Option<SequenceSource>,
-    /// Single FlyBase ID: FBgn, FBtr, FBpp, FBti, FBsf, or a supported sequence_downloader record.
+    /// FlyBase ID (FBgn, FBtr, FBpp, FBti, FBsf) or unambiguous Dmel gene/insertion symbol.
     pub id: Option<String>,
-    /// Single genomic region on a chromosome arm, 1-based inclusive, max 500 kb.
+    /// Genomic region on a chromosome arm (1-based inclusive, max 500 kb).
     pub region: Option<Region>,
-    /// IDs of one class. Default bulk supports 1–50 FBgn, FBtr, or FBpp IDs. With source=sequence_downloader, submit 1–8 FBgn, FBtr, FBpp, FBcl, FBsf, FBti, or FBtp IDs.
+    /// Bulk Dmel IDs of one class (1-50 FBgn/FBtr/FBpp; 1-8 with sequence_downloader).
     pub ids: Option<Vec<String>>,
-    /// Bulk Dmel FASTA for 1 to 50 genomic regions, in input order.
+    /// Bulk Dmel genomic regions (1-50, input order).
     pub regions: Option<Vec<Region>>,
-    /// Default strand for `regions`: 1 or -1 (default 1). An individual region can override it.
+    /// Default strand for `regions`: 1 or -1 (default 1).
     pub strand: Option<i8>,
-    /// For FBgn: which sequence to return (default gene = genomic span). Transcript-level kinds return one record per isoform. For a direct FBtr ID, omit kind or use transcript.
+    /// For FBgn: sequence kind (default gene). Direct FBtr accepts transcript only.
     pub kind: Option<SeqKind>,
-    /// With a gene ID and a transcript-level kind, select one isoform by its FBtr ID.
+    /// With FBgn and a transcript-level kind, pick one isoform (FBtr).
     pub transcript_id: Option<String>,
-    /// Extra bases on each side for gene, FBti, or bulk regions. Required flank length for upstream and downstream. Max 50000. FBti default 500.
+    /// Flank padding bp (max 50000; FBti default 500; required for upstream/downstream).
     pub padding: Option<u32>,
-    /// Species abbreviation for region requests (default Dmel). Bulk mode supports Dmel.
+    /// Species code for region requests (default Dmel).
     pub species: Option<String>,
 }
 
@@ -282,7 +282,7 @@ async fn run_bulk(
 impl FlyBaseServer {
     #[tool(
         name = "get_sequence",
-        description = "Return FASTA sequence for a FlyBase ID (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or for a genomic region (chromosome, start, end, strand). A direct FBtr ID returns the full stored transcript. To select its CDS, UTRs, introns or protein, submit its parent FBgn with `kind` and `transcript_id`. For individual genomic parts with optional padding, read the transcript report coordinates and pass them in `regions` with each part's strand. Use `ids` or `regions` for bulk Dmel FASTA (1 to 50 inputs, direct FBgn, FBtr, or FBpp for IDs). Set `source=sequence_downloader` with `id` or `ids` to retrieve native FASTA accessions and headers for selected FBgn, FBtr, FBpp, FBcl, FBsf, FBti, or FBtp records (up to 8 submitted IDs of one class). For an FBti insertion, this source returns its published sequence accessions. Omit source for its genomic location and flanks. The downloader response distinguishes missing records from records without available sequence. Max 500 kb per region. Single region results carry `strand` (1, -1, or 0 for an unstranded feature, whose sequence is the forward strand). For whole-release Dmel FASTA or GFF files, batch_download with mode=precomputed_files and list_options=true gives the genome archive and filename conventions. Check the annotation version in the release directory. An individual sequence header can retain an earlier version. Use resolve first if you only have a symbol."
+        description = "Return FASTA sequence for a FlyBase ID/symbol (gene span, transcripts, CDS, protein, UTRs, introns, insertion flanks) or genomic region(s) (max 500 kb/region; up to 50 bulk Dmel ids/regions). For CDS/UTR/intron/protein of one isoform, pass parent FBgn with kind and transcript_id. Use source=sequence_downloader for native FASTA headers/accessions (up to 8 IDs)."
     )]
     pub async fn get_sequence(
         &self,
@@ -359,7 +359,27 @@ impl FlyBaseServer {
                 let conn = self.chado.get(T).await?;
                 self.region_seq(&conn, T, r, &species, None, false).await
             }
-            (Some(id), None) => {
+            (Some(raw_id), None) => {
+                let norm = normalize_fb_prefix(raw_id.trim()).into_owned();
+                let id = if looks_like_fb_id(&norm) {
+                    norm
+                } else {
+                    const SEQ_CLASSES: &[&str] = &["gene", "insertion"];
+                    match resolve_symbol_to_id(
+                        &self.chado,
+                        T,
+                        "id",
+                        &norm,
+                        Some("Dmel"),
+                        Some(SEQ_CLASSES),
+                        false,
+                    )
+                    .await?
+                    {
+                        Some(resolved) => resolved,
+                        None => norm,
+                    }
+                };
                 let conn = self.chado.get(T).await?;
                 self.id_seq(&conn, T, &id, p).await
             }

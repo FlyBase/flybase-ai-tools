@@ -2,6 +2,7 @@
 //! own server with its own mock, so the default `base()` server (unconfigured) stays BLAST-free.
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client, client_at, start};
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -109,7 +110,7 @@ async fn submit_status_results_round_trip() {
             .text
             .contains("No raw result download links")
     );
-    let r = response.structured_content.unwrap();
+    let r = response.json();
     assert_eq!(r["total_hits"], 2);
     assert_eq!(r["results_truncated"], false, "no truncation header");
     let hits = r["hits"].as_array().unwrap();
@@ -122,7 +123,7 @@ async fn submit_status_results_round_trip() {
     assert_eq!(hits[0]["evalue"], 1e-30);
     assert_eq!(hits[0]["bitscore"], 111.0);
     assert_eq!(hits[0]["hsps"][0]["subject_start"], 101);
-    assert_eq!(hits[0]["link"], "https://flybase.org/reports/FBtr0070507");
+    assert!(hits[0].get("link").is_none());
     assert_eq!(
         r["downloads"]["xml"],
         "https://flybase.org/blast/results/job-0001.xml"
@@ -149,7 +150,7 @@ async fn submit_status_results_round_trip() {
             .text
             .starts_with("2 hit(s)")
     );
-    let counts = counts.structured_content.unwrap();
+    let counts = counts.json();
     assert_eq!(counts["total_hits"], 2);
     assert_eq!(counts["hits_shown"], 0);
     assert_eq!(counts["hits"], json!([]));
@@ -207,7 +208,7 @@ async fn wrong_token_never_reaches_backend() {
         let r = call_raw(&c, tool, json!({"job_id": "job-0001", "job_token": bad}))
             .await
             .unwrap();
-        let e = r.structured_content.unwrap();
+        let e = r.json();
         assert_eq!(e["error"], "not_found", "{tool}");
         assert!(e["message"].as_str().unwrap().contains("token"));
     }
@@ -218,7 +219,7 @@ async fn wrong_token_never_reaches_backend() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
     mock.verify().await;
 }
 
@@ -234,7 +235,7 @@ async fn unconfigured_server_reports_backend_unavailable() {
         ("blast_results", json!({"job_id": "x", "job_token": "y"})),
     ] {
         let r = call_raw(&c, tool, args).await.unwrap();
-        let e = r.structured_content.unwrap();
+        let e = r.json();
         assert_eq!(e["error"], "backend_unavailable", "{tool}");
         assert!(e["message"].as_str().unwrap().contains("not configured"));
     }
@@ -296,7 +297,7 @@ async fn submit_validation_happens_before_the_service() {
     ];
     for (args, code) in cases {
         let r = call_raw(&c, "blast_submit", args.clone()).await.unwrap();
-        assert_eq!(r.structured_content.unwrap()["error"], code, "{args}");
+        assert_eq!(r.json()["error"], code, "{args}");
     }
     mock.verify().await;
 }
@@ -313,7 +314,7 @@ async fn empty_species_list_is_invalid_input() {
     )
     .await
     .unwrap();
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["error"], "invalid_input");
     let m = s["message"].as_str().unwrap();
     assert!(m.starts_with("blast_submit: invalid species"), "{m}");
@@ -368,7 +369,7 @@ async fn non_flybase_links_are_dropped() {
             .text
             .contains("No raw result download links")
     );
-    let r = response.structured_content.unwrap();
+    let r = response.json();
     assert_eq!(r["total_hits"], 2);
     assert!(r["downloads"].is_null(), "{r}");
     assert!(r["links"].get("result_page").is_none(), "{r}");
@@ -392,8 +393,7 @@ async fn service_errors_map_to_tool_errors() {
     let e = call_raw(&c, "blast_submit", seq.clone())
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert_eq!(e["error"], "invalid_input");
     assert!(
         e["message"].as_str().unwrap().contains("invalid sequence"),
@@ -413,8 +413,7 @@ async fn service_errors_map_to_tool_errors() {
     let e = call_raw(&c, "blast_submit", seq.clone())
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert!(
         e["message"].as_str().unwrap().contains("invalid advanced"),
         "{e}"
@@ -431,8 +430,7 @@ async fn service_errors_map_to_tool_errors() {
     let e = call_raw(&c, "blast_submit", seq.clone())
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert_eq!(
         e["error"], "backend_unavailable",
         "malformed job id from the service is a service fault"
@@ -449,8 +447,7 @@ async fn service_errors_map_to_tool_errors() {
     let e = call_raw(&c, "blast_submit", seq.clone())
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert_eq!(e["error"], "backend_unavailable");
     assert!(e["message"].as_str().unwrap().contains("30"));
     mock.reset().await;
@@ -459,11 +456,7 @@ async fn service_errors_map_to_tool_errors() {
         .respond_with(ResponseTemplate::new(500))
         .mount(&mock)
         .await;
-    let e = call_raw(&c, "blast_submit", seq)
-        .await
-        .unwrap()
-        .structured_content
-        .unwrap();
+    let e = call_raw(&c, "blast_submit", seq).await.unwrap().json();
     assert_eq!(e["error"], "backend_unavailable");
     assert!(
         !e["message"].as_str().unwrap().contains("127.0.0.1"),
@@ -530,8 +523,7 @@ async fn results_before_completion_and_cache_bypass() {
     )
     .await
     .unwrap()
-    .structured_content
-    .unwrap();
+    .json();
     assert_eq!(e["error"], "invalid_input");
     assert!(e["message"].as_str().unwrap().contains("running"));
     assert_eq!(
@@ -585,8 +577,7 @@ async fn results_redirect_is_not_followed() {
     )
     .await
     .unwrap()
-    .structured_content
-    .unwrap();
+    .json();
     assert_eq!(e["error"], "backend_unavailable", "{e}");
     assert!(e.get("hits").is_none());
     elsewhere.verify().await;
@@ -633,8 +624,7 @@ async fn results_with_html_content_type_is_a_fault() {
     )
     .await
     .unwrap()
-    .structured_content
-    .unwrap();
+    .json();
     assert_eq!(e["error"], "backend_unavailable", "{e}");
     assert!(!e["message"].as_str().unwrap().contains("no hits"));
 }
@@ -678,7 +668,7 @@ async fn truncated_results_are_flagged() {
     )
     .await
     .unwrap();
-    let body = r.structured_content.clone().unwrap();
+    let body = r.json();
     assert_eq!(body["results_truncated"], true, "{body}");
     assert_eq!(
         body["truncated"], false,
@@ -707,8 +697,7 @@ async fn multi_record_fasta_is_rejected() {
     )
     .await
     .unwrap()
-    .structured_content
-    .unwrap();
+    .json();
     assert_eq!(e["error"], "invalid_input");
     assert!(
         e["message"]
@@ -805,8 +794,7 @@ async fn catalogue_choices_and_submission_use_the_same_pairs() {
     let e = call_raw(&c, "blast_submit", unsupported)
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert_eq!(e["error"], "invalid_input");
     mock.verify().await;
 }
@@ -835,16 +823,14 @@ async fn partial_catalogue_filters_programs_and_enforces_distinct_species_limit(
     let error = call_raw(&c, "blast_submit", args.clone())
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert!(error["message"].as_str().unwrap().contains("20 distinct"));
     let mut unsupported = args.clone();
     unsupported["database"] = json!("transcript");
     let e = call_raw(&c, "blast_submit", unsupported)
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert!(e["message"].as_str().unwrap().contains("database"));
     Mock::given(method("POST"))
         .and(path("/internal/jobs"))

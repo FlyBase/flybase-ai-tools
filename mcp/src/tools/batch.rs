@@ -2,11 +2,13 @@ use crate::backends::cache::ResponseCache;
 use crate::{
     backends::chado::Chado,
     error::{ToolError, ToolResult},
-    limits::{MAX_BATCH, MAX_JSON_BYTES},
+    limits::MAX_JSON_BYTES,
     output::{Envelope, complete},
     report::strip_markup,
     server::FlyBaseServer,
-    tools::resolve::{class_of, looks_like_fb_id, normalize_fb_prefix, resolve_ids},
+    tools::resolve::{
+        class_of, looks_like_fb_id, normalize_fb_prefix, resolve_ids, resolve_symbols_batch,
+    },
 };
 use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
@@ -22,6 +24,7 @@ mod record_xrefs;
 mod website_fields;
 
 const MAX_DOWNLOAD_IDS: usize = 50_000;
+const DEFAULT_PAGE_ROWS: usize = 50;
 const MAX_PAGE_ROWS: usize = 1_000;
 const TOOL: &str = "batch_download";
 
@@ -49,36 +52,36 @@ pub enum Mode {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BatchParams {
-    /// Up to 50,000 FlyBase IDs. Record cross-references also accept exact symbols. Precomputed files accept exact symbols, synonyms and supported external identifiers when identifier_lookup_available is true. Resend the same list for each page.
+    /// Up to 50,000 FlyBase IDs (or unambiguous Dmel symbols in report_fields / record_cross_references / precomputed_files).
     #[serde(default)]
     #[schemars(length(max = 50000))]
     pub ids: Vec<String>,
-    /// report_fields (default), website_fields (website Batch Download columns), record_cross_references, or precomputed_files.
+    /// report_fields (default), website_fields, record_cross_references, or precomputed_files.
     pub mode: Option<Mode>,
-    /// Website report class, e.g. FBrf or FBgn. Required for website_fields data and optional for its list_options. The FBtp construct picker accepts FBtp, FBmc and FBms IDs.
+    /// Website report class (e.g. FBrf, FBgn) for website_fields mode.
     pub record_class: Option<String>,
-    /// UTF-8 byte offset for reading one website_fields cell in pieces. Use JSON, one ID and one field. Start at 0 and follow next_value_offset.
+    /// UTF-8 byte offset for reading one website_fields cell in pieces (JSON, 1 ID, 1 field).
     pub value_offset: Option<usize>,
-    /// Field names for report_fields or website_fields. Use list_options=true in the chosen mode to discover valid names.
+    /// Field names for report_fields or website_fields (use list_options=true to list).
     #[serde(default)]
     pub fields: Vec<String>,
-    /// File keys in output order for precomputed_files mode. Use list_options=true in that mode to discover keys.
+    /// File keys for precomputed_files mode (use list_options=true to list).
     #[serde(default)]
     #[schemars(length(max = 64))]
     pub files: Vec<String>,
-    /// Optional target FlyBase ID prefixes such as FBgn, FBal, or FBtr, for record_cross_references mode.
+    /// Target FlyBase ID prefixes (e.g. FBgn, FBal) for record_cross_references mode.
     #[schemars(length(min = 1, max = 64))]
     pub target_classes: Option<Vec<String>>,
-    /// json (default) returns rows as objects. tsv returns a text block and row_count. Precomputed files preserve source lines in both formats.
+    /// json (default) or tsv.
     pub format: Option<Format>,
-    /// Zero-based index of the first input, or a source position in precomputed_files mode. Use next_offset from the previous response.
+    /// Page offset (pass next_offset from previous response).
     pub offset: Option<usize>,
-    /// Offset within one record's cross-references. Pass next_link_offset when non-null. Omit link_offset when next_link_offset is null.
+    /// Cross-reference link offset (pass next_link_offset when non-null).
     pub link_offset: Option<usize>,
-    /// Maximum rows per page (1 to 100 for website_fields, 1 to 1,000 for other modes). Wide rows can reduce the number that fit.
+    /// Max rows per page (default 50; max 100 website_fields, 1,000 other modes).
     #[schemars(range(min = 1, max = 1000))]
     pub limit: Option<usize>,
-    /// If true, return only the options for the selected mode.
+    /// List valid options for the selected mode.
     pub list_options: Option<bool>,
 }
 
@@ -248,7 +251,7 @@ fn tsv_line(cells: impl Iterator<Item = String>) -> String {
 impl FlyBaseServer {
     #[tool(
         name = "batch_download",
-        description = "Download report fields (default), internal FlyBase record cross-references (mode=record_cross_references), matching lines from release bulk files (mode=precomputed_files), or exact website report columns (mode=website_fields, record_class and fields). For an allele’s website bibliography use website_fields with record_class=FBal and fields=[PUBLICATIONS]. In website_fields mode list_options lists classes or fields for one class. In precomputed_files mode list_options also links to the genome FASTA and GFF archive. Use one ID and field with value_offset=0 to read a large cell in pieces. JSON and TSV are available for up to 50,000 inputs. Use list_options=true to see options for the selected mode. Keep inputs, filters, and format fixed when paging. Pass next_offset as offset and, for record cross-references, pass next_link_offset as link_offset when present. Omit link_offset when next_link_offset is null. Stop when next_offset is null. Use get_report for one entity in depth."
+        description = "Bulk download report_fields (default), website_fields (exact website Batch Download columns; e.g. FBal PUBLICATIONS), record_cross_references, or precomputed_files (JSON or TSV, up to 50,000 inputs). Call list_options=true for mode catalogs; page with next_offset."
     )]
     pub async fn batch_download(
         &self,
@@ -367,20 +370,22 @@ impl FlyBaseServer {
                 Some(spec) if !fields.iter().any(|x| x.0 == spec.0) => fields.push(spec),
                 Some(_) => {}
                 None => {
+                    let valid: Vec<&str> = FIELDS.iter().map(|spec| spec.0).collect();
                     return Err(ToolError::InvalidInput {
                         tool: T,
                         arg: "fields",
                         message: format!(
-                            "unknown field '{f}'; list_options=true shows the catalog"
+                            "unknown field '{f}'; valid report_fields: {}",
+                            valid.join(", ")
                         ),
                     });
                 }
             }
         }
         let total = p.ids.len();
-        let paged = total > MAX_BATCH || p.offset.is_some() || p.limit.is_some();
         let offset = p.offset.unwrap_or(0);
-        let limit = p.limit.unwrap_or(MAX_PAGE_ROWS);
+        let limit = p.limit.unwrap_or(DEFAULT_PAGE_ROWS);
+        let paged = total > limit || p.offset.is_some() || p.limit.is_some();
         if offset >= total {
             return Err(ToolError::InvalidInput {
                 tool: T,
@@ -396,20 +401,55 @@ impl FlyBaseServer {
             });
         }
         let end = (offset + limit).min(total);
-        let mut inputs = Vec::with_capacity(end - offset);
+        let mut sym_inputs = Vec::new();
         for (index, raw) in p.ids.iter().enumerate() {
-            let id = normalize_fb_prefix(raw.trim());
-            if !looks_like_fb_id(&id) {
+            let raw_trimmed = raw.trim();
+            let norm = normalize_fb_prefix(raw_trimmed).into_owned();
+            if (offset..end).contains(&index) {
+                if !looks_like_fb_id(&norm) {
+                    sym_inputs.push(raw_trimmed.to_string());
+                }
+            } else if raw_trimmed.is_empty() || raw_trimmed.len() > 200 {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "ids",
+                    message: format!("'{raw_trimmed}' is not a valid FlyBase ID or symbol"),
+                });
+            }
+        }
+        let symbol_map = if sym_inputs.is_empty() {
+            HashMap::new()
+        } else {
+            resolve_symbols_batch(
+                &self.chado,
+                T,
+                "ids",
+                &sym_inputs,
+                Some("Dmel"),
+                None,
+                false,
+            )
+            .await?
+        };
+        let mut submitted = Vec::with_capacity(end - offset);
+        let mut inputs = Vec::with_capacity(end - offset);
+        for raw in &p.ids[offset..end] {
+            let raw_trimmed = raw.trim();
+            let norm = normalize_fb_prefix(raw_trimmed).into_owned();
+            if looks_like_fb_id(&norm) {
+                submitted.push(norm.clone());
+                inputs.push(norm);
+            } else if let Some(resolved) = symbol_map.get(raw_trimmed) {
+                submitted.push(raw_trimmed.to_string());
+                inputs.push(resolved.clone());
+            } else {
                 return Err(ToolError::InvalidInput {
                     tool: T,
                     arg: "ids",
                     message: format!(
-                        "'{id}' is not a FlyBase ID; use validate_ids for symbols and external IDs"
+                        "'{raw_trimmed}' is not a FlyBase ID or unambiguous Dmel symbol; use validate_ids for symbols and external IDs"
                     ),
                 });
-            }
-            if (offset..end).contains(&index) {
-                inputs.push(id.into_owned());
             }
         }
         // Secondary IDs are updated first so every row reports both the input and the current ID.
@@ -463,9 +503,9 @@ impl FlyBaseServer {
         let mut bytes = overhead + json!(table).to_string().len();
         let mut unknown = 0;
         let mut rows: Vec<Value> = Vec::with_capacity(inputs.len());
-        for st in &statuses {
+        for (orig_input, st) in submitted.iter().zip(&statuses) {
             let mut row = Map::new();
-            row.insert("input".into(), json!(st.input));
+            row.insert("input".into(), json!(orig_input));
             // A split ID has several targets and no single current ID; its row carries the targets in `note`.
             let id = if matches!(st.status, "current" | "updated") {
                 st.current_ids.first().cloned()

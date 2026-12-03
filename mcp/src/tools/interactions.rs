@@ -7,7 +7,7 @@ use crate::{
     report::strip_markup,
     server::FlyBaseServer,
     tools::{
-        resolve::{normalize_fb_prefix, resolve_ids},
+        resolve::{looks_like_fb_id, normalize_fb_prefix, resolve_ids, resolve_symbol_to_id},
         search::MAX_OFFSET,
     },
 };
@@ -27,28 +27,38 @@ pub enum Kind {
     Both,
 }
 
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum InteractionDetail {
+    #[default]
+    Summary,
+    Full,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InteractionsParams {
-    /// A gene (FBgn) or allele (FBal). Physical interactions are at gene level; an allele gives allele-level genetic interactions.
+    /// Gene (FBgn) or allele (FBal) ID, or unambiguous Dmel symbol (e.g. dpp, Notch).
     pub id: String,
     /// physical, genetic, or both (default both).
     pub kind: Option<Kind>,
-    /// Items per page for each kind (default 25, max 100).
+    /// summary (default: partner-grouped counts/refs) or full (per-assay rows with detection/comments).
+    pub detail: Option<InteractionDetail>,
+    /// Items per page for each kind (default 10 when kind=both, 25 otherwise; max 100).
     pub limit: Option<u32>,
     /// Items to skip in each list.
     pub offset: Option<u32>,
 }
 
-fn opt(r: &tokio_postgres::Row, col: &str) -> Value {
-    json!(r.get::<_, Option<String>>(col).map(|s| strip_markup(&s)))
+fn opt_str(r: &tokio_postgres::Row, col: &str) -> Option<String> {
+    r.get::<_, Option<String>>(col).map(|s| strip_markup(&s))
 }
 
 #[tool_router(router = tool_router_interactions, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
         name = "get_interactions",
-        description = "Physical (protein-protein) and genetic interactions for a gene, or allele-level genetic interactions for an allele, with partners, roles, detection methods, outcomes, and references. A self-interaction lists the gene as its own partner; allele comparisons give genotype (whose phenotype is described), compared_with, and side (which of the two carries the allele). One hop only; call again on a partner to go further. Use get_report sections for everything else about the gene."
+        description = "Physical (protein-protein) and genetic interactions for a gene or allele (ID or unambiguous Dmel symbol). Default detail=summary groups repeated assays by partner; pass detail=full for per-assay detection methods and curator comments. One hop only."
     )]
     pub async fn get_interactions(
         &self,
@@ -72,15 +82,47 @@ impl FlyBaseServer {
 
     async fn interactions_impl(&self, p: InteractionsParams) -> ToolResult<CallToolResult> {
         const T: &str = "get_interactions";
-        let input = normalize_fb_prefix(p.id.trim()).into_owned();
-        if !(input.starts_with("FBgn") || input.starts_with("FBal")) || input.len() != 11 {
-            return Err(ToolError::InvalidInput {
-                tool: T,
-                arg: "id",
-                message: format!("'{input}' must be a gene (FBgn) or allele (FBal) ID"),
-            });
-        }
-        let limit = clamp_limit(p.limit);
+        let raw = normalize_fb_prefix(p.id.trim()).into_owned();
+        let input = if looks_like_fb_id(&raw) {
+            if !(raw.starts_with("FBgn") || raw.starts_with("FBal")) || raw.len() != 11 {
+                return Err(ToolError::InvalidInput {
+                    tool: T,
+                    arg: "id",
+                    message: format!("'{raw}' must be a gene (FBgn) or allele (FBal) ID"),
+                });
+            }
+            raw
+        } else {
+            match resolve_symbol_to_id(
+                &self.chado,
+                T,
+                "id",
+                &raw,
+                Some("Dmel"),
+                Some(&["gene", "allele"]),
+                false,
+            )
+            .await?
+            {
+                Some(resolved) => resolved,
+                None => {
+                    return Err(ToolError::InvalidInput {
+                        tool: T,
+                        arg: "id",
+                        message: format!(
+                            "'{raw}' must be a gene (FBgn), allele (FBal), or unambiguous Dmel symbol"
+                        ),
+                    });
+                }
+            }
+        };
+        let kind = p.kind.unwrap_or_default();
+        let detail = p.detail.unwrap_or_default();
+        let default_lim = if kind == Kind::Both { 10 } else { 25 };
+        let limit = match p.limit {
+            Some(l) => clamp_limit(Some(l)),
+            None => default_lim,
+        };
         let offset = i64::from(p.offset.unwrap_or(0));
         if offset + limit > MAX_OFFSET {
             return Err(ToolError::InvalidInput {
@@ -89,7 +131,6 @@ impl FlyBaseServer {
                 message: format!("offset + limit may not exceed {MAX_OFFSET}"),
             });
         }
-        let kind = p.kind.unwrap_or_default();
         let st = resolve_ids(&self.chado, T, std::slice::from_ref(&input))
             .await?
             .remove(0);
@@ -105,7 +146,6 @@ impl FlyBaseServer {
         let is_allele = id.starts_with("FBal");
         let fetch = limit + 1;
         let conn = self.chado.get(T).await?;
-        // The gene: the input itself, or the allele's gene (physical interactions are gene level).
         let (gene_id, gene_symbol, allele_symbol) = if is_allele {
             let r = Chado::query_on(&conn, T, "report/allele/gene", &[&id]).await?;
             let r = r.first().ok_or_else(|| ToolError::NotFound {
@@ -127,29 +167,83 @@ impl FlyBaseServer {
             .field("offset", json!(offset));
         let mut parts: Vec<String> = Vec::new();
         if matches!(kind, Kind::Physical | Kind::Both) {
-            let rows = Chado::query_on(
-                &conn,
-                T,
-                "interactions/physical",
-                &[&gene_id, &fetch, &offset],
-            )
-            .await?;
+            let query = if detail == InteractionDetail::Summary {
+                "interactions/physical_summary"
+            } else {
+                "interactions/physical"
+            };
+            let rows = Chado::query_on(&conn, T, query, &[&gene_id, &fetch, &offset]).await?;
             let has_more = rows.len() as i64 > limit;
-            let items: Vec<Value> = rows
-                .iter()
-                .take(limit as usize)
-                .map(|r| {
-                    json!({"interaction": r.get::<_, String>("interaction"), "type": r.get::<_, String>("type"), "partner_id": r.get::<_, String>("partner_id"),
-                           "partner_symbol": opt(r, "partner_symbol"), "role": opt(r, "role"), "partner_role": opt(r, "partner_role"), "detection": opt(r, "detection"),
-                           "references": opt(r, "refs"), "comment": opt(r, "comment")})
-                })
-                .collect();
+            let items: Vec<Value> = if detail == InteractionDetail::Summary {
+                rows.iter()
+                    .take(limit as usize)
+                    .map(|r| {
+                        let mut obj = serde_json::Map::new();
+                        obj.insert("partner_id".into(), json!(r.get::<_, String>("partner_id")));
+                        if let Some(s) = opt_str(r, "partner_symbol") {
+                            obj.insert("partner_symbol".into(), json!(s));
+                        }
+                        obj.insert("assays".into(), json!(r.get::<_, i64>("assays")));
+                        obj.insert("types".into(), json!(r.get::<_, Vec<String>>("types")));
+                        let refs: Vec<String> = r.get("refs");
+                        if !refs.is_empty() {
+                            let total_refs = refs.len();
+                            obj.insert("references".into(), json!(&refs[..total_refs.min(5)]));
+                            if total_refs > 5 {
+                                obj.insert("reference_count".into(), json!(total_refs));
+                            }
+                        }
+                        Value::Object(obj)
+                    })
+                    .collect()
+            } else {
+                rows.iter()
+                    .take(limit as usize)
+                    .map(|r| {
+                        let mut obj = serde_json::Map::new();
+                        obj.insert(
+                            "interaction".into(),
+                            json!(r.get::<_, String>("interaction")),
+                        );
+                        obj.insert("type".into(), json!(r.get::<_, String>("type")));
+                        obj.insert("partner_id".into(), json!(r.get::<_, String>("partner_id")));
+                        if let Some(s) = opt_str(r, "partner_symbol") {
+                            obj.insert("partner_symbol".into(), json!(s));
+                        }
+                        if let Some(s) = opt_str(r, "role") {
+                            obj.insert("role".into(), json!(s));
+                        }
+                        if let Some(s) = opt_str(r, "partner_role") {
+                            obj.insert("partner_role".into(), json!(s));
+                        }
+                        if let Some(s) = opt_str(r, "detection") {
+                            obj.insert("detection".into(), json!(s));
+                        }
+                        if let Some(s) = opt_str(r, "refs") {
+                            obj.insert("references".into(), json!(s));
+                        }
+                        if let Some(s) = opt_str(r, "comment") {
+                            obj.insert("comment".into(), json!(s));
+                        }
+                        Value::Object(obj)
+                    })
+                    .collect()
+            };
+            let next_offset = has_more.then_some(offset + items.len() as i64);
             parts.push(format!(
-                "{} physical interaction(s){}",
+                "{} physical {}{}",
                 items.len(),
+                if detail == InteractionDetail::Summary {
+                    "partner(s)"
+                } else {
+                    "interaction(s)"
+                },
                 if has_more { " (more with offset)" } else { "" }
             ));
-            env = env.field("physical", json!({"items": items, "has_more": has_more}));
+            env = env.field(
+                "physical",
+                json!({"items": items, "has_more": has_more, "next_offset": next_offset}),
+            );
             if is_allele {
                 env = env.field(
                     "note",
@@ -165,37 +259,136 @@ impl FlyBaseServer {
                     "interactions/genetic_allele",
                     "allele-level genetic comparison(s)",
                 )
+            } else if detail == InteractionDetail::Summary {
+                ("interactions/genetic_gene_summary", "genetic partner(s)")
             } else {
                 ("interactions/genetic_gene", "genetic interaction(s)")
             };
             let rows = Chado::query_on(&conn, T, query, &[&id, &fetch, &offset]).await?;
             let has_more = rows.len() as i64 > limit;
-            let items: Vec<Value> = rows
-                .iter()
-                .take(limit as usize)
-                .map(|r| {
-                    if is_allele {
-                        json!({"genotype": opt(r, "genotype"), "compared_with": opt(r, "compared_with"), "side": r.get::<_, String>("side"), "phenotype": opt(r, "phenotype"), "outcome": opt(r, "outcome"),
-                               "reference": r.get::<_, String>("reference"), "citation": r.get::<_, Option<String>>("miniref")})
-                    } else {
-                        json!({"partner_id": r.get::<_, String>("partner_id"), "partner_symbol": opt(r, "partner_symbol"), "direction": r.get::<_, String>("direction"),
-                               "allele": opt(r, "allele"), "references": opt(r, "refs")})
-                    }
-                })
-                .collect();
+            let items: Vec<Value> = if !is_allele && detail == InteractionDetail::Summary {
+                rows.iter()
+                    .take(limit as usize)
+                    .map(|r| {
+                        let mut obj = serde_json::Map::new();
+                        obj.insert("partner_id".into(), json!(r.get::<_, String>("partner_id")));
+                        if let Some(s) = opt_str(r, "partner_symbol") {
+                            obj.insert("partner_symbol".into(), json!(s));
+                        }
+                        obj.insert("records".into(), json!(r.get::<_, i64>("records")));
+                        obj.insert(
+                            "directions".into(),
+                            json!(r.get::<_, Vec<String>>("directions")),
+                        );
+                        let refs: Vec<String> = r.get("refs");
+                        if !refs.is_empty() {
+                            let total_refs = refs.len();
+                            obj.insert("references".into(), json!(&refs[..total_refs.min(5)]));
+                            if total_refs > 5 {
+                                obj.insert("reference_count".into(), json!(total_refs));
+                            }
+                        }
+                        Value::Object(obj)
+                    })
+                    .collect()
+            } else {
+                rows.iter()
+                    .take(limit as usize)
+                    .map(|r| {
+                        let mut obj = serde_json::Map::new();
+                        if is_allele {
+                            if let Some(s) = opt_str(r, "genotype") {
+                                obj.insert("genotype".into(), json!(s));
+                            }
+                            if let Some(s) = opt_str(r, "compared_with") {
+                                obj.insert("compared_with".into(), json!(s));
+                            }
+                            obj.insert("side".into(), json!(r.get::<_, String>("side")));
+                            if let Some(s) = opt_str(r, "phenotype") {
+                                obj.insert("phenotype".into(), json!(s));
+                            }
+                            if let Some(s) = opt_str(r, "outcome") {
+                                obj.insert("outcome".into(), json!(s));
+                            }
+                            obj.insert("reference".into(), json!(r.get::<_, String>("reference")));
+                            if let Some(s) = r.get::<_, Option<String>>("miniref") {
+                                obj.insert("citation".into(), json!(s));
+                            }
+                        } else {
+                            obj.insert(
+                                "partner_id".into(),
+                                json!(r.get::<_, String>("partner_id")),
+                            );
+                            if let Some(s) = opt_str(r, "partner_symbol") {
+                                obj.insert("partner_symbol".into(), json!(s));
+                            }
+                            obj.insert("direction".into(), json!(r.get::<_, String>("direction")));
+                            if let Some(s) = opt_str(r, "allele") {
+                                obj.insert("allele".into(), json!(s));
+                            }
+                            if let Some(s) = opt_str(r, "refs") {
+                                obj.insert("references".into(), json!(s));
+                            }
+                        }
+                        Value::Object(obj)
+                    })
+                    .collect()
+            };
+            let next_offset = has_more.then_some(offset + items.len() as i64);
             parts.push(format!(
                 "{} {label}{}",
                 items.len(),
                 if has_more { " (more with offset)" } else { "" }
             ));
-            env = env.field("genetic", json!({"items": items, "has_more": has_more}));
+            env = env.field(
+                "genetic",
+                json!({"items": items, "has_more": has_more, "next_offset": next_offset}),
+            );
         }
         let label = allele_symbol
             .or(st.symbol)
             .map(|s| format!(" ({})", strip_markup(&s)))
             .unwrap_or_default();
-        Ok(env
-            .summary(format!("{id}{label}: {}.", parts.join("; ")))
-            .finish())
+        env.summary(format!("{id}{label}: {}.", parts.join("; ")))
+            .finish_with_truncation(|body| {
+                // Shrink whole rows from the larger interaction list and keep next_offset accurate.
+                let phys_len = body
+                    .get("physical")
+                    .and_then(|v| v.get("items"))
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                let gen_len = body
+                    .get("genetic")
+                    .and_then(|v| v.get("items"))
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                let key = if phys_len >= gen_len {
+                    "physical"
+                } else {
+                    "genetic"
+                };
+                let max_len = phys_len.max(gen_len);
+                if max_len <= 1 {
+                    return Err(ToolError::LimitExceeded {
+                        tool: T,
+                        message: "interaction page exceeds the response size limit; retry with a smaller limit".into(),
+                    });
+                }
+                let section = body
+                    .get_mut(key)
+                    .and_then(Value::as_object_mut)
+                    .expect("selected interaction section");
+                let arr = section
+                    .get_mut("items")
+                    .and_then(Value::as_array_mut)
+                    .expect("interaction items");
+                let keep = arr.len() / 2;
+                arr.truncate(keep);
+                section.insert("has_more".into(), json!(true));
+                section.insert("next_offset".into(), json!(offset + keep as i64));
+                Ok(true)
+            })
     }
 }

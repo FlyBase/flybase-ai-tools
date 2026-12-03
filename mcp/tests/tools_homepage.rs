@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -25,12 +26,13 @@ async fn groups_for_gene_and_group() {
             .iter()
             .any(|g| g["id"] == "FBgg0001066" && g["is_pathway"] == false)
     );
-    assert!(s["pathways"].as_array().unwrap().iter().all(|g| {
-        g["link"]
-            .as_str()
+    assert!(
+        s["pathways"]
+            .as_array()
             .unwrap()
-            .ends_with(g["id"].as_str().unwrap())
-    }));
+            .iter()
+            .all(|g| g.get("link").is_none())
+    );
     let g = call(
         &c,
         "get_gene_groups_and_pathways",
@@ -57,7 +59,7 @@ async fn groups_for_gene_and_group() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -83,7 +85,6 @@ async fn disease_models_for_gene_allele_entry_and_term() {
     assert_eq!(g["allele_annotations"]["has_more"], true);
     let first = &g["allele_annotations"]["items"][0];
     assert_eq!(first["term_id"], "DOID:0060227");
-    assert_eq!(first["reference_count"], 1);
     assert!(first["reference"].as_str().unwrap().starts_with("FBrf"));
     assert!(
         g["disease_model_entries"]
@@ -135,7 +136,6 @@ async fn disease_models_for_gene_allele_entry_and_term() {
             && x["qualifiers"].as_str().unwrap().contains("model of"))
     );
     assert!(ann[0]["reference"].as_str().unwrap().starts_with("FBrf"));
-    assert_eq!(ann[0]["reference_count"], 1);
     assert_eq!(ann[0]["allele_id"], "FBal0125378");
     assert_eq!(ann[0]["allele_symbol"], "N[DN.UAS.cUa]");
     assert!(ann[0]["evidence"].is_string());
@@ -207,19 +207,19 @@ async fn disease_models_for_gene_allele_entry_and_term() {
     let r = call_raw(&c, "get_disease_models", json!({"id": "DOID:4"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "limit_exceeded");
+    assert_eq!(r.json()["error"], "limit_exceeded");
     let r = call_raw(&c, "get_disease_models", json!({"id": "GO:0007219"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(&c, "get_disease_models", json!({"id": "FBti0000870"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(&c, "get_disease_models", json!({"id": "DOID:999999999"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
 }
 
 #[tokio::test]
@@ -237,8 +237,12 @@ async fn stocks_for_gene_with_filters() {
     assert_eq!(s["stocks"][0]["id"], "FBst0000045");
     assert_eq!(s["stocks"][0]["provider"], "Bloomington");
     assert_eq!(s["stocks"][0]["allele_symbol"], "N[fa-1]");
-    assert_eq!(s["stocks"][0]["via_regulatory_region"], false);
-    assert_eq!(s["split_system_combinations"], json!([]));
+    assert!(
+        !s["stocks"][0]["via_regulatory_region"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(s.get("split_system_combinations").is_none());
     let k = call(
         &c,
         "get_stocks",
@@ -311,7 +315,7 @@ async fn stocks_for_allele_insertion_balancer_and_stock() {
     let a = call(&c, "get_stocks", json!({"id": "FBal0012701"})).await;
     assert_eq!(a["stocks"][0]["id"], "FBst0028813");
     assert_eq!(a["stocks"][0]["genotype"], "N[55e11] P{neoFRT}19A/FM7c");
-    assert_eq!(a["split_system_combinations"], json!([])); // N[55e11] is in no split-GAL4 combination
+    assert!(a.get("split_system_combinations").is_none()); // N[55e11] is in no split-GAL4 combination
     let i = call(
         &c,
         "get_stocks",
@@ -350,10 +354,7 @@ async fn stocks_for_allele_insertion_balancer_and_stock() {
     )
     .await
     .unwrap();
-    assert_eq!(
-        ignored.structured_content.as_ref().unwrap()["stocks"][0]["id"],
-        "FBst0028813"
-    );
+    assert_eq!(ignored.json()["stocks"][0]["id"], "FBst0028813");
     let text = ignored.content[0].as_text().unwrap().text.clone();
     assert!(text.contains("gal4_only does not apply"), "{text}");
     let miss = call(
@@ -379,11 +380,11 @@ async fn stocks_rejects_other_ids() {
     let r = call_raw(&c, "get_stocks", json!({"id": "FBrf0227604"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let r = call_raw(&c, "get_stocks", json!({"id": "no_such_balancer_xyz"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
     // An unknown provider fails schema deserialization (see conformance.rs for the two rmcp shapes).
     match call_raw(
         &c,
@@ -402,7 +403,7 @@ async fn stocks_rejects_other_ids() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 /// Group members page with offset: offset 1 starts at the second member of offset 0 (FBgg0001068 has 43 fixture
@@ -433,5 +434,5 @@ async fn group_members_page_with_offset() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }

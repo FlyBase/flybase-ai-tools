@@ -27,18 +27,18 @@ const SELECT_OFFSET: &str = "SELECT value FROM maps WHERE source = ?1 AND id = ?
 )]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SignalDataset {
-    /// 30 modENCODE developmental stages.
+    // 30 modENCODE developmental stages.
     #[default]
     CelnikerWiggle,
-    /// 58 strand-specific modENCODE tissue samples.
+    // 58 strand-specific modENCODE tissue samples.
     TissuesStranded,
-    /// Strand-specific modENCODE cell lines.
+    // Strand-specific modENCODE cell lines.
     CellLinesStranded,
-    /// Strand-specific modENCODE treatments and conditions.
+    // Strand-specific modENCODE treatments and conditions.
     TreatmentsStranded,
-    /// Strand-specific developmental RAMPAGE capped transcript 5′ ends.
+    // Strand-specific developmental RAMPAGE capped transcript 5′ ends.
     RampageTss,
-    /// Strand-specific MachiBase CAGE capped transcript 5′ ends.
+    // Strand-specific MachiBase CAGE capped transcript 5′ ends.
     MachibaseTss,
 }
 
@@ -911,17 +911,13 @@ mod tests {
         };
         let unavailable = server.rnaseq_by_region(params()).await.unwrap();
         assert_eq!(
-            unavailable.structured_content.unwrap()["error"],
+            crate::output::result_json(&unavailable).unwrap()["error"],
             "backend_unavailable"
         );
 
         server.rnaseq_region = Some(source.clone());
-        let result = server
-            .rnaseq_by_region(params())
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let result =
+            crate::output::result_json(&server.rnaseq_by_region(params()).await.unwrap()).unwrap();
         assert_eq!(result["dataset"], "celniker_wiggle");
         assert_eq!(result["species"], "Dmel");
         assert_eq!(result["release"], "FB2026_03");
@@ -944,12 +940,7 @@ mod tests {
 
         let call = async |arguments| {
             let params = Parameters(serde_json::from_value(arguments).unwrap());
-            server
-                .rnaseq_by_region(params)
-                .await
-                .unwrap()
-                .structured_content
-                .unwrap()
+            crate::output::result_json(&server.rnaseq_by_region(params).await.unwrap()).unwrap()
         };
         for extra in [
             json!({"mode":"mean"}),
@@ -1082,7 +1073,7 @@ mod tests {
         .unwrap();
         let busy = server.rnaseq_by_region(params()).await.unwrap();
         assert_eq!(
-            busy.structured_content.unwrap()["error"],
+            crate::output::result_json(&busy).unwrap()["error"],
             "backend_unavailable"
         );
         assert!(
@@ -1100,7 +1091,7 @@ mod tests {
             second.await.unwrap(),
             server.rnaseq_by_region(params()).await.unwrap(),
         ] {
-            assert_eq!(response.structured_content.unwrap(), result);
+            assert_eq!(crate::output::result_json(&response).unwrap(), result);
         }
         assert_eq!(server.caches.response.stats().await, (0, 0));
 

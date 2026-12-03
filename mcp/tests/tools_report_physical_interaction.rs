@@ -1,5 +1,6 @@
 mod support;
 use serde_json::{Value, json};
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -104,7 +105,7 @@ async fn fbig_resolves_current_ids_and_rejects_obsolete_ids() {
     assert_eq!(s["matches"][0]["data_class"], "physical_interaction");
     for (id, message) in [
         ("FBig0000000001", "is obsolete with no replacement"),
-        ("FBig9999999999", "is not a FlyBase ID"),
+        ("FBig9999999999", "not found in this FlyBase release"),
     ] {
         let err = call_raw(
             &c,
@@ -114,7 +115,7 @@ async fn fbig_resolves_current_ids_and_rejects_obsolete_ids() {
         .await
         .unwrap();
         assert_eq!(err.is_error, Some(true), "{id}: {err:?}");
-        let error = err.structured_content.unwrap();
+        let error = err.json();
         assert_eq!(error["error"], "not_found");
         assert!(
             error["message"].as_str().unwrap().contains(message),

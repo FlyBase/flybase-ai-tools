@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -19,7 +20,7 @@ async fn substring_finds_notch_gene() {
         .expect("Notch");
     assert_eq!(hit["symbol"], "N");
     assert_eq!(hit["species"], "Dmel");
-    assert_eq!(hit["link"], "https://flybase.org/reports/FBgn0004647");
+    assert!(hit.get("link").is_none());
     assert!(s["has_more"].is_boolean());
 }
 
@@ -28,10 +29,8 @@ async fn two_char_query_is_prefix_only() {
     let c = client().await;
     let s = call(&c, "search", json!({"query": "No", "data_class": "gene"})).await;
     for h in s["hits"].as_array().unwrap() {
-        assert!(
-            h["name"].as_str().unwrap().to_lowercase().starts_with("no"),
-            "{h}"
-        );
+        let label = h["name"].as_str().or_else(|| h["symbol"].as_str()).unwrap();
+        assert!(label.to_lowercase().starts_with("no"), "{h}");
     }
 }
 
@@ -76,10 +75,7 @@ async fn compact_reference_paging_preserves_year_ties() {
 
     next["year"] = json!(2025);
     let wrong_filter = call_raw(&c, "search", next).await.unwrap();
-    assert_eq!(
-        wrong_filter.structured_content.unwrap()["error"],
-        "invalid_input"
-    );
+    assert_eq!(wrong_filter.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -126,10 +122,7 @@ async fn selected_reference_query_rejects_non_publication_or_conflicting_input()
         json!({"ids":["FBrf0042038"], "reference_query":"Notch", "classes":["FBrf"]}),
     ] {
         let rejected = call_raw(&c, "filter_hitlist", args).await.unwrap();
-        assert_eq!(
-            rejected.structured_content.unwrap()["error"],
-            "invalid_input"
-        );
+        assert_eq!(rejected.json()["error"], "invalid_input");
     }
 }
 
@@ -138,7 +131,7 @@ async fn short_query_rejected() {
     let c = client().await;
     let r = call_raw(&c, "search", json!({"query": "N"})).await.unwrap();
     assert_eq!(r.is_error, Some(true));
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -238,7 +231,7 @@ async fn species_is_case_insensitive_and_validated() {
     .await
     .unwrap();
     assert_eq!(r.is_error, Some(true));
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -252,7 +245,7 @@ async fn deep_offset_is_rejected() {
     .await
     .unwrap();
     assert_eq!(r.is_error, Some(true));
-    let s = r.structured_content.unwrap();
+    let s = r.json();
     assert_eq!(s["error"], "invalid_input");
     assert!(s["message"].as_str().unwrap().contains("offset"));
     let ok = call(
@@ -276,14 +269,17 @@ async fn cv_term_hits_link_to_cv_report() {
     let hits = s["hits"].as_array().unwrap();
     assert!(!hits.is_empty());
     for h in hits {
-        let link = h["link"].as_str().unwrap();
-        assert!(
-            link.starts_with("https://flybase.org/cgi-bin/cvreport.pl?id="),
-            "{link}"
-        );
-        assert!(link.ends_with(h["id"].as_str().unwrap()), "{link}");
+        assert!(h.get("link").is_none());
     }
-    assert_eq!(s["links"]["first_report"], hits[0]["link"]);
+    let first_link = s["links"]["first_report"].as_str().unwrap();
+    assert!(
+        first_link.starts_with("https://flybase.org/cgi-bin/cvreport.pl?id="),
+        "{first_link}"
+    );
+    assert!(
+        first_link.ends_with(hits[0]["id"].as_str().unwrap()),
+        "{first_link}"
+    );
     let g = call(
         &c,
         "search",
@@ -291,14 +287,14 @@ async fn cv_term_hits_link_to_cv_report() {
     )
     .await;
     let first = &g["hits"][0];
+    assert!(first.get("link").is_none());
     assert_eq!(
-        first["link"],
+        g["links"]["first_report"],
         format!(
             "https://flybase.org/reports/{}",
             first["id"].as_str().unwrap()
         )
     );
-    assert_eq!(g["links"]["first_report"], first["link"]);
 }
 
 #[tokio::test]

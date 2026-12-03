@@ -215,6 +215,7 @@ mod tests {
             limit: 100,
             fetch: 101,
             offset: 0,
+            default_overview: false,
         };
         let section = release_section(&term, &ctx, "synonyms").unwrap();
         assert_eq!(section.as_array().unwrap().len(), 201);

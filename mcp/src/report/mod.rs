@@ -53,6 +53,8 @@ pub struct SectionCtx {
     pub library_feature_class: Option<String>,
     /// Rows to skip in a pageable list when the request includes `offset`.
     pub offset: i64,
+    /// True when the caller omitted both `sections` and `limit_per_section` (compact overview caps).
+    pub default_overview: bool,
 }
 
 // Keep the pooled handle inline so existing Chado-backed reports need no extra allocation.
@@ -118,6 +120,7 @@ impl crate::server::FlyBaseServer {
             fetch: limit + 1,
             library_feature_class: None,
             offset,
+            default_overview: false,
         })
     }
 }
@@ -329,18 +332,23 @@ pub fn test_sections_enabled() -> bool {
     std::env::var("FLYBASE_MCP_TEST_SECTIONS").is_ok_and(|v| v == "1")
 }
 
-/// Build a citation, including the obsolete flag when supplied by a gene report.
+/// Build a citation, omitting null fields and default `is_obsolete: false`.
 pub fn pub_row(r: &Row) -> Value {
-    let mut item = json!({
-        "id": r.get::<_, String>("uniquename"),
-        "citation": r.get::<_, Option<String>>("miniref"),
-        "year": r.get::<_, Option<String>>("pyear"),
-        "pubmed_id": r.get::<_, Option<String>>("pmid"),
-    });
-    if let Ok(Some(obsolete)) = r.try_get::<_, Option<bool>>("is_obsolete") {
-        item["is_obsolete"] = json!(obsolete);
+    let mut item = Map::new();
+    item.insert("id".into(), json!(r.get::<_, String>("uniquename")));
+    if let Some(c) = r.get::<_, Option<String>>("miniref") {
+        item.insert("citation".into(), json!(c));
     }
-    item
+    if let Some(y) = r.get::<_, Option<String>>("pyear") {
+        item.insert("year".into(), json!(y));
+    }
+    if let Some(pmid) = r.get::<_, Option<String>>("pmid") {
+        item.insert("pubmed_id".into(), json!(pmid));
+    }
+    if let Ok(Some(true)) = r.try_get::<_, Option<bool>>("is_obsolete") {
+        item.insert("is_obsolete".into(), json!(true));
+    }
+    Value::Object(item)
 }
 
 /// Identity of any feature: `{id, symbol, name, species, type, length}`; NotFound when the ID is not a current feature.

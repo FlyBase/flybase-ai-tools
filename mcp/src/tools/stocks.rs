@@ -7,7 +7,7 @@ use crate::{
     report::strip_markup,
     server::FlyBaseServer,
     tools::{
-        resolve::{like_escape, looks_like_fb_id, normalize_fb_prefix, resolve_ids},
+        resolve::{looks_like_fb_id, normalize_fb_prefix, resolve_ids, resolve_symbol_to_id},
         search::MAX_OFFSET,
     },
 };
@@ -73,41 +73,53 @@ impl Provider {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StocksParams {
-    /// A gene (FBgn), allele (FBal), insertion (FBti), aberration (FBab), balancer (FBba) or balancer symbol (FM7c), construct (FBtp), or stock (FBst).
+    /// Gene, allele, insertion, aberration, balancer, construct, or stock ID (or unambiguous Dmel symbol like dpp, Notch, FM7c).
     pub id: String,
-    /// Keep GAL4 driver stocks only: for a gene, stocks of Scer\GAL4 alleles driven by the gene's regulatory region; for an allele,
-    /// insertion, aberration, balancer, or construct, stocks that also carry a Scer\GAL4 allele. Ignored for a stock ID.
+    /// GAL4 driver stocks only (ignored for a stock ID).
     pub gal4_only: Option<bool>,
-    /// Stock centre.
+    /// Stock centre filter.
     pub provider: Option<Provider>,
+    /// Include up to 200 split-system combinations (default false: first page returns top 10 + total).
+    pub include_split_systems: Option<bool>,
     /// Stocks per page (default 25, max 100).
     pub limit: Option<u32>,
-    /// Stocks to skip; offset + limit may not exceed 10,000.
+    /// Stocks to skip (offset + limit <= 10,000).
     pub offset: Option<u32>,
 }
 
 fn stock_row(r: &tokio_postgres::Row) -> Value {
-    let id: Option<String> = r.get("id");
-    let mut v = json!({
-        "id": id, "provider": r.get::<_, Option<String>>("provider"), "stock_number": r.get::<_, Option<String>>("stock_number"),
-        "genotype": r.get::<_, Option<String>>("genotype").map(|s| strip_markup(&s)), "link": id.as_deref().map(report_link),
-    });
-    if r.columns().iter().any(|c| c.name() == "allele_id") {
-        v["allele_id"] = json!(r.get::<_, Option<String>>("allele_id"));
-        v["allele_symbol"] = json!(
-            r.get::<_, Option<String>>("allele_symbol")
-                .map(|s| strip_markup(&s))
-        );
-        v["via_regulatory_region"] = json!(r.get::<_, Option<bool>>("via_regulatory_region"));
+    let mut obj = serde_json::Map::new();
+    if let Some(id) = r.get::<_, Option<String>>("id") {
+        obj.insert("id".into(), json!(id));
     }
-    v
+    if let Some(p) = r.get::<_, Option<String>>("provider") {
+        obj.insert("provider".into(), json!(p));
+    }
+    if let Some(n) = r.get::<_, Option<String>>("stock_number") {
+        obj.insert("stock_number".into(), json!(n));
+    }
+    if let Some(g) = r.get::<_, Option<String>>("genotype") {
+        obj.insert("genotype".into(), json!(strip_markup(&g)));
+    }
+    if r.columns().iter().any(|c| c.name() == "allele_id") {
+        if let Some(aid) = r.get::<_, Option<String>>("allele_id") {
+            obj.insert("allele_id".into(), json!(aid));
+        }
+        if let Some(asym) = r.get::<_, Option<String>>("allele_symbol") {
+            obj.insert("allele_symbol".into(), json!(strip_markup(&asym)));
+        }
+        if r.get::<_, Option<bool>>("via_regulatory_region") == Some(true) {
+            obj.insert("via_regulatory_region".into(), json!(true));
+        }
+    }
+    Value::Object(obj)
 }
 
 #[tool_router(router = tool_router_stocks, vis = "pub")]
 impl FlyBaseServer {
     #[tool(
         name = "get_stocks",
-        description = "Fly stocks available from stock centres (Bloomington, Kyoto, VDRC, NIG-Fly, Korea, FlyORF, NDSSC) for a gene, allele, insertion, aberration, balancer, construct, or stock ID, with stock numbers and genotypes; optionally GAL4 drivers only or one provider. Use when someone wants to order or find flies; use get_report for the entity itself."
+        description = "Fly stocks from Bloomington, Kyoto, VDRC, NIG-Fly, Korea, FlyORF, and NDSSC for a gene, allele, insertion, aberration, balancer, construct, or stock (ID or unambiguous symbol), with optional GAL4-only or provider filter."
     )]
     pub async fn get_stocks(
         &self,
@@ -176,30 +188,32 @@ impl FlyBaseServer {
                 }
             }
         } else {
-            let rows = self
-                .chado
-                .query(
-                    T,
-                    "resolve/candidates",
-                    &[
-                        &input,
-                        &None::<String>,
-                        &Some("balancer".to_string()),
-                        &like_escape(&input),
-                    ],
-                )
-                .await?;
-            let exact = rows.iter().find(|r| {
-                r.get::<_, String>("name").eq_ignore_ascii_case(&input)
-                    && r.get::<_, bool>("is_current")
-            });
-            match exact {
-                Some(r) => r.get::<_, String>("entity_id"),
+            const ALLOWED_NAMES: &[&str] = &[
+                "gene",
+                "allele",
+                "insertion",
+                "aberration",
+                "balancer",
+                "construct",
+                "stock",
+            ];
+            match resolve_symbol_to_id(
+                &self.chado,
+                T,
+                "id",
+                &input,
+                Some("Dmel"),
+                Some(ALLOWED_NAMES),
+                false,
+            )
+            .await?
+            {
+                Some(resolved) => resolved,
                 None => {
                     return Err(ToolError::NotFound {
                         tool: T,
                         message: format!(
-                            "'{input}' is not a balancer symbol or FlyBase ID; use resolve first"
+                            "'{input}' did not match a FlyBase gene, allele, balancer, or stock; use resolve first"
                         ),
                     });
                 }
@@ -265,7 +279,7 @@ impl FlyBaseServer {
                     vec![json!({
                         "id": id, "provider": center, "provider_name": collection,
                         "stock_number": r.get::<_, Option<String>>("stock_number"),
-                        "genotype": r.get::<_, Option<String>>("genotype").map(|s| strip_markup(&s)), "link": report_link(&id),
+                        "genotype": r.get::<_, Option<String>>("genotype").map(|s| strip_markup(&s)),
                     })]
                 };
                 let summary = match stocks.first() {
@@ -303,19 +317,36 @@ impl FlyBaseServer {
         };
         let has_more = rows.len() as i64 > limit;
         let stocks: Vec<Value> = rows.iter().take(limit as usize).map(stock_row).collect();
-        if matches!(class, "FBgn" | "FBal") {
+        if matches!(class, "FBgn" | "FBal")
+            && (offset == 0 || p.include_split_systems.unwrap_or(false))
+        {
             let r = Chado::query_on(&conn, T, "stocks/split_system", &[&id]).await?;
+            let cap = if p.include_split_systems.unwrap_or(false) {
+                r.len()
+            } else {
+                10
+            };
             let combos: Vec<Value> = r
                 .iter()
+                .take(cap)
                 .map(|r| {
                     let cid: String = r.get("id");
                     json!({
                         "id": cid, "symbol": r.get::<_, Option<String>>("symbol").map(|s| strip_markup(&s)),
-                        "stocks_count": r.get::<_, Option<i64>>("stocks_count"), "link": report_link(&cid),
+                        "stocks_count": r.get::<_, Option<i64>>("stocks_count"),
                     })
                 })
                 .collect();
-            env = env.field("split_system_combinations", json!(combos));
+            let total_combos = r
+                .first()
+                .map(|row| row.get::<_, i64>("total_combos") as usize)
+                .unwrap_or(0);
+            if !combos.is_empty() {
+                env = env.field("split_system_combinations", json!(combos));
+                if total_combos > combos.len() {
+                    env = env.field("split_system_total", json!(total_combos));
+                }
+            }
         }
         let filters = [
             gal4.then(|| "GAL4 drivers only".to_string()),

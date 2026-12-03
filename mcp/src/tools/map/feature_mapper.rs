@@ -564,11 +564,12 @@ mod tests {
             .mount(&mock)
             .await;
         let params = serde_json::from_value(json!({"source":"feature_mapper","feature_mapper_types":["Gene"],"include_overlaps":true,"region":{"chromosome":"X","start":2,"end":7}})).unwrap();
-        let result = run_at(&Limits::new(), RELEASE, params, &mock.uri())
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let result = crate::output::result_json(
+            &run_at(&Limits::new(), RELEASE, params, &mock.uri())
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(result["gff"], "X\t.\tgene\t2\t7\t.\t+\t.\tName=A\n");
         assert_eq!(result["landmarks"][0]["id"], region);
         assert_eq!(result["landmarks"][0]["status"], "matched");

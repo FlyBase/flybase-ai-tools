@@ -3,7 +3,7 @@ use crate::{
     backends::{chado::Chado, species::normalize_species},
     error::{ToolError, ToolResult},
     limits::clamp_limit,
-    output::{Envelope, complete, report_link},
+    output::{Envelope, complete},
     report::jbrowse_link,
     server::FlyBaseServer,
     tools::{
@@ -146,33 +146,33 @@ pub enum MapSource {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MapParams {
-    /// Choose chado (default), feature_mapper for selected Dmel landmarks, jbrowse for named tracks, or synteny for paired Dmel–Dpse block coordinates.
+    /// chado (default), feature_mapper (Dmel landmarks GFF), jbrowse (named tracks), or synteny (Dmel–Dpse blocks).
     pub source: Option<MapSource>,
-    /// JBrowse only. Track ID from source=jbrowse, list_options=true.
+    /// JBrowse track ID (from source=jbrowse, list_options=true).
     pub track: Option<String>,
-    /// FeatureMapper only. Submit 1 to 8 exact selected FlyBase IDs, including repeats.
+    /// FeatureMapper: 1–8 exact FlyBase IDs.
     #[schemars(length(min = 1, max = 8))]
     pub ids: Option<Vec<String>>,
-    /// FeatureMapper only. Exact feature names from list_options. Omit for the website defaults.
+    /// FeatureMapper: feature names from list_options (omit for defaults).
     #[schemars(length(min = 1, max = 50))]
     pub feature_mapper_types: Option<Vec<String>>,
-    /// FeatureMapper only. Include features that overlap landmark boundaries (default true).
+    /// FeatureMapper: include features overlapping landmark boundaries (default true).
     pub include_overlaps: Option<bool>,
-    /// Genomic range, 1-based inclusive. Standard overlap queries have a 500 kb limit; synteny accepts a source chromosome or scaffold interval. For source=feature_mapper, choose one of the region_chromosomes in list_options and omit strand.
+    /// 1-based inclusive genomic range (500 kb max for chado; omit strand for feature_mapper).
     pub region: Option<Region>,
-    /// For synteny, an exact block ID such as syntenic_block:1015. Otherwise a located FlyBase feature (FBgn, FBti, FBtr, FBsf, ...) whose span is the range. Provide this or `region`.
+    /// Located FlyBase ID (FBgn/FBti/FBtr/FBsf...) or synteny block ID (e.g. syntenic_block:1015). Provide this or `region`.
     pub id: Option<String>,
-    /// Feature types to return (default gene, mrna, insertion). Pass list_options=true to see them.
+    /// Feature types to return (default gene, mrna, insertion).
     pub feature_types: Option<Vec<FeatureType>>,
-    /// Extra bases on each side of the range (max 100000).
+    /// Flanking bases on each side (max 100000).
     pub padding: Option<u32>,
-    /// Source species for a region or a synteny block lookup (default Dmel).
+    /// Source species (default Dmel).
     pub species: Option<String>,
-    /// Features per page (default 25, max 100). Each feature carries start/end (1-based inclusive; insertion sites are points with start = end), strand, and overlap.
+    /// Page size (default 25, max 100).
     pub limit: Option<u32>,
-    /// Features to skip; offset + limit may not exceed 10,000.
+    /// Pagination offset (offset + limit <= 10,000 for chado).
     pub offset: Option<u32>,
-    /// If true, list available types or named tracks for the selected source.
+    /// List available feature types or tracks for the selected source.
     pub list_options: Option<bool>,
 }
 
@@ -203,7 +203,7 @@ impl Range {
     }
 }
 
-/// One feature as `{id, symbol, type, start, end, strand, overlap, link}`. Chado's fmin is 0-based half-open, so
+/// One feature as `{id, symbol, type, start, end, strand, overlap}`. Chado's fmin is 0-based half-open, so
 /// start = fmin + 1; a zero-length location (an insertion site between two bases) is reported as the point
 /// start = end = fmax rather than start > end.
 pub fn feature_row(r: &tokio_postgres::Row) -> Value {
@@ -218,7 +218,7 @@ pub fn feature_row(r: &tokio_postgres::Row) -> Value {
     json!({
         "id": id, "symbol": r.get::<_, Option<String>>("symbol"), "type": r.get::<_, String>("type"),
         "start": start, "end": fmax, "strand": r.get::<_, Option<i16>>("strand").unwrap_or(0),
-        "overlap": r.get::<_, String>("overlap"), "link": if id.starts_with("FB") { Some(report_link(&id)) } else { None },
+        "overlap": r.get::<_, String>("overlap"),
     })
 }
 
@@ -252,7 +252,7 @@ pub async fn overlaps(
 impl FlyBaseServer {
     #[tool(
         name = "map_features",
-        description = "List genome features (genes, transcripts, exons, insertions, regulatory regions, reagents, ...) overlapping a genomic range or the span of a located FlyBase feature, with coordinates, strand, and overlap kind (within, contains, partial). Insertion sites are points (start = end). Set source=feature_mapper with selected exact IDs or one explicit Dmel region to export FlyBase FeatureMapper GFF. To map a strand-aware flank, use the interval returned by get_sequence with kind upstream or downstream and padding. Use list_options=true with that source to list native feature choices. The GFF result distinguishes unmapped landmarks from mapped landmarks with no selected features. Set source=synteny for paired Dmel–Dpse blocks with source and target coordinates, using an optional block id or interval. Set source=jbrowse, track and a 1-based inclusive Dmel Release 6 region to read track records or published chromatin domain intervals. Domain boundaries come from the source records and can differ from the viewer display. Use source=jbrowse and list_options=true for installed tracks and the public viewer configuration with GFF3/VCF data and index URLs. Continue using next_offset; each row preserves the native record. Use cytosearch for cytological bands and get_sequence for the bases."
+        description = "List genome features overlapping a 1-based inclusive range or located FlyBase feature (start = end for insertions). Supports source=chado (default), source=feature_mapper (Dmel landmark GFF export), source=synteny (Dmel–Dpse blocks by id or interval), and source=jbrowse (named tracks/chromatin domains on Dmel Release 6; use list_options=true for tracks and URLs). Page with next_offset. Use cytosearch for bands and get_sequence for bases."
     )]
     pub async fn map_features(
         &self,

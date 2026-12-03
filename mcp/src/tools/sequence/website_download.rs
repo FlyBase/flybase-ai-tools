@@ -396,7 +396,8 @@ mod tests {
                     "data_version":release,"query_url":url,"num_fetched":hits.len(),"result":hits,"not_found":missing}});
                 parse_download(&body.to_string(),release,&url)
             }
-        ).await.unwrap().structured_content.unwrap();
+        ).await.unwrap();
+        let result = crate::output::result_json(&result).unwrap();
         let available = json!({"id":positive,"status":"available","accessions":[positive],"missing_accessions":[]});
         assert_eq!(
             result["records"],

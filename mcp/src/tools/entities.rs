@@ -5,7 +5,7 @@ use crate::{
     backends::{chado::Chado, species::normalize_species},
     error::{ToolError, ToolResult},
     limits::clamp_limit,
-    output::{Envelope, complete, cv_term_link, report_link},
+    output::{Envelope, complete, cv_term_link},
     report::cvterm::{MAX_DESCENDANTS, canonical_term_id, parse_term_id},
     server::FlyBaseServer,
     tools::search::MAX_OFFSET,
@@ -52,24 +52,21 @@ pub enum MembershipSource {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EntitiesParams {
-    /// A vocabulary term ID (GO:0007219, FBbt:00004729, FBcv:..., DOID:162, SO:...).
+    /// Vocabulary term ID (e.g. GO:0007219, FBbt:00004729, DOID:162).
     pub term_id: String,
-    /// gene (feature_cvterm annotations such as GO), allele (disease annotations for DOID terms, otherwise phenotypes
-    /// whose anatomy or phenotypic class is the term), disease_model, gene_group, or image.
+    /// gene, allele, disease_model, gene_group, or image.
     pub data_class: EntityClass,
-    /// chado (default for existing classes) returns annotation evidence. release_memberships returns
-    /// published gene, gene_group, or image membership IDs. Images use release_memberships by default.
+    /// chado (default for non-images; includes evidence) or release_memberships (published gene/gene_group/image membership).
     pub source: Option<MembershipSource>,
-    /// Up to seven additional term IDs for a deduplicated union in release_memberships.
+    /// Up to 7 additional term IDs for a deduplicated union (release_memberships only).
     pub additional_term_ids: Option<Vec<String>>,
-    /// Include descendant terms, default true. Chado follows is_a and part_of (max 5,000 descendants).
-    /// Release membership follows the published FlyBase child graph, including regulatory links (max 40,000 terms).
+    /// Include descendant terms (default true).
     pub include_descendants: Option<bool>,
-    /// Species abbreviation (Chado genes and alleles only).
+    /// Species abbreviation (Chado genes/alleles only).
     pub species: Option<String>,
-    /// Entities per page (default 25, max 100).
+    /// Page size (default 25, max 100).
     pub limit: Option<u32>,
-    /// Entities to skip. For Chado, offset + limit may not exceed 10,000.
+    /// Pagination offset (offset + limit <= 10,000 for Chado).
     pub offset: Option<u32>,
 }
 
@@ -77,7 +74,7 @@ pub struct EntitiesParams {
 impl FlyBaseServer {
     #[tool(
         name = "entities_for_term",
-        description = "List records associated with vocabulary terms. Chado returns annotated genes, alleles, disease models and gene groups with evidence summaries, including is_a and part_of descendants by default. Use source=release_memberships for published FlyBase gene, gene_group or image membership, including the full published subtree and regulatory relationships. For anatomical image searches use data_class=image. Combine up to eight roots with additional_term_ids. Use include_descendants=false for direct membership. For stock counts use get_term."
+        description = "List genes, alleles, disease models, gene groups, or images associated with a vocabulary term (including descendants by default). Chado returns annotation evidence; source=release_memberships (default for image) returns published FlyBase membership across up to 8 root terms via additional_term_ids. For stock counts use get_term."
     )]
     pub async fn entities_for_term(
         &self,
@@ -239,7 +236,7 @@ impl FlyBaseServer {
             .take(limit as usize)
             .map(|r| {
                 let id: String = r.get("id");
-                let mut v = json!({"id": id, "link": report_link(&id)});
+                let mut v = json!({"id": id});
                 let feature = |v: &mut Value| {
                     v["symbol"] = json!(r.get::<_, Option<String>>("symbol"));
                     v["species"] = json!(r.get::<_, Option<String>>("species"));

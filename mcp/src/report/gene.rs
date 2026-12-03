@@ -239,37 +239,91 @@ impl ReportType for Gene {
                 for row in &r {
                     let aspect: String = row.get("aspect");
                     let qualifier: Option<String> = row.get("qualifier");
-                    let mut entry = json!({
-                        "term_id": format!("GO:{}", row.get::<_, String>("accession")),
-                        "term": row.get::<_, String>("term"),
-                        "evidence": row.get::<_, Option<String>>("evidence"),
-                        "qualifier": qualifier,
-                        "is_experimental": row.get::<_, bool>("is_experimental"),
-                    });
+                    let evidence = if full {
+                        row.get::<_, Option<String>>("evidence")
+                    } else {
+                        let items: Vec<String> = row.get("evidence_items");
+                        compact_go_evidence_items(&items)
+                    };
+                    let mut entry = Map::new();
+                    entry.insert(
+                        "term_id".into(),
+                        json!(format!("GO:{}", row.get::<_, String>("accession"))),
+                    );
+                    entry.insert("term".into(), json!(row.get::<_, String>("term")));
+                    if let Some(ev) = evidence {
+                        entry.insert("evidence".into(), json!(ev));
+                    }
+                    let default_qual = match aspect.as_str() {
+                        "biological_process" => Some("involved_in"),
+                        "molecular_function" => Some("enables"),
+                        "cellular_component" => Some("located_in"),
+                        _ => None,
+                    };
                     if full {
                         let negated: bool = row.get("is_not");
-                        entry["negated"] = json!(negated);
-                        entry["reference_id"] = json!(row.get::<_, String>("reference_id"));
-                        if negated {
-                            entry["qualifier"] = json!(match qualifier {
-                                Some(relation) => format!("NOT|{relation}"),
-                                None => "NOT".to_owned(),
-                            });
-                        }
+                        let q_val = if negated {
+                            match qualifier {
+                                Some(relation) => Some(format!("NOT|{relation}")),
+                                None => Some("NOT".to_owned()),
+                            }
+                        } else {
+                            qualifier
+                        };
+                        entry.insert("qualifier".into(), json!(q_val));
+                        entry.insert("negated".into(), json!(negated));
+                        entry.insert(
+                            "reference_id".into(),
+                            json!(row.get::<_, String>("reference_id")),
+                        );
+                    } else if qualifier.as_deref() != default_qual
+                        && let Some(q) = qualifier
+                    {
+                        entry.insert("qualifier".into(), json!(q));
                     }
+                    entry.insert(
+                        "is_experimental".into(),
+                        json!(row.get::<_, bool>("is_experimental")),
+                    );
                     if let Some(Value::Array(a)) = by_aspect.get_mut(&aspect) {
-                        a.push(entry);
+                        a.push(Value::Object(entry));
                     }
                 }
                 if name == "go_summary" {
-                    for v in by_aspect.values_mut() {
+                    let sql_capped = r.len() >= 1000;
+                    let aspect_cap = if ctx.default_overview {
+                        5usize.min(ctx.limit as usize)
+                    } else {
+                        ctx.limit as usize
+                    };
+                    let mut totals = Map::new();
+                    let mut any_truncated = sql_capped;
+                    for (aspect, v) in by_aspect.iter_mut() {
                         if let Value::Array(a) = v {
                             let mut seen = HashSet::new();
                             a.retain(|e| {
-                                seen.insert(e["term_id"].as_str().unwrap_or("").to_string())
+                                seen.insert((
+                                    e["term_id"].as_str().unwrap_or("").to_string(),
+                                    e.get("qualifier")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("")
+                                        .to_string(),
+                                ))
                             });
-                            a.truncate(ctx.limit as usize);
+                            let full_len = a.len();
+                            if full_len > aspect_cap {
+                                any_truncated = true;
+                                if !sql_capped {
+                                    totals.insert(aspect.clone(), json!(full_len));
+                                }
+                                a.truncate(aspect_cap);
+                            }
                         }
+                    }
+                    if !totals.is_empty() {
+                        by_aspect.insert("totals".into(), Value::Object(totals));
+                    } else if any_truncated {
+                        by_aspect.insert("has_more".into(), json!(true));
                     }
                 }
                 Value::Object(by_aspect)
@@ -279,18 +333,29 @@ impl ReportType for Gene {
                 json!(r.first().map(|r| r.get::<_, i64>("n")).unwrap_or(0))
             }
             "phenotype_summary" => {
+                let cap = if ctx.default_overview {
+                    10i64.min(ctx.limit)
+                } else {
+                    ctx.limit
+                };
+                let fetch = cap + 1;
                 let r = ctx
-                    .query("report/gene/phenotype_summary", &[id, &ctx.fetch])
+                    .query("report/gene/phenotype_summary", &[id, &fetch])
                     .await?;
                 paged(
                     rows_to_json(&r, |r| {
-                        json!({
-                            "phenotype": r.get::<_, String>("term"),
-                            "term_id": r.get::<_, Option<String>>("term_id"),
-                            "allele_count": r.get::<_, i64>("allele_count"),
-                        })
+                        let mut obj = Map::new();
+                        obj.insert("phenotype".into(), json!(r.get::<_, String>("term")));
+                        if let Some(tid) = r.get::<_, Option<String>>("term_id") {
+                            obj.insert("term_id".into(), json!(tid));
+                        }
+                        obj.insert(
+                            "allele_count".into(),
+                            json!(r.get::<_, i64>("allele_count")),
+                        );
+                        Value::Object(obj)
                     }),
-                    ctx.limit,
+                    cap,
                 )
             }
             "stock_count" => {
@@ -303,16 +368,32 @@ impl ReportType for Gene {
                     .await?;
                 offset_page(
                     rows_to_json(&r, |r| {
-                        json!({
-                            "id": r.get::<_, Option<String>>("fbal_id"),
-                            "symbol": r.get::<_, Option<String>>("symbol").map(|s| strip_markup(&s)),
-                            "is_construct": r.get::<_, Option<bool>>("is_construct"),
-                            "is_alleleof": r.get::<_, Option<bool>>("is_alleleof"),
-                            "gene_is_regulatory_region": r.get::<_, Option<bool>>("gene_is_regulatory_region"),
-                            "stocks": r.get::<_, Option<i64>>("stocks_count"),
-                            "papers": r.get::<_, Option<i64>>("paper_count"),
-                            "classes": r.get::<_, Option<String>>("classes"),
-                        })
+                        let mut obj = Map::new();
+                        if let Some(aid) = r.get::<_, Option<String>>("fbal_id") {
+                            obj.insert("id".into(), json!(aid));
+                        }
+                        if let Some(sym) = r.get::<_, Option<String>>("symbol") {
+                            obj.insert("symbol".into(), json!(strip_markup(&sym)));
+                        }
+                        if r.get::<_, Option<bool>>("is_construct") == Some(true) {
+                            obj.insert("is_construct".into(), json!(true));
+                        }
+                        if r.get::<_, Option<bool>>("is_alleleof") == Some(true) {
+                            obj.insert("is_alleleof".into(), json!(true));
+                        }
+                        if r.get::<_, Option<bool>>("gene_is_regulatory_region") == Some(true) {
+                            obj.insert("gene_is_regulatory_region".into(), json!(true));
+                        }
+                        if let Some(st) = r.get::<_, Option<i64>>("stocks_count") {
+                            obj.insert("stocks".into(), json!(st));
+                        }
+                        if let Some(pa) = r.get::<_, Option<i64>>("paper_count") {
+                            obj.insert("papers".into(), json!(pa));
+                        }
+                        if let Some(cl) = r.get::<_, Option<String>>("classes") {
+                            obj.insert("classes".into(), json!(cl));
+                        }
+                        Value::Object(obj)
                     }),
                     ctx.limit,
                     ctx.offset,
@@ -414,4 +495,73 @@ impl ReportType for Gene {
             }
         })
     }
+}
+
+/// Map complete GO `evidence_code` property values to deduplicated standard 3-letter ECO codes
+/// without splitting internal semicolons (e.g. `with FLYBASE:N; FB:FBgn0004647`).
+fn compact_go_evidence_items(items: &[String]) -> Option<String> {
+    let mut codes: Vec<String> = Vec::new();
+    for raw in items {
+        let part = raw.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let lower = part.to_ascii_lowercase();
+        let code = if lower.starts_with("inferred from direct assay") {
+            Some("IDA")
+        } else if lower.starts_with("inferred from mutant phenotype") {
+            Some("IMP")
+        } else if lower.starts_with("inferred from physical interaction") {
+            Some("IPI")
+        } else if lower.starts_with("inferred from genetic interaction") {
+            Some("IGI")
+        } else if lower.starts_with("inferred from expression pattern") {
+            Some("IEP")
+        } else if lower.starts_with("inferred from high throughput direct assay") {
+            Some("HDA")
+        } else if lower.starts_with("inferred from high throughput mutant phenotype") {
+            Some("HMP")
+        } else if lower.starts_with("inferred from high throughput genetic interaction") {
+            Some("HGI")
+        } else if lower.starts_with("inferred from high throughput expression pattern") {
+            Some("HEP")
+        } else if lower.starts_with("inferred from high throughput experiment") {
+            Some("HTP")
+        } else if lower.starts_with("inferred from biological aspect of ancestor") {
+            Some("IBA")
+        } else if lower.starts_with("inferred from biological aspect of descendant") {
+            Some("IBD")
+        } else if lower.starts_with("inferred from sequence orthology") {
+            Some("ISO")
+        } else if lower.starts_with("inferred from sequence alignment") {
+            Some("ISA")
+        } else if lower.starts_with("inferred from sequence model") {
+            Some("ISM")
+        } else if lower.starts_with("inferred from sequence or structural similarity") {
+            Some("ISS")
+        } else if lower.starts_with("inferred from genomic context") {
+            Some("IGC")
+        } else if lower.starts_with("inferred from reviewed computational analysis") {
+            Some("RCA")
+        } else if lower.starts_with("inferred from electronic annotation") {
+            Some("IEA")
+        } else if lower.starts_with("traceable author statement") {
+            Some("TAS")
+        } else if lower.starts_with("non-traceable author statement") {
+            Some("NAS")
+        } else if lower.starts_with("inferred by curator") {
+            Some("IC")
+        } else if lower.starts_with("no biological data available") {
+            Some("ND")
+        } else if lower.starts_with("inferred from experiment") {
+            Some("EXP")
+        } else {
+            None
+        };
+        let mapped = code.unwrap_or(part).to_string();
+        if !codes.contains(&mapped) {
+            codes.push(mapped);
+        }
+    }
+    (!codes.is_empty()).then(|| codes.join("; "))
 }

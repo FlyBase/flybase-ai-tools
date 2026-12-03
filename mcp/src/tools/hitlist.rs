@@ -481,12 +481,16 @@ impl FlyBaseServer {
             .skip(offset)
             .take(limit)
             .map(|category| {
-                json!({
-                    "category": category.key,
-                    "empty": category.key == EMPTY_CATEGORY,
-                    "count": category.count,
-                    "proportion": category.count as f64 / ids.len() as f64,
-                })
+                let prop =
+                    ((category.count as f64 / ids.len() as f64) * 10_000.0).round() / 10_000.0;
+                let mut obj = serde_json::Map::new();
+                obj.insert("category".into(), json!(category.key));
+                if category.key == EMPTY_CATEGORY {
+                    obj.insert("empty".into(), json!(true));
+                }
+                obj.insert("count".into(), json!(category.count));
+                obj.insert("proportion".into(), json!(prop));
+                serde_json::Value::Object(obj)
             })
             .take_while(|row| {
                 bytes += row.to_string().len() + 1;

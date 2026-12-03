@@ -159,7 +159,7 @@ fn page(
     targets: &[&str],
     tsv: bool,
 ) -> Value {
-    record_page(
+    let res = record_page(
         catalogs,
         RELEASE,
         ids[offset..].iter().map(|id| id.to_string()).collect(),
@@ -171,9 +171,8 @@ fn page(
         },
         tsv,
     )
-    .unwrap()
-    .structured_content
-    .unwrap()
+    .unwrap();
+    crate::output::result_json(&res).unwrap()
 }
 
 #[test]
@@ -354,12 +353,8 @@ fn catalog_rejects_incomplete_membership_export() {
 
 pub(in crate::tools::batch) async fn call_batch(server: &FlyBaseServer, args: Value) -> Value {
     let params = serde_json::from_value(args).unwrap();
-    server
-        .batch_download(Parameters(params))
-        .await
-        .unwrap()
-        .structured_content
-        .unwrap()
+    let res = server.batch_download(Parameters(params)).await.unwrap();
+    crate::output::result_json(&res).unwrap()
 }
 
 pub(in crate::tools::batch) async fn batch_server() -> FlyBaseServer {
@@ -431,12 +426,8 @@ async fn hitlist_conversion_uses_its_own_catalog_directions_and_pages_distinct_i
         (vec!["FBst0000002"], "FBco", "FBco0000001"),
     ] {
         let params = serde_json::from_value(json!({"ids": inputs, "target_class": class})).unwrap();
-        let result = server
-            .convert_records(Parameters(params))
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let res = server.convert_records(Parameters(params)).await.unwrap();
+        let result = crate::output::result_json(&res).unwrap();
         assert_eq!(result["ids"], json!([expected]));
         assert_eq!(result["selected_count"], 1);
         assert_eq!(result["total"], 1);
@@ -449,12 +440,8 @@ async fn hitlist_conversion_uses_its_own_catalog_directions_and_pages_distinct_i
         let params = serde_json::from_value(json!({
             "ids": ["FBst0000002", "FBst0000002"], "target_class": "FBal", "limit": 1, "offset": offset,
         })).unwrap();
-        let result = server
-            .convert_records(Parameters(params))
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let res = server.convert_records(Parameters(params)).await.unwrap();
+        let result = crate::output::result_json(&res).unwrap();
         assert_eq!(result["ids"], json!([expected]));
         assert_eq!(result["total"], 2);
         assert_eq!(result["next_offset"], next);

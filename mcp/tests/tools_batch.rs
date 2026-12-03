@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -186,7 +187,7 @@ async fn unknown_field_and_unknown_id() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
     let s = call(
         &c,
         "batch_download",
@@ -204,7 +205,7 @@ async fn unknown_field_and_unknown_id() {
 async fn five_hundred_ids() {
     let c = client().await;
     let ids: Vec<String> = (4600..5100).map(|i| format!("FBgn{i:07}")).collect();
-    let s = call(&c, "batch_download", json!({"ids": ids, "fields": ["symbol", "name", "species", "type", "location", "synonyms", "alleles", "annotation_id"]})).await;
+    let s = call(&c, "batch_download", json!({"ids": ids, "fields": ["symbol", "name", "species", "type", "location", "synonyms", "alleles", "annotation_id"], "limit": 500})).await;
     assert_eq!(
         s["rows"].as_array().unwrap().len(),
         500,
@@ -232,28 +233,29 @@ async fn five_hundred_ids() {
     }
 }
 
-/// Review focus 2: all 27 fields for 500 genes is about 1044 KB on the full database and is refused, never halved.
-/// The fixture refuses too: 500 rows with 27 keys is about 410 KB even when most cells are null, so this call can
-/// never fit and the error must tell the caller to ask for fewer fields.
+/// All 27 fields for 500 genes exceeds MAX_JSON_BYTES in one page; batch_download pages cleanly
+/// under the byte budget instead of failing or returning half a row.
 #[tokio::test]
-async fn over_cap_is_limit_exceeded() {
+async fn over_cap_pages_cleanly_under_byte_limit() {
     let c = client().await;
     let ids: Vec<String> = (4600..5100).map(|i| format!("FBgn{i:07}")).collect();
     let fields: Vec<&str> = flybase_mcp::tools::batch::FIELDS
         .iter()
         .map(|f| f.0)
         .collect();
-    let r = call_raw(&c, "batch_download", json!({"ids": ids, "fields": fields}))
-        .await
-        .unwrap();
-    let s = r.structured_content.unwrap();
-    assert_eq!(s["error"], "limit_exceeded");
-    assert!(s["message"].as_str().unwrap().contains("fewer fields"));
-    assert!(s["message"].as_str().unwrap().contains("largest fields:"));
+    let s = call(
+        &c,
+        "batch_download",
+        json!({"ids": ids, "fields": fields, "limit": 500}),
+    )
+    .await;
+    let count = s["rows"].as_array().unwrap().len();
     assert!(
-        s.get("rows").is_none(),
-        "rows are refused whole, never halved"
+        count > 0 && count < 500,
+        "expected shrunk page, got {count}"
     );
+    assert_eq!(s["next_offset"], count);
+    assert_eq!(s["truncated"], false);
 }
 
 /// A split ID has no single current ID: its row has a null id, status split, and the targets in `note`.
@@ -288,7 +290,7 @@ async fn fifty_thousand_ids_can_be_downloaded_in_order() {
     ids[999] = "FBgn0004647".into();
     ids[1000] = ids[999].clone();
     ids[1001] = "FBgn9999999".into(); // Unknown ID still gets a row.
-    let mut args = json!({"ids": ids, "fields": ["symbol"], "format": "tsv"});
+    let mut args = json!({"ids": ids, "fields": ["symbol"], "format": "tsv", "limit": 1000});
     let mut seen = 0;
     loop {
         let page = call(&c, "batch_download", args.clone()).await;
@@ -324,7 +326,7 @@ async fn fifty_thousand_ids_can_be_downloaded_in_order() {
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "limit_exceeded");
+    assert_eq!(r.json()["error"], "limit_exceeded");
 }
 
 #[tokio::test]
@@ -357,7 +359,7 @@ async fn website_field_arguments_are_scoped_to_the_website_mode() {
     ] {
         let error = call_raw(&c, "batch_download", args).await.unwrap();
         assert_eq!(error.is_error, Some(true));
-        assert_eq!(error.structured_content.unwrap()["error"], "invalid_input");
+        assert_eq!(error.json()["error"], "invalid_input");
     }
 }
 
@@ -376,7 +378,7 @@ async fn website_construct_aliases_validate_mixed_ids_before_export() {
                 json!({"mode": "website_fields", "record_class": class, "ids": ids, "fields": []});
             let result = call_raw(&c, "batch_download", args).await.unwrap();
             assert_eq!(result.is_error, Some(true));
-            let payload = result.structured_content.unwrap();
+            let payload = result.json();
             assert_eq!(payload["error"], "invalid_input");
             assert!(
                 payload["message"]

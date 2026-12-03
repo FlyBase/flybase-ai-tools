@@ -45,7 +45,13 @@ pub fn get(name: &str) -> &'static str {
         "interactions/genetic_gene" => {
             include_str!("../../sql/queries/interactions/genetic_gene.sql")
         }
+        "interactions/genetic_gene_summary" => {
+            include_str!("../../sql/queries/interactions/genetic_gene_summary.sql")
+        }
         "interactions/physical" => include_str!("../../sql/queries/interactions/physical.sql"),
+        "interactions/physical_summary" => {
+            include_str!("../../sql/queries/interactions/physical_summary.sql")
+        }
         "map/synteny_blocks" => include_str!("../../sql/queries/map/synteny_blocks.sql"),
         "map/golden_path" => include_str!("../../sql/queries/map/golden_path.sql"),
         "map/overlaps" => include_str!("../../sql/queries/map/overlaps.sql"),
@@ -312,6 +318,7 @@ pub fn get(name: &str) -> &'static str {
         "resolve/vfb_image" => include_str!("../../sql/queries/resolve/vfb_image.sql"),
         "resolve/doi" => include_str!("../../sql/queries/resolve/doi.sql"),
         "resolve/candidates" => include_str!("../../sql/queries/resolve/candidates.sql"),
+        "resolve/exact_symbols" => include_str!("../../sql/queries/resolve/exact_symbols.sql"),
         "resolve/id_status" => include_str!("../../sql/queries/resolve/id_status.sql"),
         "rnaseq/datasets" => include_str!("../../sql/queries/rnaseq/datasets.sql"),
         "rnaseq/gene_vector" => include_str!("../../sql/queries/rnaseq/gene_vector.sql"),

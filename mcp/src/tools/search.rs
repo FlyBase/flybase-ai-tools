@@ -2,7 +2,6 @@ use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{record_xrefs::id_prefix, species::normalize_species},
     error::{ToolError, ToolResult},
-    limits::clamp_limit,
     output::{Envelope, complete, cv_term_link, report_link},
     server::FlyBaseServer,
     tools::resolve::like_escape,
@@ -76,25 +75,25 @@ pub enum SearchFormat {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchParams {
-    /// Free text, at least 2 characters. For references matches literal text in titles and short citations. Use an empty string to browse with has_graphical_abstract=true.
+    /// Free text (>=2 chars; "" with data_class=reference and has_graphical_abstract=true).
     pub query: String,
-    /// Restrict to one class. Omit to search genes, alleles, and other entities together (references and CV terms only when asked for).
+    /// Restrict to one class (omit for entities; specify reference or cv_term when needed).
     pub data_class: Option<SearchClass>,
-    /// FlyBase species abbreviation such as Dmel. Default: any.
+    /// Species code (e.g. Dmel). Default: any.
     pub species: Option<String>,
-    /// Reference search only: author surname.
+    /// Reference search: author surname.
     pub author: Option<String>,
-    /// Reference search only: publication year.
+    /// Reference search: publication year.
     pub year: Option<u32>,
-    /// Set true with data_class=reference to select records with a graphical abstract in this release.
+    /// With data_class=reference: only records with a graphical abstract.
     pub has_graphical_abstract: Option<bool>,
-    /// Default hits returns details. With data_class=reference, ids returns only FBrf IDs in the same order.
+    /// hits (default) or ids (reference FBrf IDs only).
     pub format: Option<SearchFormat>,
-    /// Hits per page (default 25, max 100). For format=ids, from 1 to 5000 (default 1000).
+    /// Hits per page (default 10, max 100; format=ids: default 1000, max 5000).
     pub limit: Option<u32>,
-    /// Hits to skip; offset + limit may not exceed 10,000. Omit with format=ids.
+    /// Hits to skip (offset + limit <= 10,000; omit with format=ids).
     pub offset: Option<u32>,
-    /// With format=ids, pass next_cursor from the previous result with the same query and filters.
+    /// With format=ids: next_cursor from previous page.
     pub cursor: Option<String>,
 }
 
@@ -139,7 +138,7 @@ fn hit_link(id: &str, data_class: &str) -> Option<String> {
 impl FlyBaseServer {
     #[tool(
         name = "search",
-        description = "Free-text search over FlyBase symbols, names, synonyms, vocabulary terms, and reference titles and short citations. Reference search supports author surname and publication year filters. Use data_class=reference, has_graphical_abstract=true and query=\"\" to browse the release's graphical abstract catalog, or supply text to narrow it. Reference results sort by stored publication year descending, missing years last, and then by ID. To enumerate all matching FBrf IDs, set format=ids and follow next_cursor with the same query and filters until it is null. Detailed hits use offset and are bounded to the first 10,000 hits. Use filter_hitlist with reference_query to search text over a supplied publication list. Use resolve when you already know the exact symbol or ID."
+        description = "Free-text search over FlyBase symbols, names, synonyms, vocabulary terms, and reference titles/citations (with author, year, and has_graphical_abstract filters; format=ids pages all matching FBrf IDs via next_cursor). Use `resolve` for exact symbols/IDs and `filter_hitlist` to search within a reference list."
     )]
     pub async fn search(
         &self,
@@ -207,7 +206,7 @@ impl FlyBaseServer {
             }
             i64::from(limit)
         } else {
-            clamp_limit(p.limit)
+            i64::from(p.limit.unwrap_or(10).clamp(1, 100))
         };
         let offset = i64::from(p.offset.unwrap_or(0));
         if offset + limit > MAX_OFFSET {
@@ -326,26 +325,35 @@ impl FlyBaseServer {
                         .await?;
                     rows.iter()
                         .map(|r| {
-                            json!({"id": r.get::<_, String>("entity_id"), "symbol": r.get::<_, Option<String>>("current_symbol"), "name": r.get::<_, String>("matched"),
-                                   "data_class": r.get::<_, String>("data_class"), "species": r.get::<_, Option<String>>("species"), "match_kind": r.get::<_, String>("match_kind")})
+                            let symbol = r.get::<_, Option<String>>("current_symbol");
+                            let name: String = r.get("matched");
+                            let mut obj = serde_json::Map::new();
+                            obj.insert("id".into(), json!(r.get::<_, String>("entity_id")));
+                            if let Some(s) = &symbol {
+                                obj.insert("symbol".into(), json!(s));
+                            }
+                            if symbol.as_deref() != Some(name.as_str()) {
+                                obj.insert("name".into(), json!(name));
+                            }
+                            obj.insert("data_class".into(), json!(r.get::<_, String>("data_class")));
+                            if let Some(sp) = r.get::<_, Option<String>>("species") {
+                                obj.insert("species".into(), json!(sp));
+                            }
+                            obj.insert("match_kind".into(), json!(r.get::<_, String>("match_kind")));
+                            Value::Object(obj)
                         })
                         .collect()
                 }
             }
         };
         let has_more = hits.len() as i64 > limit;
-        let hits: Vec<Value> = hits
-            .into_iter()
-            .take(limit as usize)
-            .map(|mut h| {
-                let link = hit_link(
-                    h["id"].as_str().unwrap_or(""),
-                    h["data_class"].as_str().unwrap_or(""),
-                );
-                h["link"] = json!(link);
-                h
-            })
-            .collect();
+        let first_link = hits.first().and_then(|h| {
+            hit_link(
+                h["id"].as_str().unwrap_or(""),
+                h["data_class"].as_str().unwrap_or(""),
+            )
+        });
+        let hits: Vec<Value> = hits.into_iter().take(limit as usize).collect();
         let label = if browse_graphical_abstracts {
             "the graphical abstract catalog".into()
         } else {
@@ -365,7 +373,10 @@ impl FlyBaseServer {
                 "{} hit(s) for {label}{more}; first: {} ({}).",
                 hits.len(),
                 hits[0]["id"].as_str().unwrap_or(""),
-                hits[0]["name"].as_str().unwrap_or("")
+                hits[0]["name"]
+                    .as_str()
+                    .or_else(|| hits[0]["symbol"].as_str())
+                    .unwrap_or("")
             )
         };
         let mut env = Envelope::new(T, &self.release)
@@ -373,8 +384,8 @@ impl FlyBaseServer {
             .field("hits", json!(hits))
             .field("has_more", json!(has_more))
             .field("offset", json!(offset));
-        if let Some(link) = hits.first().and_then(|h| h["link"].as_str()) {
-            env = env.link("first_report", link.to_string());
+        if let Some(link) = first_link {
+            env = env.link("first_report", link);
         }
         Ok(env.finish())
     }

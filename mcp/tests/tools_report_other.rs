@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -80,8 +81,7 @@ async fn report_options_advertise_only_sections_that_can_resume() {
     )
     .await
     .unwrap()
-    .structured_content
-    .unwrap();
+    .json();
     assert_eq!(error["error"], "invalid_input");
     assert!(
         error["message"]
@@ -98,10 +98,7 @@ async fn allele_report() {
     assert_eq!(s["type"], "allele");
     assert_eq!(s["sections"]["gene"]["id"], "FBgn0004647");
     assert_eq!(s["sections"]["identity"]["symbol"], "N[55e11]");
-    assert_eq!(
-        s["reference_scope"]["website_bibliography"]["arguments"],
-        json!({"mode":"website_fields","record_class":"FBal","fields":["PUBLICATIONS"],"ids":["FBal0012701"]})
-    );
+    assert!(s.get("reference_scope").is_none());
     assert!(
         !s["sections"]["phenotype_summary"]["items"]
             .as_array()

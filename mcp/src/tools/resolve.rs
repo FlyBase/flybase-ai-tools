@@ -4,7 +4,6 @@ use crate::backends::cache::ResponseCache;
 use crate::{
     backends::{chado::Chado, species::normalize_species},
     error::{ToolError, ToolResult},
-    limits::clamp_limit,
     output::{Envelope, complete, report_link},
     server::FlyBaseServer,
 };
@@ -36,7 +35,7 @@ pub enum DataClass {
     CellLine,
     Library,
     Strain,
-    /// FlyBase publication reference (FBrf).
+    // FlyBase publication reference (FBrf).
     Reference,
 }
 
@@ -65,13 +64,13 @@ impl DataClass {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResolveParams {
-    /// A Virtual Fly Brain expression image ID (VFB_00030088), exact publication DOI (bare, doi: prefix, or doi.org URL), symbol (N, w[1118]), full name (Notch), synonym, or any FlyBase ID (FBgn0004647, including obsolete or secondary IDs).
+    /// Symbol (N, dpp, w[1118]), full name (Notch), synonym, FlyBase ID (incl. obsolete/secondary), DOI, or VFB image ID (VFB_...).
     pub query: String,
-    /// FlyBase species abbreviation such as Dmel or Hsap. Default: any species.
+    /// Species code (e.g. Dmel, Hsap). Default: any.
     pub species: Option<String>,
     /// Restrict to one data class.
     pub data_class: Option<DataClass>,
-    /// Max matches to return (default 25, max 100).
+    /// Max matches (default 10, max 100).
     pub limit: Option<u32>,
 }
 
@@ -225,6 +224,164 @@ pub fn rank(query: &str, mut c: Vec<Candidate>, species: Option<&str>) -> Vec<Ca
     c
 }
 
+/// Resolve a non-FB-ID symbol or name (e.g. "dpp", "Notch", "CyO") to a single unambiguous
+/// Resolve a batch of non-FB-ID symbols/names to unambiguous FlyBase IDs in one indexed SQL query.
+///
+/// Resolution tiers per input:
+/// 1. Exact-case current `symbol` match (`name_kind == "symbol" && matched == input`), which
+///    disambiguates case-distinct Dmel symbols such as `dl` (dorsal) vs `Dl` (Delta) or `h` vs `H`.
+/// 2. If `require_exact_case_symbol` is true, stop here (returns absent from the map if none matched).
+/// 3. Case-insensitive current `symbol` match.
+/// 4. Case-insensitive current `fullname` match.
+///
+/// Within the highest non-empty tier, if multiple distinct entities survive, returns
+/// `ToolError::InvalidInput` listing the top candidates. Unmatched inputs are omitted from the map.
+pub async fn resolve_symbols_batch(
+    chado: &Chado,
+    tool: &'static str,
+    arg: &'static str,
+    inputs: &[String],
+    species: Option<&str>,
+    allowed_classes: Option<&[&str]>,
+    require_exact_case_symbol: bool,
+) -> ToolResult<HashMap<String, String>> {
+    let mut distinct: Vec<String> = inputs
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && s.len() <= 200)
+        .map(str::to_owned)
+        .collect();
+    distinct.sort();
+    distinct.dedup();
+    if distinct.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let classes_vec: Option<Vec<String>> =
+        allowed_classes.map(|cs| cs.iter().map(|c| (*c).to_string()).collect());
+    let rows = chado
+        .query(
+            tool,
+            "resolve/exact_symbols",
+            &[&distinct, &species, &classes_vec],
+        )
+        .await?;
+
+    struct ExactRow {
+        id: String,
+        data_class: String,
+        species: String,
+        matched: String,
+        name_kind: String,
+        symbol: Option<String>,
+    }
+
+    let mut by_input: HashMap<String, Vec<ExactRow>> = HashMap::new();
+    for r in rows {
+        let inp: String = r.get("input");
+        by_input.entry(inp).or_default().push(ExactRow {
+            id: r.get("entity_id"),
+            data_class: r.get("data_class"),
+            species: r.get::<_, Option<String>>("species").unwrap_or_default(),
+            matched: r.get("matched"),
+            name_kind: r.get("name_kind"),
+            symbol: r.get("current_symbol"),
+        });
+    }
+
+    let mut resolved = HashMap::new();
+    for q in &distinct {
+        let Some(cands) = by_input.get(q) else {
+            continue;
+        };
+        let exact_case_sym: Vec<&ExactRow> = cands
+            .iter()
+            .filter(|c| c.name_kind == "symbol" && c.matched == *q)
+            .collect();
+        let tier: Vec<&ExactRow> = if !exact_case_sym.is_empty() {
+            exact_case_sym
+        } else if require_exact_case_symbol {
+            continue;
+        } else {
+            let any_sym: Vec<&ExactRow> =
+                cands.iter().filter(|c| c.name_kind == "symbol").collect();
+            if !any_sym.is_empty() {
+                any_sym
+            } else {
+                cands.iter().collect()
+            }
+        };
+
+        // Deduplicate by entity_id while keeping SQL priority order.
+        let mut unique: Vec<&ExactRow> = Vec::new();
+        for c in tier {
+            if !unique.iter().any(|u| u.id == c.id) {
+                unique.push(c);
+            }
+        }
+        if unique.is_empty() {
+            continue;
+        }
+        if unique.len() == 1 {
+            resolved.insert(q.clone(), unique[0].id.clone());
+        } else {
+            unique.sort_by_key(|c| class_rank(&c.data_class));
+            let opts: Vec<String> = unique
+                .iter()
+                .take(5)
+                .map(|c| {
+                    let sp = if c.species.is_empty() {
+                        c.data_class.clone()
+                    } else {
+                        format!("{} {}", c.species, c.data_class)
+                    };
+                    format!(
+                        "{} ({}, {sp})",
+                        c.id,
+                        c.symbol.as_deref().unwrap_or(&c.matched)
+                    )
+                })
+                .collect();
+            return Err(ToolError::InvalidInput {
+                tool,
+                arg,
+                message: format!(
+                    "'{q}' is ambiguous; pass an exact FlyBase ID: {}",
+                    opts.join(", ")
+                ),
+            });
+        }
+    }
+    Ok(resolved)
+}
+
+/// Resolve a single non-FB-ID symbol or name (e.g. "dpp", "Notch", "CyO") to an unambiguous
+/// FlyBase ID via indexed exact matching.
+pub async fn resolve_symbol_to_id(
+    chado: &Chado,
+    tool: &'static str,
+    arg: &'static str,
+    input: &str,
+    species: Option<&str>,
+    allowed_classes: Option<&[&str]>,
+    require_exact_case_symbol: bool,
+) -> ToolResult<Option<String>> {
+    let q = input.trim();
+    if q.is_empty() || q.len() > 200 {
+        return Ok(None);
+    }
+    let map = resolve_symbols_batch(
+        chado,
+        tool,
+        arg,
+        &[q.to_owned()],
+        species,
+        allowed_classes,
+        require_exact_case_symbol,
+    )
+    .await?;
+    Ok(map.into_values().next())
+}
+
 /// Status of each ID in one batched query (`= any($1)`); one entry per input, in input order (a duplicated
 /// input gets two entries).
 pub async fn resolve_ids(
@@ -285,7 +442,7 @@ pub async fn resolve_ids(
 impl FlyBaseServer {
     #[tool(
         name = "resolve",
-        description = "Turn one gene, allele, insertion, stock, cell line, library, strain, or other symbol, name, synonym, stock number, or ID into current FlyBase IDs. An exact Virtual Fly Brain image ID returns every matching recombinant construct, subject to the result limit. An exact publication DOI returns matching reference IDs and distinguishes current and obsolete records. Handles obsolete and secondary IDs (secondary IDs are known for feature classes such as FBgn and FBal only, not FBgg or FBhh). Use this first whenever you have a name and need an ID for another tool. For a batch of exact IDs use validate_ids; for free-text discovery use search."
+        description = "Resolve a FlyBase symbol, full name, synonym, stock number, secondary/obsolete ID, publication DOI, or Virtual Fly Brain image ID (VFB_...) to current FlyBase ID(s). Use `search` for free text or `validate_ids` for batches."
     )]
     pub async fn resolve(
         &self,
@@ -363,13 +520,16 @@ impl FlyBaseServer {
                     ),
                 });
             }
-            let matches: Vec<_> = rows.iter().take(clamp_limit(p.limit) as usize).map(|r| {
-                let id: &str = r.get("id");
-                json!({"id":id, "data_class":"construct", "matched":q, "match_kind":"vfb_expression_image",
-                    "status":"current", "species":r.get::<_, &str>("species"),
-                    "symbol":r.get::<_, Option<&str>>("symbol").map(crate::report::strip_markup),
-                    "report_url":report_link(id)})
-            }).collect();
+            let matches: Vec<_> = rows
+                .iter()
+                .take(p.limit.unwrap_or(10).clamp(1, 100) as usize)
+                .map(|r| {
+                    let id: &str = r.get("id");
+                    json!({"id":id, "data_class":"construct", "matched":q, "match_kind":"vfb_expression_image",
+                        "species":r.get::<_, &str>("species"),
+                        "symbol":r.get::<_, Option<&str>>("symbol").map(crate::report::strip_markup)})
+                })
+                .collect();
             let mut env = Envelope::new(T, &self.release)
                 .summary(format!(
                     "Virtual Fly Brain expression image {q} is linked to {} construct(s).",
@@ -383,7 +543,8 @@ impl FlyBaseServer {
             }
             return Ok(env.finish());
         }
-        let limit = clamp_limit(p.limit) as usize;
+        let explicit_limit = p.limit.is_some();
+        let limit = p.limit.unwrap_or(10).clamp(1, 100) as usize;
         let mut matches = Vec::new();
         if looks_like_fb_id(q) {
             let st = resolve_ids(&self.chado, T, &[q.to_string()])
@@ -424,8 +585,30 @@ impl FlyBaseServer {
                     message: format!("no FlyBase entity matches '{q}'; try search for free text"),
                 });
             }
-            for c in rank(q, cands, species).into_iter().take(limit) {
-                matches.push(json!({"id": c.id, "symbol": c.symbol, "data_class": c.data_class, "species": c.species, "status": "current", "matched": c.matched, "match_kind": c.name_kind, "score": c.score}));
+            let ranked = rank(q, cands, species);
+            let take_n = if !explicit_limit && ranked[0].score >= 1300 {
+                let exact_cnt = ranked.iter().take_while(|c| c.score >= 1300).count();
+                (exact_cnt + 3).min(limit)
+            } else {
+                limit
+            };
+            for c in ranked.into_iter().take(take_n) {
+                let mut obj = serde_json::Map::new();
+                obj.insert("id".into(), json!(c.id));
+                if let Some(sym) = &c.symbol {
+                    obj.insert("symbol".into(), json!(sym));
+                }
+                obj.insert("data_class".into(), json!(c.data_class));
+                if !c.species.is_empty() {
+                    obj.insert("species".into(), json!(c.species));
+                }
+                if c.symbol.as_deref() != Some(c.matched.as_str()) {
+                    obj.insert("matched".into(), json!(c.matched));
+                }
+                if c.name_kind != "symbol" {
+                    obj.insert("match_kind".into(), json!(c.name_kind));
+                }
+                matches.push(serde_json::Value::Object(obj));
             }
         }
         let top = &matches[0];

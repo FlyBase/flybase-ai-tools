@@ -1,5 +1,6 @@
 mod support;
 use serde_json::json;
+use support::server::CallResultExt;
 use support::server::{call, call_raw, client};
 
 #[tokio::test]
@@ -72,7 +73,7 @@ async fn exact_go_evidence_preserves_publications_qualifiers_and_paging() {
     let a = &first["annotations"][0];
     assert_eq!(first["source"], "chado");
     assert_eq!(a["gene_id"], "FBgn0004647");
-    assert_eq!(a["negated"], false);
+    assert!(!a["negated"].as_bool().unwrap_or(false));
     assert!(a["publication"].as_str().unwrap().starts_with("FBrf"));
     assert!(
         a["properties"]
@@ -136,11 +137,11 @@ async fn unknown_or_malformed_term_id() {
     let r = call_raw(&c, "get_term", json!({"term_id": "GO:9999999"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "not_found");
+    assert_eq!(r.json()["error"], "not_found");
     let r = call_raw(&c, "get_term", json!({"term_id": "notch"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -201,7 +202,7 @@ async fn search_vocabulary_guards() {
     let r = call_raw(&c, "search_vocabulary", json!({"query": "w"}))
         .await
         .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 /// get_term children page with offset: offset 1 starts at the second child of offset 0.
@@ -222,11 +223,11 @@ async fn term_children_page_with_offset() {
     let r = call_raw(
         &c,
         "get_term",
-        json!({"term_id": "GO:0007219", "offset": 9901}),
+        json!({"term_id": "GO:0007219", "limit": 100, "offset": 9901}),
     )
     .await
     .unwrap();
-    assert_eq!(r.structured_content.unwrap()["error"], "invalid_input");
+    assert_eq!(r.json()["error"], "invalid_input");
 }
 
 #[tokio::test]
@@ -348,8 +349,7 @@ async fn released_ontology_terms_have_canonical_reports_and_hierarchy() {
     let missing = call_raw(&c, "get_term", json!({"term_id": "CHEBI:15377"}))
         .await
         .unwrap()
-        .structured_content
-        .unwrap();
+        .json();
     assert_eq!(missing["error"], "not_found");
 }
 
@@ -385,11 +385,7 @@ async fn released_ontology_discovery_and_unsupported_operations() {
             "invalid_input",
         ),
     ] {
-        let body = call_raw(&c, tool, args)
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let body = call_raw(&c, tool, args).await.unwrap().json();
         assert_eq!(body["error"], error);
     }
 }
@@ -457,8 +453,7 @@ async fn release_vocabulary_search_matches_names_and_synonyms() {
     )
     .await
     .unwrap()
-    .structured_content
-    .unwrap();
+    .json();
     assert_eq!(error["error"], "backend_unavailable");
 }
 

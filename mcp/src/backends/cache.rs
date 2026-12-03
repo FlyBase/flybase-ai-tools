@@ -159,12 +159,20 @@ fn weight(key: &str, v: &CallToolResult) -> u32 {
 
 /// A report whose sections partly failed (timeouts, busy) must be retried next time, not replayed.
 fn cacheable(r: &CallToolResult) -> bool {
-    r.is_error != Some(true)
-        && r.structured_content
-            .as_ref()
-            .and_then(|s| s.get("section_errors"))
-            .and_then(|e| e.as_array())
-            .is_none_or(|a| a.is_empty())
+    if r.is_error == Some(true) {
+        return false;
+    }
+    let Some(body) = crate::output::result_json(r) else {
+        return false;
+    };
+    let Some(obj) = body.as_object() else {
+        return false;
+    };
+    match obj.get("section_errors") {
+        None => true,
+        Some(serde_json::Value::Array(a)) => a.is_empty(),
+        Some(_) => false,
+    }
 }
 
 fn event(kind: &'static str) {
@@ -330,9 +338,7 @@ mod tests {
     use rmcp::model::ContentBlock;
 
     fn ok_result(json: serde_json::Value) -> CallToolResult {
-        let mut r = CallToolResult::structured(json);
-        r.content = vec![ContentBlock::text("hello")];
-        r
+        CallToolResult::success(vec![ContentBlock::text(format!("hello\n\n{json}"))])
     }
 
     #[tokio::test]
@@ -395,6 +401,10 @@ mod tests {
         }
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert_eq!(c.stats().await.0, 0);
+        assert!(!cacheable(&ok_result(serde_json::json!(null))));
+        assert!(!cacheable(&ok_result(
+            serde_json::json!({"section_errors": "timeout"})
+        )));
         let clean = ok_result(serde_json::json!({"sections": {}, "section_errors": []}));
         c.get_or_else(key.clone(), async { Ok(clean) })
             .await

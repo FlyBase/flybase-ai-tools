@@ -231,19 +231,19 @@ fn wide_multipage_results_resume_at_next_source_line() {
         let mut args: BatchParams =
             serde_json::from_value(json!({"files":["genes"],"format":format})).unwrap();
         let files = select_files(&index, &args.files).unwrap();
-        let first = read_page(&index, &files, &ids, &args, RELEASE, 0)
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let first = crate::output::result_json(
+            &read_page(&index, &files, &ids, &args, RELEASE, 0).unwrap(),
+        )
+        .unwrap();
         assert_eq!(first["next_offset"], 2);
         assert_eq!(first["row_count"], 2);
         assert_eq!(first["truncated"], false);
         assert!(serde_json::to_vec(&first).unwrap().len() <= MAX_JSON_BYTES);
         args.offset = Some(2);
-        let last = read_page(&index, &files, &ids, &args, RELEASE, 0)
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let last = crate::output::result_json(
+            &read_page(&index, &files, &ids, &args, RELEASE, 0).unwrap(),
+        )
+        .unwrap();
         assert_eq!(last["row_count"], 1);
         assert!(last["next_offset"].is_null());
         args.files = vec!["huge".into()];

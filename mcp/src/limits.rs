@@ -13,7 +13,6 @@ pub const WIKI_PERMITS: usize = 4;
 /// Slow requests to website search forms must leave database queries free to run.
 pub const WEBSITE_PERMITS: usize = 4;
 pub const MAX_JSON_BYTES: usize = 256 * 1024;
-pub const MAX_FASTA_BYTES: usize = 512 * 1024;
 pub const MAX_ROWS: i64 = 1000;
 pub const DEFAULT_LIMIT: u32 = 25;
 pub const MAX_LIMIT: u32 = 100;

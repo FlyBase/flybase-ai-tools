@@ -504,7 +504,7 @@ mod tests {
         assert!(!valid_id("FBaé0000001", "FBtp"));
         for class in ["FBtp", "FBmc", "FBms"] {
             let result = options(RELEASE, Some(class)).unwrap();
-            let payload = result.structured_content.unwrap();
+            let payload = crate::output::result_json(&result).unwrap();
             assert_eq!(payload["record_class"], "FBtp");
             assert_eq!(
                 payload["accepted_id_prefixes"],
@@ -516,7 +516,7 @@ mod tests {
 
     #[test]
     fn options_list_only_canonical_classes_and_their_accepted_prefixes() {
-        let root = options(RELEASE, None).unwrap().structured_content.unwrap();
+        let root = crate::output::result_json(&options(RELEASE, None).unwrap()).unwrap();
         let classes = root["record_classes"].as_array().unwrap();
         assert_eq!(classes.len(), CATALOG.len());
         for class in CATALOG.keys() {
@@ -530,10 +530,8 @@ mod tests {
                 json!([class])
             };
             assert_eq!(row["accepted_id_prefixes"], expected);
-            let options = options(RELEASE, Some(class))
-                .unwrap()
-                .structured_content
-                .unwrap();
+            let options =
+                crate::output::result_json(&options(RELEASE, Some(class)).unwrap()).unwrap();
             assert_eq!(options["accepted_id_prefixes"], expected);
         }
         assert!(matches!(
@@ -606,10 +604,10 @@ mod tests {
                 start,
             )
         };
-        let first = read(0).unwrap().structured_content.unwrap();
+        let first = crate::output::result_json(&read(0).unwrap()).unwrap();
         let next = first["next_value_offset"].as_u64().unwrap() as usize;
         assert_eq!(next, FRAGMENT_BYTES - 1);
-        let last = read(next).unwrap().structured_content.unwrap();
+        let last = crate::output::result_json(&read(next).unwrap()).unwrap();
         assert!(last["next_value_offset"].is_null());
         assert_eq!(last["value_fragment"], "βtail");
         assert!(read(next + 1).is_err());
@@ -648,19 +646,13 @@ mod tests {
         }))
         .unwrap();
         let base = || Envelope::new(TOOL, RELEASE);
-        let json = page(base(), &rows, &params, 0)
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let json = crate::output::result_json(&page(base(), &rows, &params, 0).unwrap()).unwrap();
         assert_eq!(json["rows"][0]["status"], "resolved");
         assert_eq!(json["rows"][1]["status"], "unresolved");
         assert!(json["rows"][0]["values"]["TITLE"].is_null());
         assert_eq!(json["next_offset"], 2);
         params.format = Some(Format::Tsv);
-        let tsv = page(base(), &rows, &params, 0)
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let tsv = crate::output::result_json(&page(base(), &rows, &params, 0).unwrap()).unwrap();
         assert_eq!(
             tsv["tsv"],
             "#SUBMITTED ID\tTITLE\nFBrf0000001\t-\nFBrf9999999\t\n"
@@ -674,10 +666,8 @@ mod tests {
 
     #[test]
     fn options_identify_the_catalog_release_even_if_the_server_uses_a_different_release() {
-        let data = options("FB2026_02", Some("FBrf"))
-            .unwrap()
-            .structured_content
-            .unwrap();
+        let data =
+            crate::output::result_json(&options("FB2026_02", Some("FBrf")).unwrap()).unwrap();
         assert_eq!(data["available"], false);
         assert_eq!(data["catalog_release"], RELEASE);
         assert_eq!(data["fields"].as_array().unwrap().len(), 30);

@@ -27,24 +27,23 @@ enum Mode {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SignalParams {
-    /// Dmel reference name. modENCODE supports 2L, 2R, 3L, 3R, X and 4. Start-site datasets also accept exact release FASTA names.
+    /// Dmel chromosome arm (2L, 2R, 3L, 3R, X, 4) or release FASTA name (start-site datasets).
     chromosome: Option<String>,
-    /// First base of the region, 1-based and inclusive.
+    /// 1-based inclusive start base.
     start: Option<i64>,
-    /// Last base, inclusive. The maximum span is 100,000 bases for means and 2,048 bases for runs.
+    /// 1-based inclusive end base (max span 100,000 for mean, 2,048 for runs).
     end: Option<i64>,
-    /// Ordered windows for means. Supply 1–20 windows totaling at most 100,000 bases.
-    /// Repeated and overlapping windows return separate rows. Omit the top-level interval fields.
+    /// 1–20 ordered windows for mean mode (combined span <= 100,000 bp; omit chromosome/start/end).
     regions: Option<Vec<SignalWindow>>,
-    /// Regional RNA-seq or capped transcript 5′-end dataset. Defaults to developmental stages (celniker_wiggle).
+    /// Signal dataset (default celniker_wiggle).
     dataset: Option<SignalDataset>,
-    /// Mean across the interval for every sample, or exact inclusive signal runs for one sample.
+    /// mean (per-sample averages) or runs (exact signal intervals for one sample).
     mode: Option<Mode>,
-    /// Exact case-sensitive sample key for runs, including the strand suffix where present.
+    /// Exact sample key for runs mode (from list_options=true).
     sample: Option<String>,
-    /// Exact native track key from list_options. Use with list_options to get its samples, source and download information.
+    /// Native track key (use with list_options=true for download metadata).
     native_track: Option<String>,
-    /// List installed datasets and native track keys. Select dataset or native_track to narrow the response.
+    /// List installed datasets, sample keys, and native track downloads.
     #[serde(default)]
     list_options: bool,
 }
@@ -192,7 +191,7 @@ fn validate_window(
 impl FlyBaseServer {
     #[tool(
         name = "rnaseq_by_region",
-        description = "Read modENCODE RNA-seq coverage or RAMPAGE and MachiBase capped 5′-end signal on Dmel Release 6 using 1-based inclusive coordinates. Mean mode returns per-sample averages over up to 100,000 bases. Supply regions for per-window means over up to 20 ordered windows totaling 100,000 bases, including repeated or overlapping windows. For a transcript, get exon coordinates with get_report first. Runs mode returns exact signal intervals over up to 2,048 bases for one named sample. Use list_options=true for datasets, units, sample/strand keys and native signal track downloads. Start-site values use the FlyBase signal scale and corrected genomic coordinates. Numeric zero is distinct from a missing sample/chromosome index."
+        description = "Read modENCODE RNA-seq coverage or RAMPAGE/MachiBase 5′-end signal on Dmel Release 6 (1-based inclusive). mean mode averages up to 100 kb (or 1–20 windows via regions); runs mode returns exact intervals up to 2,048 bp for one sample. Use list_options=true for datasets, sample keys, and track downloads."
     )]
     pub(crate) async fn rnaseq_by_region(
         &self,
