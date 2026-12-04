@@ -2,13 +2,13 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "displayName": "FlyBase",
   "name": "flybase",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Connect to FlyBase to look up genes and alleles, download tables, and search sequences with BLAST.",
   "author": {
     "name": "FlyBase"
   },
   "homepage": "https://flybase.org",
-  "repository": "https://github.com/FlyBase/flybase-ai-tools",
+  "repository": "https://github.com/FlyBase/flybase-mcp",
   "license": "MIT",
   "suggestedPrompts": [
     "What is the FlyBase ID for wingless?"

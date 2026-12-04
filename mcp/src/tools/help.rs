@@ -21,7 +21,7 @@ pub const CONTACT_BASE_URL: &str = "https://flybase.org/contact/email";
 pub const SUBJECT_OPTION: &str = "MCP server";
 pub const SUBJECT_VALUE: &str = "mcp";
 pub const SERVICE_STATUS_URL: &str = "https://status.flybase.org";
-pub const DOCUMENTATION_URL: &str = "https://github.com/FlyBase/flybase-ai-tools";
+pub const DOCUMENTATION_URL: &str = "https://github.com/FlyBase/flybase-mcp";
 pub const WIKI_GUIDE_URL: &str = "https://wiki.flybase.org/wiki/FlyBase:MCP";
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
