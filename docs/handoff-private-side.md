@@ -47,7 +47,7 @@ the container.
    can reach `<chado-mcp-host>`:
 
    ```bash
-   git clone https://github.com/FlyBase/flybase-ai-tools && cd flybase-ai-tools
+   git clone https://github.com/FlyBase/flybase-mcp && cd flybase-mcp
    git checkout <deployed commit>          # the commit the running image was built from
    cd mcp                                  # cargo runs from the crate directory
    export PATH="$HOME/.cargo/bin:$PATH"    # rustup toolchain; mcp/rust-toolchain.toml pins the version

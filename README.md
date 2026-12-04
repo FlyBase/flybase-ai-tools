@@ -1,4 +1,4 @@
-# FlyBase AI Tools
+# FlyBase MCP
 
 Connect your AI assistant directly to FlyBase. Ask plain-language questions about *Drosophila* genes, alleles, stocks, expression, orthologs, genomic regions, BLAST searches, and FlyBase help pages, and get answers backed by live FlyBase data.
 
@@ -38,14 +38,14 @@ Workspace policies control whether custom connectors are enabled on shared accou
 Inside a Claude Code session:
 
 ```text
-/plugin marketplace add FlyBase/flybase-ai-tools
+/plugin marketplace add FlyBase/flybase-mcp
 /plugin install flybase@flybase
 ```
 
 Or from a terminal:
 
 ```bash
-claude plugin marketplace add FlyBase/flybase-ai-tools
+claude plugin marketplace add FlyBase/flybase-mcp
 claude plugin install flybase@flybase
 ```
 
@@ -91,7 +91,7 @@ claude -p "What is the FlyBase ID for wingless?" --mcp-config flybase.json --all
 Install the plugin from FlyBase's marketplace ([Codex plugin guide](https://developers.openai.com/plugins/build/plugins)):
 
 ```bash
-codex plugin marketplace add https://github.com/FlyBase/flybase-ai-tools.git
+codex plugin marketplace add https://github.com/FlyBase/flybase-mcp.git
 codex plugin add flybase@flybase
 codex mcp list
 ```
@@ -119,7 +119,7 @@ For non-interactive `codex exec` runs, all FlyBase tools are read-only (`blast_s
 ### Google Antigravity
 
 ```bash
-agy plugin install https://github.com/FlyBase/flybase-ai-tools/tree/master/plugins/flybase
+agy plugin install https://github.com/FlyBase/flybase-mcp/tree/master/plugins/flybase
 agy plugin list
 ```
 

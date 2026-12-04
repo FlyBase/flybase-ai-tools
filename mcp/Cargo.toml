@@ -4,7 +4,7 @@ version = "1.2.0"
 edition = "2024"
 license = "MIT"
 description = "Hosted MCP server for FlyBase data"
-repository = "https://github.com/FlyBase/flybase-ai-tools"
+repository = "https://github.com/FlyBase/flybase-mcp"
 publish = false
 
 [lib]
