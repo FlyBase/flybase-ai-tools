@@ -262,49 +262,77 @@ pub fn rows_to_json(rows: &[Row], f: impl Fn(&Row) -> Value) -> Vec<Value> {
     rows.iter().map(f).collect()
 }
 
-/// Remove FlyBase inline markup such as `@SO0001217:protein_coding_gene@` and `<up>...</up>`.
-pub fn strip_markup(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '@' => {
-                // @PREFIX:text@ -> text
-                let mut inner = String::new();
-                for n in chars.by_ref() {
-                    if n == '@' {
-                        break;
-                    }
-                    inner.push(n);
-                }
-                out.push_str(inner.split_once(':').map(|(_, t)| t).unwrap_or(&inner));
-            }
-            '<' => {
-                let mut tag = String::new();
-                let mut closed = false;
-                for n in chars.by_ref() {
-                    if n == '>' {
-                        closed = true;
-                        break;
-                    }
-                    tag.push(n);
-                }
-                if !closed {
-                    out.push('<');
-                    out.push_str(&tag);
-                    break;
-                }
-                match tag.as_str() {
-                    "up" => out.push('['),
-                    "/up" => out.push(']'),
-                    "down" => out.push('['),
-                    "/down" => out.push(']'),
-                    _ => {}
-                }
-            }
-            _ => out.push(c),
+/// True when `prefix` inside `@PREFIX:label@` is a FlyBase or ontology link ID
+/// (as opposed to a colon-bearing symbol like `@Tag:HA@` or `@GAL4(DBD)::Zip-@`).
+pub(super) fn is_markup_link_id(prefix: &str) -> bool {
+    if let Some(rest) = prefix.strip_prefix("FB") {
+        return rest.len() >= 3
+            && rest.as_bytes()[..2].iter().all(u8::is_ascii_lowercase)
+            && rest.as_bytes()[2..].iter().all(u8::is_ascii_digit);
+    }
+    for (stem, min_digits) in [("SO", 4), ("GO", 4), ("DOID", 2), ("CHEBI", 2)] {
+        if let Some(digits) = prefix.strip_prefix(stem) {
+            return digits.len() >= min_digits && digits.bytes().all(|b| b.is_ascii_digit());
         }
     }
+    false
+}
+
+/// True when `tag` inside `<tag>` is a FlyBase/HTML markup tag (e.g. `up`, `/up`, `down`, `i`, `em`, `note`),
+/// rather than a literal `<` in a symbol (`P{Yp1-scs<lacZ}`) or comparison (`p < 0.05 and fold > 2`).
+fn is_markup_tag(tag: &str) -> bool {
+    let name = if let Some(n) = tag.strip_prefix('/') {
+        n
+    } else {
+        tag.strip_suffix('/').unwrap_or(tag)
+    };
+    (1..=12).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+fn strip_tags_into(mut rest: &str, out: &mut String) {
+    while let Some((before, after_lt)) = rest.split_once('<') {
+        out.push_str(before);
+        if let Some(gt) = after_lt.find(['<', '>'])
+            && after_lt.as_bytes()[gt] == b'>'
+        {
+            let tag = &after_lt[..gt];
+            if is_markup_tag(tag) {
+                match tag {
+                    "up" | "down" => out.push('['),
+                    "/up" | "/down" => out.push(']'),
+                    _ => {}
+                }
+                rest = &after_lt[gt + 1..];
+                continue;
+            }
+        }
+        out.push('<');
+        rest = after_lt;
+    }
+    out.push_str(rest);
+}
+
+/// Remove FlyBase inline markup such as `@SO0001217:protein_coding_gene@`, `@FBgn0000490:dpp@`, and `<up>...</up>`.
+pub fn strip_markup(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some((before, after_at)) = rest.split_once('@') {
+        strip_tags_into(before, &mut out);
+        if let Some((inner, tail)) = after_at.split_once('@')
+            && !inner.contains('\n')
+        {
+            let label = inner
+                .split_once(':')
+                .and_then(|(prefix, label)| is_markup_link_id(prefix).then_some(label))
+                .unwrap_or(inner);
+            strip_tags_into(label, &mut out);
+            rest = tail;
+        } else {
+            out.push('@');
+            rest = after_at;
+        }
+    }
+    strip_tags_into(rest, &mut out);
     out
 }
 
@@ -617,9 +645,41 @@ mod tests {
             strip_markup("@SO0001217:protein_coding_gene@"),
             "protein_coding_gene"
         );
+        assert_eq!(
+            strip_markup("@GO0003674:molecular_function@"),
+            "molecular_function"
+        );
+        assert_eq!(strip_markup("@FBgn0000490:dpp@"), "dpp");
+        assert_eq!(strip_markup("@FBgn0004647:N<up>55e11</up>@"), "N[55e11]");
         assert_eq!(strip_markup("N<up>55e11</up>"), "N[55e11]");
         assert_eq!(strip_markup("plain"), "plain");
         assert_eq!(strip_markup("P{Yp1-scs<lacZ}"), "P{Yp1-scs<lacZ}");
+        // Colon-bearing symbols inside @...@ must not be truncated.
+        assert_eq!(strip_markup("@P{UAS-mCD8::GFP}@"), "P{UAS-mCD8::GFP}");
+        assert_eq!(strip_markup("@GAL4(DBD)::Zip-@"), "GAL4(DBD)::Zip-");
+        assert_eq!(strip_markup("@Tag:HA@"), "Tag:HA");
+        assert_eq!(
+            strip_markup("@P{lacW}snRNA:U4:39B<up>k09410</up>@"),
+            "P{lacW}snRNA:U4:39B[k09410]"
+        );
+        // Unpaired @ and non-tag <...> spans must be preserved literally.
+        assert_eq!(
+            strip_markup("contact foo@bar.edu; note: text"),
+            "contact foo@bar.edu; note: text"
+        );
+        assert_eq!(
+            strip_markup("P{Yp1-scs<lacZ} w<up>1118</up>"),
+            "P{Yp1-scs<lacZ} w[1118]"
+        );
+        assert_eq!(
+            strip_markup("P{Yp1-scs<lacZ}|foo|P{other<up>1</up>}"),
+            "P{Yp1-scs<lacZ}|foo|P{other[1]}"
+        );
+        assert_eq!(
+            strip_markup("p < 0.05 and fold > 2"),
+            "p < 0.05 and fold > 2"
+        );
+        assert_eq!(strip_markup("<i>Drosophila</i>"), "Drosophila");
     }
     #[test]
     fn paging() {
