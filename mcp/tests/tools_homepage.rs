@@ -314,7 +314,10 @@ async fn stocks_for_allele_insertion_balancer_and_stock() {
     let c = client().await;
     let a = call(&c, "get_stocks", json!({"id": "FBal0012701"})).await;
     assert_eq!(a["stocks"][0]["id"], "FBst0028813");
-    assert_eq!(a["stocks"][0]["genotype"], "N[55e11] P{neoFRT}19A/FM7c");
+    assert_eq!(
+        a["stocks"][0]["genotype"],
+        "N[55e11] P{ry[+t7.2]=neoFRT}19A/FM7c"
+    );
     assert!(a.get("split_system_combinations").is_none()); // N[55e11] is in no split-GAL4 combination
     let i = call(
         &c,
@@ -371,6 +374,74 @@ async fn stocks_for_allele_insertion_balancer_and_stock() {
             .unwrap()
             .iter()
             .any(|x| x["id"] == "FBco0000001" && x["stocks_count"] == 0)
+    );
+}
+
+#[tokio::test]
+async fn stocks_preserve_colons_in_genotypes() {
+    let c = client().await;
+    // Feature stocks (flybase.get_stocks path) must not truncate genotypes at ':' or '::'.
+    let ab = call(&c, "get_stocks", json!({"id": "FBab0003169", "limit": 50})).await;
+    let st = ab["stocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "FBst0064277")
+        .expect("FBst0064277 on FBab0003169");
+    let g = st["genotype"].as_str().unwrap();
+    assert!(
+        g.contains("GAL4::VP16-nanos.UTR"),
+        "truncated genotype: {g}"
+    );
+
+    let ab_rep = call(
+        &c,
+        "get_report",
+        json!({"id": "FBab0003169", "sections": ["stocks"], "limit_per_section": 50}),
+    )
+    .await;
+    let rep_st = ab_rep["sections"]["stocks"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "FBst0064277")
+        .expect("FBst0064277 in FBab0003169 report stocks");
+    assert!(
+        rep_st["genotype"]
+            .as_str()
+            .unwrap()
+            .contains("GAL4::VP16-nanos.UTR")
+    );
+
+    // Allele stocks (gene.allele_stock path) must also return full canonical genotypes.
+    let al = call(&c, "get_stocks", json!({"id": "FBal0401793"})).await;
+    let al_g = al["stocks"][0]["genotype"].as_str().unwrap();
+    assert!(
+        al_g.contains("dpp.blk-2A-lexA::GAD"),
+        "truncated allele stock genotype: {al_g}"
+    );
+    let al_rep = call(
+        &c,
+        "get_report",
+        json!({"id": "FBal0401793", "sections": ["stocks"]}),
+    )
+    .await;
+    let al_rep_items = al_rep["sections"]["stocks"]["items"].as_array().unwrap();
+    assert_eq!(al_rep_items.len(), 1);
+    assert!(
+        al_rep_items[0]["genotype"]
+            .as_str()
+            .unwrap()
+            .contains("dpp.blk-2A-lexA::GAD")
+    );
+
+    // Stocks without a stock_genotype row fall back to stock.description instead of null.
+    let fallback = call(&c, "get_stocks", json!({"id": "FBst0313711"})).await;
+    assert!(
+        fallback["stocks"][0]["genotype"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
+        "expected non-empty genotype fallback for FBst0313711"
     );
 }
 
