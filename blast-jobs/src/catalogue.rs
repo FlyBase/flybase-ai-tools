@@ -1,6 +1,7 @@
-//! Database catalogue: maps `(species, category)` to a BLAST volume prefix under the database root
-//! (design 3.2, 3.3). Any JSON file with a `databases` array of `{species, category, protein, prefix}`
-//! works; extra fields are ignored.
+//! Database catalogue: maps `(species, category)` to a BLAST volume prefix (and optional
+//! per-database release label) under the database root (design 3.2, 3.3). Any JSON file with a
+//! `databases` array of `{species, category, protein, prefix, release?}` works; other fields are
+//! ignored.
 use crate::types::Rejection;
 use crate::validate::quoted;
 use anyhow::{Context, bail};
@@ -19,22 +20,59 @@ struct Entry {
     category: String,
     protein: bool,
     prefix: String,
+    #[serde(default)]
+    release: Option<String>,
 }
 
-/// The databases one search runs against: their molecule type and absolute volume prefixes, in the
-/// order the species were requested.
+/// The databases one search runs against: their molecule type, absolute volume prefixes, and
+/// optional per-volume release labels from the catalogue, in the order the species were requested.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
     pub protein: bool,
     pub prefixes: Vec<PathBuf>,
+    /// Per-volume release labels aligned with `prefixes` (`None` when omitted or blank in the
+    /// catalogue). Empty when deserialized without `releases` or constructed without release
+    /// metadata.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub releases: Vec<Option<String>>,
+}
+
+impl Resolved {
+    /// Effective `database_release` label for this job: deduplicated per-database `release`
+    /// strings from `catalogue.json` in requested species order, substituting `fallback` for any
+    /// database whose catalogue entry omits `release` (or when `releases` is empty).
+    pub fn database_release(&self, fallback: &str) -> String {
+        let fallback = fallback.trim();
+        if self.releases.is_empty() {
+            return fallback.to_string();
+        }
+        let mut out: Vec<&str> = Vec::new();
+        for rel in &self.releases {
+            let label = rel
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(fallback);
+            if !out.contains(&label) {
+                out.push(label);
+            }
+        }
+        out.join("; ")
+    }
+}
+
+#[derive(Debug)]
+struct CatalogueEntry {
+    prefix: PathBuf,
+    release: Option<String>,
 }
 
 #[derive(Debug)]
 pub struct Catalogue {
     /// category -> molecule type (one per category; checked at load).
     categories: BTreeMap<String, bool>,
-    /// (species, category) -> absolute prefix.
-    entries: HashMap<(String, String), PathBuf>,
+    /// (species, category) -> resolved absolute prefix and optional per-DB release label.
+    entries: HashMap<(String, String), CatalogueEntry>,
 }
 
 fn is_code(s: &str) -> bool {
@@ -112,7 +150,20 @@ impl Catalogue {
                     categories.insert(e.category.clone(), e.protein);
                 }
             }
-            if entries.insert((e.species, e.category), abs).is_some() {
+            let release = e
+                .release
+                .map(|r| r.trim().to_string())
+                .filter(|r| !r.is_empty());
+            if entries
+                .insert(
+                    (e.species, e.category),
+                    CatalogueEntry {
+                        prefix: abs,
+                        release,
+                    },
+                )
+                .is_some()
+            {
                 bail!("catalogue entry {name} appears more than once");
             }
         }
@@ -152,10 +203,14 @@ impl Catalogue {
             .category_protein(category)
             .ok_or_else(|| self.unknown_database(category))?;
         let mut prefixes = Vec::with_capacity(species.len());
+        let mut releases = Vec::with_capacity(species.len());
         let mut missing = Vec::new();
         for s in species {
             match self.entries.get(&(s.clone(), category.to_string())) {
-                Some(p) => prefixes.push(p.clone()),
+                Some(entry) => {
+                    prefixes.push(entry.prefix.clone());
+                    releases.push(entry.release.clone());
+                }
                 None => missing.push(s.as_str()),
             }
         }
@@ -165,7 +220,11 @@ impl Catalogue {
                 missing.join(", ")
             )));
         }
-        Ok(Resolved { protein, prefixes })
+        Ok(Resolved {
+            protein,
+            prefixes,
+            releases,
+        })
     }
 }
 
@@ -369,5 +428,65 @@ pub(crate) mod tests {
         assert!(m.contains("[a-z0-9_]+"), "{m}");
         let m = refusal(json!([]), &[]);
         assert!(m.contains("no databases"), "{m}");
+    }
+
+    #[test]
+    fn per_database_release_labels_combine_dedup_and_fall_back() {
+        let (_d, cat) = temp(
+            json!([
+                {"species": "dmel", "category": "assembly", "protein": false, "prefix": "a", "release": " FB2026_03 (Dmel r6.69) "},
+                {"species": "dpse", "category": "assembly", "protein": false, "prefix": "b", "release": "FB2023_04 snapshot"},
+                {"species": "dsim", "category": "assembly", "protein": false, "prefix": "c", "release": "FB2023_04 snapshot"},
+                {"species": "dyak", "category": "assembly", "protein": false, "prefix": "d", "release": "   "},
+                {"species": "dere", "category": "assembly", "protein": false, "prefix": "e"}
+            ]),
+            &["a.nsq", "b.nsq", "c.nsq", "d.nsq", "e.nsq"],
+        );
+        let cat = cat.unwrap();
+
+        let dmel = cat.resolve(&sv(&["dmel"]), "assembly").unwrap();
+        assert_eq!(dmel.database_release("FALLBACK"), "FB2026_03 (Dmel r6.69)");
+
+        let mixed = cat
+            .resolve(&sv(&["dmel", "dpse", "dsim"]), "assembly")
+            .unwrap();
+        assert_eq!(
+            mixed.database_release("FALLBACK"),
+            "FB2026_03 (Dmel r6.69); FB2023_04 snapshot"
+        );
+
+        let dedup_other = cat.resolve(&sv(&["dpse", "dsim"]), "assembly").unwrap();
+        assert_eq!(
+            dedup_other.database_release("FALLBACK"),
+            "FB2023_04 snapshot"
+        );
+
+        let blank_or_omitted = cat.resolve(&sv(&["dyak", "dere"]), "assembly").unwrap();
+        assert_eq!(blank_or_omitted.database_release("FALLBACK"), "FALLBACK");
+
+        let mixed_fallback = cat.resolve(&sv(&["dmel", "dere"]), "assembly").unwrap();
+        assert_eq!(
+            mixed_fallback.database_release("FALLBACK"),
+            "FB2026_03 (Dmel r6.69); FALLBACK"
+        );
+        // Padded fallback deduplicates against trimmed catalogue label.
+        assert_eq!(
+            mixed_fallback.database_release(" FB2026_03 (Dmel r6.69) "),
+            "FB2026_03 (Dmel r6.69)"
+        );
+
+        // Older serialized Resolved JSON without `releases` still decodes cleanly.
+        let legacy: Resolved =
+            serde_json::from_value(json!({"protein": false, "prefixes": ["/db/a"]})).unwrap();
+        assert!(legacy.releases.is_empty());
+        assert_eq!(legacy.database_release("FALLBACK"), "FALLBACK");
+
+        // Blank entries constructed or deserialized directly fall back cleanly.
+        let blank_direct = Resolved {
+            protein: false,
+            prefixes: vec![PathBuf::from("/db/a")],
+            releases: vec![Some("   ".into())],
+        };
+        assert_eq!(blank_direct.database_release(" FALLBACK "), "FALLBACK");
     }
 }

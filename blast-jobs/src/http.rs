@@ -177,6 +177,7 @@ async fn submit(
         }
     };
     let (program, database, species) = (v.program, v.database.clone(), v.species.len());
+    let database_release = v.resolved.database_release(&st.cfg.database_release);
     match st.store.create(v).await {
         Ok((id, position)) => {
             let (_, running) = st.store.counts();
@@ -194,7 +195,7 @@ async fn submit(
                 state: State::Queued,
                 queue_position: Some(position),
                 poll_after_seconds: Some(poll),
-                database_release: Some(st.cfg.database_release.clone()),
+                database_release: Some(database_release),
             };
             (StatusCode::ACCEPTED, Json(body)).into_response()
         }

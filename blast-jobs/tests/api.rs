@@ -187,7 +187,7 @@ async fn happy_path_submit_status_results() {
         ]
     );
     assert_eq!(a["state"], "queued");
-    assert_eq!(a["database_release"], "FB2023_04");
+    assert_eq!(a["database_release"], "fixture");
     assert_eq!(a["queue_position"], 1);
     assert_eq!(a["poll_after_seconds"], 5, "an idle slot is free");
     let id = a["job_id"].as_str().unwrap().to_string();
@@ -612,4 +612,90 @@ async fn unknown_route_is_json_404() {
         r.json::<Value>().await.unwrap(),
         json!({"error": "not_found"})
     );
+}
+
+#[tokio::test]
+async fn submit_reports_per_database_release_from_catalogue() {
+    let cat_dir = tempfile::tempdir().unwrap();
+    let cat_path = cat_dir.path().join("catalogue.json");
+    std::fs::write(
+        &cat_path,
+        json!({
+            "version": "FB2026_03-dmel-r6.69-blast217-v1",
+            "databases": [
+                {
+                    "species": "dmel",
+                    "category": "assembly",
+                    "protein": false,
+                    "prefix": "dmel/dmel-assembly",
+                    "release": "FB2026_03 (Dmel r6.69)"
+                },
+                {
+                    "species": "dsim",
+                    "category": "assembly",
+                    "protein": false,
+                    "prefix": "dsim/dsim-assembly",
+                    "release": "FB2023_04 snapshot"
+                },
+                {
+                    "species": "dmel",
+                    "category": "transcript",
+                    "protein": false,
+                    "prefix": "dmel/dmel-transcript"
+                }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let s = start(
+        json!({
+            "catalogue": cat_path,
+            "database_release": "FB2026_03 (Dmel r6.69); FB2023_04 snapshot"
+        }),
+        "",
+    )
+    .await;
+
+    // Health still reports the configured summary database_release.
+    let (code, health) = s.health("").await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(
+        health["database_release"],
+        "FB2026_03 (Dmel r6.69); FB2023_04 snapshot"
+    );
+
+    // Single-species Dmel job reports only the Dmel release.
+    let dmel_job = s.submit(&request("blastn")).await;
+    assert_eq!(dmel_job["database_release"], "FB2026_03 (Dmel r6.69)");
+    s.wait_terminal(dmel_job["job_id"].as_str().unwrap()).await;
+
+    // Non-Dmel job reports only that database's release.
+    let mut dsim_req = request("blastn");
+    dsim_req["species"] = json!(["dsim"]);
+    let dsim_job = s.submit(&dsim_req).await;
+    assert_eq!(dsim_job["database_release"], "FB2023_04 snapshot");
+    s.wait_terminal(dsim_job["job_id"].as_str().unwrap()).await;
+
+    // Mixed-species job combines distinct releases in request order (reversed vs. catalogue and
+    // config summary so the response cannot match the fallback string by coincidence).
+    let mut mixed_req = request("blastn");
+    mixed_req["species"] = json!(["dsim", "dmel"]);
+    let mixed_job = s.submit(&mixed_req).await;
+    assert_eq!(
+        mixed_job["database_release"],
+        "FB2023_04 snapshot; FB2026_03 (Dmel r6.69)"
+    );
+    s.wait_terminal(mixed_job["job_id"].as_str().unwrap()).await;
+
+    // Entry omitting `release` falls back to config's `database_release`.
+    let mut fallback_req = request("blastn");
+    fallback_req["database"] = json!("transcript");
+    let fallback_job = s.submit(&fallback_req).await;
+    assert_eq!(
+        fallback_job["database_release"],
+        "FB2026_03 (Dmel r6.69); FB2023_04 snapshot"
+    );
+    s.wait_terminal(fallback_job["job_id"].as_str().unwrap())
+        .await;
 }

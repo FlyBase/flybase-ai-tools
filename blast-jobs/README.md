@@ -52,7 +52,7 @@ One JSON file, passed after the subcommand (`blast-jobs serve <config.json>`). U
 | `blast_bin_dir` | required | directory holding `blastn blastp blastx tblastn tblastx` |
 | `database_root` | required | root the catalogue prefixes are relative to |
 | `catalogue` | required | catalogue file (below) |
-| `database_release` | required | label returned in every `202` and shown to users |
+| `database_release` | required | summary label reported by `/internal/health` and used as fallback when a catalogue entry omits `release` |
 | `state_root` | required | writable directory for job state |
 | `concurrency` | 2 | searches run at once (at least 1) |
 | `threads_per_job` | 2 | `-num_threads` per search |
@@ -68,14 +68,18 @@ One JSON file, passed after the subcommand (`blast-jobs serve <config.json>`). U
 
 ## Catalogue
 
-Any JSON file with a `databases` array whose entries carry `species`, `category`, `protein` and `prefix`
-(other fields are ignored):
+Any JSON file with a `databases` array whose entries carry `species`, `category`, `protein`, `prefix`, and
+an optional `release` string (other fields are ignored):
 
 ```json
 { "databases": [
-  { "species": "dmel", "category": "assembly", "protein": false, "prefix": "dmel/dmel-assembly" }
+  { "species": "dmel", "category": "assembly", "protein": false, "prefix": "dmel/dmel-assembly", "release": "FB2026_03 (Dmel r6.69)" }
 ] }
 ```
+
+When matched catalogue entries include a non-empty `release` field, `POST /internal/jobs` returns the
+deduplicated `release` labels for that job's databases in requested species order (joined with `"; "`),
+falling back to the config's `database_release` for any entry that omits `release`.
 
 A request's `database` is the `category`; its `species` are the `species` codes. `prefix` is relative to
 `database_root` and names a BLAST volume (`<prefix>.nsq` for nucleotide, `<prefix>.psq` for protein). At
