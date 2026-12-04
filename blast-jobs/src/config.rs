@@ -17,7 +17,8 @@ pub struct Config {
     pub blast_bin_dir: PathBuf,
     pub database_root: PathBuf,
     pub catalogue: PathBuf,
-    /// Returned verbatim in the `202` and shown to users.
+    /// Summary label reported by `/internal/health` and fallback for `202` when a catalogue entry
+    /// omits `release`.
     pub database_release: String,
     pub state_root: PathBuf,
     #[serde(default = "defaults::concurrency")]

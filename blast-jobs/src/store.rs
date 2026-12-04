@@ -554,6 +554,7 @@ mod tests {
             resolved: Resolved {
                 protein: false,
                 prefixes: vec![PathBuf::from("/db/dmel/dmel-all-chromosome")],
+                releases: vec![],
             },
             client: Some("test".into()),
         }

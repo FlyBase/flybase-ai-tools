@@ -40,7 +40,7 @@ One JSON file, `/etc/blast-jobs/config.json` in the image. A sample is in
 | `blast_bin_dir` | required | directory holding `blastn blastp blastx tblastn tblastx`; `/opt/ncbi-blast/bin` in the image |
 | `database_root` | required | root that catalogue prefixes are relative to |
 | `catalogue` | required | the catalogue file (below) |
-| `database_release` | required | returned in every `202` and shown to users; `FB2023_04` for FlyBase |
+| `database_release` | required | summary label returned by `/internal/health`, and fallback for `POST /internal/jobs` when a catalogue entry omits `release` |
 | `state_root` | required | writable job state (`jobs/<id>/`) |
 | `concurrency` | 2 | searches run at once |
 | `threads_per_job` | 2 | `-num_threads` per search |
@@ -63,12 +63,15 @@ the image's default command.
 
 ## Catalogue
 
-Any JSON file with a `databases` array. Each entry carries `species`, `category`, `protein` and `prefix`;
-other fields are ignored, so the archive's own `catalogue.json` works as is.
+Any JSON file with a `databases` array. Each entry carries `species`, `category`, `protein`, `prefix`,
+and an optional `release` string; other fields are ignored, so the archive's own `catalogue.json` works
+as is. When matched entries carry a non-empty `release` label, `POST /internal/jobs` returns the
+deduplicated per-database `release` labels in requested species order (joined with `"; "`), falling back
+to the configured `database_release` for any entry that omits `release`.
 
 ```json
 { "databases": [
-  { "species": "dmel", "category": "transcript", "protein": false, "prefix": "dmel/dmel-transcript" }
+  { "species": "dmel", "category": "transcript", "protein": false, "prefix": "dmel/dmel-transcript", "release": "FB2026_03 (Dmel r6.69)" }
 ] }
 ```
 
